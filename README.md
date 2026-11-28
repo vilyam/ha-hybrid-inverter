@@ -59,6 +59,14 @@ protocol to the software; what is new here is the families above and the safe wr
 plugins for many vendors and a large community. It adds vendors as Python plugins; this integration adds them as
 data. Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet.
 
+The same SMG-II inverters have other ways into Home Assistant. If yours still has its stock Wi-Fi collector
+(SmartESS, SmartValue, DESSMonitor) and you would rather not run a cable, **EyeBond Local**
+(`groove-max/ha-eybond-local` on GitHub) reads and controls the inverter through that collector;
+[Svitgrid](https://svitgrid.app/) connects the same collector, or sensors you already have, to its phone app (it
+needs a Svitgrid account). An ESP32 with **esphome-smg-ii** (`syssi/esphome-smg-ii`) is the do-it-yourself way.
+This integration is for a cable from the inverter to the computer that runs Home Assistant, a Modbus gateway or
+an ESPHome serial proxy: no vendor collector and no cloud.
+
 ## Safety notice
 
 This project is not affiliated with any inverter manufacturer. Reading values is safe. **Writing settings**
