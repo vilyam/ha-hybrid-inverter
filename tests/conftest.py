@@ -13,6 +13,8 @@ import importlib.machinery
 import sys
 import types
 
+import pytest
+
 from tests.support.stubkit import PACKAGE, PACKAGE_DIR, real_homeassistant
 
 if not real_homeassistant() and PACKAGE not in sys.modules:
@@ -23,3 +25,14 @@ if not real_homeassistant() and PACKAGE not in sys.modules:
     _bare.__spec__.submodule_search_locations = [str(PACKAGE_DIR)]
     sys.modules[PACKAGE] = _bare
     setattr(importlib.import_module("custom_components"), "hybrid_inverter", _bare)
+
+
+@pytest.fixture(autouse=True)
+def _wire_loopback(request: pytest.FixtureRequest) -> None:
+    """A test marked `wire` talks TCP on 127.0.0.1: allow it under Home Assistant's test plugin, which blocks sockets."""
+    if request.node.get_closest_marker("wire") is None:
+        return
+    try:
+        request.getfixturevalue("socket_enabled")
+    except pytest.FixtureLookupError:
+        pass  # no socket blocker is installed: the core suites

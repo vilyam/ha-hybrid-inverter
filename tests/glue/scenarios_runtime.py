@@ -244,7 +244,7 @@ async def _setup_entities(h: Harness, fixture: str, has_pv: bool) -> tuple[Confi
     shown = {spec.key for spec in specs if state(h, entry, spec.platform, spec.key) is not None}
     assert shown == {spec.key for spec in specs if spec.enabled_default}
     assert len(shown) == (20 if has_pv else 18)
-    device = dr.async_get(h.hass).async_get_device(identifiers={(DOMAIN, found.unique_id)})
+    device = dr.async_get(h.hass).async_get_device_by_identifier((DOMAIN, found.unique_id), entry.entry_id)
     assert device is not None and device.serial_number == found.unique_id
     return entry, found
 

@@ -679,7 +679,8 @@ class DeviceRegistry:
 
     def async_get_or_create(self, *, config_entry_id: str, identifiers: set[tuple[str, str]], **info: Any) -> DeviceEntry:
         """The device with these identifiers, created or updated."""
-        found = self.async_get_device(identifiers=identifiers)
+        found = next((d for d in self.devices.values()
+                      if config_entry_id in d.config_entries and d.identifiers & set(identifiers)), None)
         fields = {name: info.get(name) for name in ("manufacturer", "model", "model_id", "serial_number", "sw_version",
                                                      "translation_key")}
         if found is None:
@@ -689,9 +690,10 @@ class DeviceRegistry:
         self.devices[found.id] = found
         return found
 
-    def async_get_device(self, *, identifiers: set[tuple[str, str]]) -> DeviceEntry | None:
-        """The device that has any of these identifiers."""
-        return next((d for d in self.devices.values() if d.identifiers & set(identifiers)), None)
+    def async_get_device_by_identifier(self, identifier: tuple[str, str], config_entry_id: str) -> DeviceEntry | None:
+        """The device of this config entry that has the identifier."""
+        return next((d for d in self.devices.values()
+                     if config_entry_id in d.config_entries and identifier in d.identifiers), None)
 
     def _remove_config_entry(self, entry: k.ConfigEntry) -> None:
         for device in [d for d in self.devices.values() if d.config_entries == {entry.entry_id}]:
