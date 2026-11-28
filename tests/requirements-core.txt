@@ -1,0 +1,11 @@
+# The core suites (no Home Assistant): contracts, static, core, shell, wire, glue, integration, conformance, tools.
+pytest
+pytest-asyncio
+# pymodbus: the wire-test simulator only; the integration never imports it.
+pymodbus==3.13.1
+modbus-connection[tmodbus]==4.12.7
+tmodbus==1.1.0
+serialx
+probatio==0.13.0
+pyflakes
+ruff

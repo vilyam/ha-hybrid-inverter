@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as the README says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        One problem per issue, please. An inverter that the setup showed as read-only, experimental or not
+        supported yet goes into a «New or unverified inverter» issue instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - Cable to a COM or USB port
+        - Network converter (transparent mode)
+        - Modbus TCP gateway
+    validations:
+      required: true
+  - type: input
+    id: inverter
+    attributes:
+      label: Inverter
+      description: The brand and model on its label, and the profile that Options → Status names.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: >-
+        Needed for a bug in what the integration does; not needed when you only quote an unclear text. Settings →
+        Devices & services → Hybrid Inverter (Local) → ⋮ → Download diagnostics, then drag the file here. The serial
+        number is masked and hosts are hidden. If the entry is not loaded, say so and paste the error from the log
+        instead.
+    validations:
+      required: false
+  - type: textarea
+    id: write
+    attributes:
+      label: A problem with a write (optional)
+      description: >-
+        The lines of that write from Options → Advanced → Write log, and what the inverter display shows for the
+        setting: its program number and value.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions (only without a diagnostics file)
+      description: The integration's version and Home Assistant's; the diagnostics file holds both.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines (optional)
+      description: >-
+        Lines of the Home Assistant log that mention hybrid_inverter, modbus_connection or tmodbus. For more detail,
+        add custom_components.hybrid_inverter: debug under logger: → logs: in configuration.yaml first.
+      render: text

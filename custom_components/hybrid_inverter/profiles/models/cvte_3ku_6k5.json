@@ -1,0 +1,9 @@
+{
+  "schema": 1, "kind": "model", "id": "cvte_3ku_6k5", "version": 1, "extends": "cvte_3ku_v1", "support": "experimental",
+  "match": {"model_code": [0], "variant": [0]},
+  "naming": {"manufacturer": "CVTE", "model": "3KU · 6.5 kW · 48 V", "model_id": "0/0"},
+  "hardware": {"rated_power_w": 6500, "battery_nominal_v": 48, "ac_outputs": 2,
+               "ports": [{"key": "wifi_usb_a", "level": "rs232", "pins": {}, "notes": ["not_usb", "may_need_dtr_rts", "remove_wifi_stick"]},
+                         {"key": "bms_rj45", "level": "rs485_can", "pins": {"1": "b", "2": "a", "4": "can_h", "5": "can_l"}, "notes": ["battery_port"]},
+                         {"key": "meter_rj45", "level": "rs485", "pins": {"1": "b", "2": "a"}, "notes": ["meter_input"]}]}
+}

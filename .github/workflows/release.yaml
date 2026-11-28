@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  archive:
+    name: Check the version and attach the archive
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # gh release upload
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The manifest version must equal the tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("custom_components/hybrid_inverter/manifest.json"))["version"])')"
+          if [ "${version}" != "${TAG}" ]; then
+            echo "the manifest says ${version}, the tag is ${TAG}"
+            exit 1
+          fi
+      - name: Build hybrid_inverter-<version>.zip (the integration folder only)
+        run: python3 tools/build_zip.py --out dist
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "${TAG}" "dist/hybrid_inverter-${TAG}.zip" --clobber

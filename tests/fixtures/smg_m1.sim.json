@@ -1,0 +1,226 @@
+{
+  "schema": 1,
+  "fixture": "smg_m1",
+  "about": "SMG-II classic Model 1 (variant 11): its documented read blocks, enum values and write rules",
+  "sources": [
+    "SMG-II classic map, vendor protocol notes: reads cover complete data blocks; an unsupported or misaligned read answers zeros; exception 1 read-only, 3 value or dependency, 7 working mode",
+    "read-only captures of this project on a Model 1 unit; enum values from the vendor app's field definitions"
+  ],
+  "semantics": {
+    "known": "address ranges [first, last] the source documents; an address outside them is unknown",
+    "blocks": "the device's complete data blocks [start, count]; a read that does not start and end on block boundaries, or covers an address outside them, is misaligned (absent: no alignment rule)",
+    "reads": "unknown: 'zeros' (answered with zeros) or 'exception_02'; misaligned: 'zeros' or 'data'",
+    "writable": "entries {at: [first, last]} with an optional constraint: values (allowed raws), or min/max/step with also (extra allowed raws); no constraint means any u16",
+    "fc16": "checked in this order: an unknown address -> 02; a known address not writable -> 01; standby_only outside standby -> 07; a value outside its constraint -> 03; a violated rule -> 03; nothing is applied when a check fails",
+    "standby_only": "addresses writable only while register mode_address holds the standby raw (null: none)",
+    "rules": "checked on the registers with the write applied; a rule holds when one 'unless' comparison holds or every 'all' comparison holds; a comparison is [left, op, right] or [left, op, right, offset] meaning left op right + offset, where 'r<address>' is a register and an integer a literal",
+    "display_value": "reads of these ranges always return value, whatever was written (null: none)",
+    "latency_s": "delay before every reply",
+    "silence_after_write_s": "after an accepted FC16: the reply is dropped and nothing is answered for this long",
+    "unit_id": "the Modbus unit answered; other unit ids get no reply"
+  },
+  "unit_id": 1,
+  "known": [
+    [
+      100,
+      109
+    ],
+    [
+      171,
+      171
+    ],
+    [
+      184,
+      184
+    ],
+    [
+      186,
+      197
+    ],
+    [
+      201,
+      234
+    ],
+    [
+      300,
+      344
+    ],
+    [
+      350,
+      351
+    ],
+    [
+      406,
+      406
+    ],
+    [
+      420,
+      420
+    ],
+    [
+      643,
+      644
+    ]
+  ],
+  "blocks": [
+    [
+      100,
+      10
+    ],
+    [
+      171,
+      1
+    ],
+    [
+      184,
+      1
+    ],
+    [
+      186,
+      12
+    ],
+    [
+      201,
+      34
+    ],
+    [
+      300,
+      44
+    ],
+    [
+      344,
+      1
+    ],
+    [
+      350,
+      2
+    ],
+    [
+      406,
+      1
+    ],
+    [
+      420,
+      1
+    ],
+    [
+      643,
+      2
+    ]
+  ],
+  "reads": {
+    "unknown": "zeros",
+    "misaligned": "zeros"
+  },
+  "writable": [
+    {
+      "at": [
+        301,
+        301
+      ],
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "at": [
+        302,
+        302
+      ],
+      "values": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "at": [
+        303,
+        303
+      ],
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "at": [
+        305,
+        306
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        308,
+        309
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        320,
+        321
+      ]
+    },
+    {
+      "at": [
+        324,
+        327
+      ]
+    },
+    {
+      "at": [
+        329,
+        329
+      ]
+    },
+    {
+      "at": [
+        331,
+        331
+      ],
+      "values": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "at": [
+        332,
+        333
+      ]
+    },
+    {
+      "at": [
+        341,
+        343
+      ]
+    }
+  ],
+  "standby_only": {
+    "addresses": [
+      320,
+      321
+    ],
+    "mode_address": 201,
+    "standby": 1
+  },
+  "rules": [],
+  "display_value": null,
+  "latency_s": 0.0,
+  "silence_after_write_s": 0.0
+}

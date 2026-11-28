@@ -1,0 +1,119 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Powering on",
+      "initialization": "Initialising",
+      "standby": "Standby",
+      "mains": "Mains",
+      "solar": "Solar",
+      "battery": "Battery",
+      "generator": "Generator",
+      "fault": "Fault",
+      "power_off": "Off",
+      "factory": "Factory mode",
+      "upgrade": "Firmware update"
+    },
+    "ac_input_range": {
+      "app": "Appliances (APP)",
+      "ups": "UPS",
+      "gen": "Generator (GEN)"
+    },
+    "parallel_mode": {
+      "single": "Single",
+      "parallel": "Parallel",
+      "three_phase_a": "Three-phase: phase A",
+      "three_phase_b": "Three-phase: phase B",
+      "three_phase_c": "Three-phase: phase C"
+    },
+    "output_source_priority": {
+      "gpb": "Grid, PV, battery (GPB)",
+      "pgb": "PV, grid, battery (PGB)",
+      "pbg": "PV, battery, grid (PBG)",
+      "mks": "MKS mode"
+    },
+    "charger_source_priority": {
+      "png": "PV and grid (PNG)",
+      "opv": "PV only (OPV)",
+      "pvf": "PV first (PVF)"
+    },
+    "battery_type": {
+      "lead_acid": "Lead-acid",
+      "flooded": "Flooded",
+      "nmc": "Lithium NMC",
+      "lifepo4": "Lithium iron phosphate",
+      "custom": "Custom"
+    },
+    "charge_stage": {
+      "idle": "Not charging",
+      "bulk_absorption": "Bulk and absorption",
+      "float": "Float",
+      "equalize": "Equalising"
+    }
+  },
+  "bits": {
+    "fault": {
+      "inverter_short_circuit": "Inverter short circuit",
+      "bus_short_circuit": "Bus short circuit",
+      "overload": "Overload",
+      "over_temperature": "Overheating",
+      "battery_over_current": "Battery current too high",
+      "battery_over_voltage": "Battery voltage too high",
+      "bms_fault": "BMS fault",
+      "pv_reverse_connection": "PV connected with reversed polarity",
+      "bus_over_voltage": "Bus voltage too high",
+      "bus_under_voltage": "Bus voltage too low",
+      "inverter_over_voltage": "Inverter voltage too high",
+      "inverter_under_voltage": "Inverter voltage too low",
+      "negative_power": "Negative inverter power",
+      "inverter_load_abnormal": "Abnormal inverter load",
+      "grid_soft_start_failed": "Grid soft start failed",
+      "battery_soft_start_failed": "Battery soft start failed",
+      "inverter_soft_start_failed": "Inverter soft start failed",
+      "mcu_fault": "Controller fault",
+      "hardware_mismatch": "Model does not match the hardware",
+      "no_bootloader": "No bootloader",
+      "firmware_programming": "Firmware being written",
+      "parallel_id_abnormal": "Parallel unit number fault",
+      "parallel_communication_lost": "Parallel link lost",
+      "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+      "parallel_grid_voltage_difference": "Parallel grid voltages differ",
+      "parallel_grid_frequency_difference": "Parallel grid frequencies differ",
+      "parallel_phase_loss": "Parallel phase lost",
+      "parallel_sync_lost": "Parallel output synchronisation lost"
+    },
+    "warning": {
+      "battery_not_connected": "Battery not connected",
+      "battery_under_voltage": "Battery voltage too low",
+      "battery_low_voltage": "Battery voltage low",
+      "bms_lost": "BMS link lost",
+      "overload": "Overload",
+      "low_soc_shutdown": "Shutdown at low SOC",
+      "ct_reverse_connection": "Current transformer connected in reverse",
+      "over_temperature": "Overheating",
+      "fan_blocked": "Fan stopped",
+      "battery_overcharged": "Battery overcharged",
+      "charger_short_circuit": "Charger short circuit",
+      "battery_short_circuit": "Battery short circuit",
+      "battery_below_start_voltage": "Battery below its start voltage",
+      "low_soc": "Low battery SOC",
+      "eeprom_fault": "Settings memory fault",
+      "grid_unstable": "Unstable grid",
+      "generator_waveform_abnormal": "Generator voltage distorted",
+      "generator_overload": "Generator overload",
+      "generator_under_voltage": "Generator voltage too low",
+      "generator_over_voltage": "Generator voltage too high",
+      "parallel_communication_lost": "Parallel link lost",
+      "parallel_ac_mismatch": "Parallel voltage or frequency differs",
+      "parallel_battery_mismatch": "Parallel batteries differ or are not connected",
+      "parallel_sync_lost": "Parallel sync signal lost",
+      "parallel_phase_loss": "Parallel phase lost",
+      "parallel_version_incompatible": "Parallel units have incompatible versions",
+      "pv_weak": "Weak sun"
+    }
+  },
+  "special": {},
+  "rules": {},
+  "mode_rules": {},
+  "extensions": {
+  }
+}

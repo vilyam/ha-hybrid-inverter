@@ -1,0 +1,137 @@
+blueprint:
+  name: "Hybrid inverter: a fault or a warning"
+  description: >-
+    Sends a notification when the inverter's Fault or Warning sensor (Hybrid Inverter (Local)) turns on or off,
+    naming the problem with the translated state of the Faults or Warnings sensor. Muted warnings (Options →
+    Advanced → Warnings) never turn the Warning sensor on. The texts may use {{ problem }}. The default texts are
+    Ukrainian; write your own in any language.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    fault_sensor:
+      name: Fault
+      description: "The inverter's Fault binary sensor (binary_sensor.…_fault)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: binary_sensor
+              device_class: problem
+    faults_sensor:
+      name: Faults
+      description: "The inverter's Faults sensor, which names the most important active fault (sensor.…_faults)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: sensor
+              device_class: enum
+    warning_sensor:
+      name: Warning
+      description: "The inverter's Warning binary sensor (binary_sensor.…_warning)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: binary_sensor
+              device_class: problem
+    warnings_sensor:
+      name: Warnings
+      description: "The inverter's Warnings sensor, which names the most important active warning (sensor.…_warnings)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: sensor
+              device_class: enum
+    include_warnings:
+      name: Warnings too
+      description: Also notify about warnings, not only about faults.
+      default: true
+      selector:
+        boolean:
+    notify_targets:
+      name: Send to
+      description: "Notification entities, for example your phone's (notify.…)."
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    hold_minutes:
+      name: Waiting time
+      description: Notify only when the new state lasts this long, so a short flicker stays quiet.
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 30
+          unit_of_measurement: min
+    fault_text:
+      name: Text when a fault appears
+      default: "Несправність інвертора: {{ problem }}."
+      selector:
+        text:
+          multiline: true
+    fault_cleared_text:
+      name: Text when the fault clears
+      default: "Несправність інвертора зникла."
+      selector:
+        text:
+          multiline: true
+    warning_text:
+      name: Text when a warning appears
+      default: "Попередження інвертора: {{ problem }}."
+      selector:
+        text:
+          multiline: true
+    warning_cleared_text:
+      name: Text when the warning clears
+      default: "Попередження інвертора зникло."
+      selector:
+        text:
+          multiline: true
+
+mode: queued
+max: 4
+
+triggers:
+  - trigger: state
+    entity_id: !input fault_sensor
+    from: ["off", "on"]
+    to: ["off", "on"]
+    for:
+      minutes: !input hold_minutes
+    id: fault
+  - trigger: state
+    entity_id: !input warning_sensor
+    from: ["off", "on"]
+    to: ["off", "on"]
+    for:
+      minutes: !input hold_minutes
+    id: warning
+
+variables:
+  include_warnings: !input include_warnings
+  faults: !input faults_sensor
+  warnings: !input warnings_sensor
+  raised: "{{ trigger.to_state.state == 'on' }}"
+  problem: "{{ state_translated(faults if trigger.id == 'fault' else warnings) }}"
+  fault_message: !input fault_text
+  fault_cleared_message: !input fault_cleared_text
+  warning_message: !input warning_text
+  warning_cleared_message: !input warning_cleared_text
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.id == 'fault' or include_warnings }}"
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_targets
+    data:
+      message: >-
+        {% if trigger.id == 'fault' %}{{ fault_message if raised else fault_cleared_message }}{% else %}{{
+        warning_message if raised else warning_cleared_message }}{% endif %}

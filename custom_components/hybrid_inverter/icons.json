@@ -1,0 +1,166 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "grid": {
+        "default": "mdi:transmission-tower",
+        "state": {
+          "off": "mdi:transmission-tower-off"
+        }
+      },
+      "on_battery": {
+        "default": "mdi:home-battery",
+        "state": {
+          "off": "mdi:transmission-tower"
+        }
+      }
+    },
+    "event": {
+      "fault_event": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "grid_event": {
+        "default": "mdi:transmission-tower"
+      },
+      "setting_change": {
+        "default": "mdi:cog-transfer"
+      },
+      "warning_event": {
+        "default": "mdi:alert-outline"
+      }
+    },
+    "number": {
+      "soc_back_to_battery": {
+        "default": "mdi:battery-high"
+      },
+      "soc_back_to_grid": {
+        "default": "mdi:battery-low"
+      },
+      "soc_cutoff": {
+        "default": "mdi:battery-alert"
+      }
+    },
+    "select": {
+      "ac_input_range": {
+        "default": "mdi:sine-wave"
+      },
+      "buzzer_mode": {
+        "default": "mdi:volume-high"
+      },
+      "charger_source_priority": {
+        "default": "mdi:battery-charging-high"
+      },
+      "output_source_priority": {
+        "default": "mdi:source-branch"
+      }
+    },
+    "sensor": {
+      "ac_input_range": {
+        "default": "mdi:sine-wave"
+      },
+      "battery_charge_power": {
+        "default": "mdi:battery-arrow-up"
+      },
+      "battery_discharge_power": {
+        "default": "mdi:battery-arrow-down"
+      },
+      "battery_type": {
+        "default": "mdi:car-battery"
+      },
+      "buzzer_mode": {
+        "default": "mdi:volume-high"
+      },
+      "charge_stage": {
+        "default": "mdi:battery-charging"
+      },
+      "charger_source_priority": {
+        "default": "mdi:battery-charging-high"
+      },
+      "faults": {
+        "default": "mdi:alert-circle",
+        "state": {
+          "ok": "mdi:check-circle-outline"
+        }
+      },
+      "grid_export_power": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "grid_import_power": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "grid_since": {
+        "default": "mdi:history"
+      },
+      "lcd_auto_return": {
+        "default": "mdi:monitor-arrow-down"
+      },
+      "lcd_backlight": {
+        "default": "mdi:brightness-6"
+      },
+      "lithium_auto_activation": {
+        "default": "mdi:battery-sync"
+      },
+      "mode": {
+        "default": "mdi:state-machine"
+      },
+      "output_load": {
+        "default": "mdi:gauge"
+      },
+      "output_source_priority": {
+        "default": "mdi:source-branch"
+      },
+      "over_temperature_restart": {
+        "default": "mdi:thermometer-alert"
+      },
+      "overload_restart": {
+        "default": "mdi:restart"
+      },
+      "parallel_mode": {
+        "default": "mdi:set-split"
+      },
+      "pv_energy": {
+        "default": "mdi:solar-power"
+      },
+      "pv_power": {
+        "default": "mdi:solar-power"
+      },
+      "remote_switch": {
+        "default": "mdi:power-settings"
+      },
+      "soc_back_to_battery": {
+        "default": "mdi:battery-high"
+      },
+      "soc_back_to_grid": {
+        "default": "mdi:battery-low"
+      },
+      "soc_cutoff": {
+        "default": "mdi:battery-alert"
+      },
+      "turn_on_mode": {
+        "default": "mdi:power"
+      },
+      "warnings": {
+        "default": "mdi:alert",
+        "state": {
+          "ok": "mdi:check-circle-outline"
+        }
+      }
+    },
+    "switch": {
+      "lcd_auto_return": {
+        "default": "mdi:monitor-arrow-down"
+      },
+      "lcd_backlight": {
+        "default": "mdi:brightness-6"
+      },
+      "lithium_auto_activation": {
+        "default": "mdi:battery-sync"
+      },
+      "over_temperature_restart": {
+        "default": "mdi:thermometer-alert"
+      },
+      "overload_restart": {
+        "default": "mdi:restart"
+      }
+    }
+  }
+}

@@ -1,0 +1,714 @@
+{
+  "title": "Hybrid Inverter (Local)",
+  "device": {"inverter": {"name": "Inverter"}},
+  "config": {
+    "step": {
+      "user": {
+        "title": "How is the inverter connected?",
+        "description": "This integration talks to the inverter directly over Modbus, without a cloud. Choose how Home Assistant reaches it.",
+        "menu_options": {
+          "serial": "Cable to a COM or USB port",
+          "rtu_over_tcp": "Network converter (transparent mode)",
+          "modbus_tcp": "Modbus TCP gateway"
+        },
+        "menu_option_descriptions": {
+          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
+          "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
+          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter."
+        }
+      },
+      "serial": {
+        "title": "Serial port",
+        "description": "Choose the port the inverter cable is connected to. Use the inverter's monitoring port, not its battery (BMS) port, and unplug the vendor's Wi-Fi dongle: only one master may be on the line. Change the link settings only if the inverter is set up differently.",
+        "data": {"port": "Port"},
+        "data_description": {"port": "A port from the list, or a port path typed in."},
+        "sections": {
+          "link": {
+            "name": "Link settings",
+            "description": "The defaults suit most inverters.",
+            "data": {
+              "baudrate": "Speed",
+              "device_id": "Modbus address",
+              "bytesize": "Data bits",
+              "parity": "Parity",
+              "stopbits": "Stop bits"
+            },
+            "data_description": {
+              "baudrate": "Baud rate; usually 9600.",
+              "device_id": "The inverter's address on the line, 1–247; usually 1.",
+              "bytesize": "Usually 8.",
+              "parity": "Usually none.",
+              "stopbits": "Usually 1."
+            }
+          }
+        }
+      },
+      "rtu_over_tcp": {
+        "title": "Network converter",
+        "description": "The converter must run as a TCP server in transparent mode, so it passes the inverter's frames unchanged.",
+        "data": {"host": "Address", "tcp_port": "TCP port"},
+        "data_description": {
+          "host": "The converter's name or IP address; a name survives a router restart.",
+          "tcp_port": "The converter's TCP server port; often 8899."
+        },
+        "sections": {
+          "link": {
+            "name": "Link settings",
+            "data": {"device_id": "Modbus address"},
+            "data_description": {"device_id": "The inverter's address on the line, 1–247; usually 1."}
+          }
+        }
+      },
+      "modbus_tcp": {
+        "title": "Modbus TCP gateway",
+        "description": "The gateway translates Modbus TCP requests to Modbus RTU for the inverter.",
+        "data": {"host": "Address", "tcp_port": "TCP port"},
+        "data_description": {
+          "host": "The gateway's name or IP address.",
+          "tcp_port": "The gateway's Modbus TCP port; usually 502."
+        },
+        "sections": {
+          "link": {
+            "name": "Link settings",
+            "data": {"device_id": "Modbus address"},
+            "data_description": {"device_id": "The inverter's address behind the gateway, 1–255; 0 does not work."}
+          }
+        }
+      },
+      "probe": {"title": "Looking for the inverter"},
+      "r_probe": {"title": "Looking for the inverter"},
+      "confirm_full": {
+        "title": "Inverter found",
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Full support:** the model is matched exactly, so you can allow changing its settings later in the options; the Status page of the options says which of them are verified on this model.\n\nThe integration starts at “Monitor only”: it writes nothing to the inverter until you allow it.",
+        "data": {"has_pv": "Solar panels connected"},
+        "data_description": {"has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."}
+      },
+      "confirm_monitor": {
+        "title": "Inverter found",
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Read only:** we know this inverter's register map, but the model itself is not verified yet, so its settings cannot be changed.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "data": {"has_pv": "Solar panels connected"},
+        "data_description": {"has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."}
+      },
+      "confirm_experimental": {
+        "title": "Inverter found",
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Not verified on hardware.** Values may be wrong; writing is off.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers to verify this model** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "data": {"has_pv": "Solar panels connected"},
+        "data_description": {"has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."}
+      },
+      "unsupported": {
+        "title": "This model is not supported yet",
+        "description": "The inverter answered, but this version does not know its register map. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
+        "menu_options": {
+          "add_for_diagnostics": "Add for diagnostics only",
+          "finish": "Close"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "description": "Choose how the inverter is connected now. The current connection keeps working until the new one is checked.",
+        "menu_options": {
+          "serial": "Cable to a COM or USB port",
+          "rtu_over_tcp": "Network converter (transparent mode)",
+          "modbus_tcp": "Modbus TCP gateway"
+        },
+        "menu_option_descriptions": {
+          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
+          "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
+          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter."
+        }
+      }
+    },
+    "progress": {
+      "probe": "Looking for the inverter: only its identity is read and nothing is written. This can take up to a minute."
+    },
+    "error": {
+      "port_missing": "There is no such port. Choose a port from the list or check the USB adapter.",
+      "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
+      "port_access": "No access to the port.",
+      "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
+      "cannot_connect_serial": "The port could not be opened.",
+      "cannot_connect_tcp": "Could not connect to {host}:{tcp_port}.",
+      "no_answer_serial": "The port opened, but the inverter stopped answering. Check the cable, the speed {baudrate} and the address {device_id}.",
+      "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
+      "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
+      "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
+      "device_exception": "The device answered with Modbus error {code}. Codes 4–6 mean the inverter could not serve the request just then (a failure, a long operation or busy): try again in a minute. Another code: this model is probably not supported, or the address is wrong.",
+      "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
+      "invalid_address": "The address could not be read. Example: {example_url}.",
+      "unknown": "Unknown error; details are in the log."
+    },
+    "abort": {
+      "already_configured": "This inverter is already added. To change its connection, choose “Reconfigure” in the menu of its entry.",
+      "unsupported": "This model is not supported yet, so nothing was changed.",
+      "different_inverter": "This is a different inverter. Add it as a new entry; this entry can be deleted."
+    }
+  },
+  "options": {
+    "step": {
+      "init_unloaded": {
+        "title": "Inverter options",
+        "description": "**The integration is not loaded.** What happened and what to do is on the “Status” page.",
+        "menu_options": {"status": "Status"}
+      },
+      "init_unsupported": {
+        "title": "Inverter options",
+        "description": "**Diagnostics only:** the model is not supported, so the integration only checks the link. Download the diagnostics file (⋮ → “Download diagnostics”) and send it to the developers; then this entry can be deleted.",
+        "menu_options": {"status": "Status", "actions": "Actions"}
+      },
+      "init_read_only": {
+        "title": "Inverter options",
+        "description": "**Read only:** the settings of this model cannot be changed. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {"status": "Status", "battery": "Battery", "grid": "Grid", "actions": "Actions", "advanced": "Advanced"}
+      },
+      "init_monitor": {
+        "title": "Inverter options",
+        "description": "**Control: off (level: monitor only).** Writes in 24 h: {writes_today}/{daily_limit}. Locked: {locks}. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {"status": "Status", "control": "Control", "battery": "Battery", "grid": "Grid", "actions": "Actions", "advanced": "Advanced"}
+      },
+      "init_owner": {
+        "title": "Inverter options",
+        "description": "**Control: on (level: owner).** Writes in 24 h: {writes_today}/{daily_limit}. Locked: {locks}. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {"status": "Status", "control": "Control", "battery": "Battery", "grid": "Grid", "actions": "Actions", "advanced": "Advanced"}
+      },
+      "init_expert": {
+        "title": "Inverter options",
+        "description": "**Control: on (level: expert).** Writes in 24 h: {writes_today}/{daily_limit}. Locked: {locks}. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {"status": "Status", "control": "Control", "battery": "Battery", "grid": "Grid", "actions": "Actions", "advanced": "Advanced"}
+      },
+      "advanced": {
+        "title": "Advanced",
+        "menu_options": {
+          "polling": "Polling",
+          "write_limits": "Write limits",
+          "warnings": "Warnings",
+          "write_log": "Write log",
+          "notifications": "Notifications",
+          "back": "Back"
+        }
+      },
+      "actions": {
+        "title": "Actions",
+        "menu_options": {
+          "refresh_settings": "Read the settings again",
+          "reprobe_identity": "Check the inverter model",
+          "export_settings": "Save the settings to a file",
+          "unlock_setting": "Unlock a setting",
+          "reset_energy": "Reset energy counters",
+          "back": "Back"
+        }
+      },
+      "control": {
+        "title": "Control",
+        "description": "The control level decides which inverter settings Home Assistant may change. Settings at each level on this model: Owner {owner_count}, Expert {expert_count}. Raising the level needs your consent.",
+        "data": {"control_level": "Control level", "allow_automations": "Allow automations"},
+        "data_description": {
+          "control_level": "Monitor only: nothing is written. Owner: the main settings verified on this model. Expert: every writable setting, unverified ones included.",
+          "allow_automations": "Automations and scripts without a user may change the main verified settings."
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "description": "How battery power is measured for the charge and discharge sensors and the energy counters. Default for this model: {default_source}, deadband {default_deadband_w} W. After a change, the history mixes two methods; reset the counters under “Actions” if needed.",
+        "data": {
+          "battery_power_source": "Battery power source",
+          "battery_power_inverted": "Invert the sign",
+          "battery_deadband_w": "Deadband, W"
+        },
+        "data_description": {
+          "battery_power_source": "The inverter's power register, or battery voltage × current.",
+          "battery_power_inverted": "Turn on if charging shows as discharging: compare with the battery's BMS.",
+          "battery_deadband_w": "Power below the deadband counts as zero, so noise does not add up in the counters."
+        }
+      },
+      "grid": {
+        "title": "Grid",
+        "description": "When the grid counts as present. The window in use: {window_min_v}–{window_max_v} V ({window_source}).",
+        "data": {
+          "grid_window": "Voltage window",
+          "grid_window_min_v": "Lowest voltage, V",
+          "grid_window_max_v": "Highest voltage, V",
+          "grid_loss_samples": "Samples before “absent”",
+          "grid_restore_after_s": "Stable before “present”, s"
+        },
+        "data_description": {
+          "grid_window": "Automatic: from the range set on the inverter. Custom: your own limits.",
+          "grid_window_min_v": "The lower limit of a custom window, 50–300 V.",
+          "grid_window_max_v": "The upper limit of a custom window, 50–300 V; above the lower one.",
+          "grid_loss_samples": "How many polls in a row without grid make it “absent”, 1–5.",
+          "grid_restore_after_s": "How many seconds the grid must be stable to be “present” again, 10–600."
+        }
+      },
+      "polling": {
+        "title": "Polling",
+        "description": "How often the inverter is read. The longest gap still counted in the energy counters: {max_gap_s} s. The response timeout from the profile {profile}: {link_timeout_s} s.",
+        "data": {"live_interval_s": "Live values, s", "settings_interval_s": "Settings, s"},
+        "data_description": {
+          "live_interval_s": "How often voltage, power and charge are read, 3–60 s.",
+          "settings_interval_s": "How often the inverter settings are read again, 30–3600 s."
+        }
+      },
+      "write_limits": {
+        "title": "Write limits",
+        "description": "The inverter's memory takes a limited number of writes, so the integration limits them. Pause between writes from the profile: {write_spacing_s} s. The model's charge ranges: {charge_ranges}.\n\n{budget_table}",
+        "data": {
+          "write_min_interval_s": "Minimum interval per setting, s",
+          "write_daily_limit": "Writes per day",
+          "charge_voltage_max_v": "Highest charge voltage, V",
+          "charge_current_max_a": "Highest charge current, A"
+        },
+        "data_description": {
+          "write_min_interval_s": "One setting changes at most once in this time, 60–86400 s.",
+          "write_daily_limit": "How many writes are allowed in 24 hours for all settings together, 1–50.",
+          "charge_voltage_max_v": "Your battery's limit: no higher charge voltage is written. Leave empty for no limit.",
+          "charge_current_max_a": "Your battery's limit: no higher charge current is written. Leave empty for no limit."
+        }
+      },
+      "warnings": {
+        "title": "Warnings",
+        "description": "The chosen warnings do not turn on the “Warning” sensor and are marked as muted.",
+        "data": {"ignored_warnings": "Muted warnings"},
+        "data_description": {"ignored_warnings": "For example the weak-sun warning when there are no panels."}
+      },
+      "consent_control": {
+        "title": "Confirm the control change",
+        "description": "**What changes:**\n\n{changes}\n\nFrom now on the device page changes these settings without asking again; a dashboard card can add a confirmation (confirmation: true).\n\n**What can go wrong:** {risks} A setting not verified on this model may be applied differently than expected; after every write the integration reads the value back and locks the setting if it does not match.\n\n**How to undo:** set the level back to “Monitor only”; to restore a value, write the old one after the minimum interval.",
+        "data": {"i_understand": "I understand what I change"},
+        "data_description": {"i_understand": "Nothing changes without this tick."}
+      },
+      "consent_grid": {
+        "title": "Confirm the voltage window",
+        "description": "**What changes:**\n\n{changes}\n\n**What can go wrong:** a wider window shows “present” during voltage dips while the inverter already runs on battery, and outage notifications do not come.\n\n**How to undo:** set it back to “Automatic”.",
+        "data": {"i_understand": "I understand what I change"},
+        "data_description": {"i_understand": "Nothing changes without this tick."}
+      },
+      "consent_write_limits": {
+        "title": "Confirm the write limits",
+        "description": "**What changes:**\n\n{changes}\n\n**What can go wrong:** more frequent writes wear the inverter's memory faster; higher charge limits allow a voltage or current that is unsafe for your battery.\n\n**How to undo:** set the previous values back on this page.",
+        "data": {"i_understand": "I understand what I change"},
+        "data_description": {"i_understand": "Nothing changes without this tick."}
+      },
+      "status": {"title": "Status", "description": "{status}"},
+      "write_log": {"title": "Write log", "description": "The latest setting writes (up to 10):\n\n{log}"},
+      "notifications": {
+        "title": "Notifications",
+        "description": "Ready-made automations can be imported in one click:\n\n- the grid went off or came back: [Import]({grid_outage_notify_url})\n- a fault or a warning: [Import]({fault_notify_url})\n- low battery while the grid is off: [Import]({low_soc_during_outage_url})\n- no link to the inverter: [Import]({link_lost_notify_url})\n\nAn example dashboard for the home: [Open]({dashboard_url})"
+      },
+      "unlock_pick": {
+        "title": "Unlock a setting",
+        "description": "A setting is locked when a write could not be confirmed. Before unlocking it, check the value on the inverter display. Locked now: {locked}.",
+        "data": {"setting": "Setting"},
+        "data_description": {"setting": "The locked setting you have already checked."}
+      },
+      "unlock_confirm": {
+        "title": "Unlock {setting}?",
+        "description": "Lock reason: {reason}. Requested: {requested}, read: {observed}.\n\nCheck this setting on the inverter display (program {program}). After unlocking, it can be changed again, and every write is checked."
+      },
+      "reset_energy": {
+        "title": "Reset energy counters",
+        "description": "The chosen counters start again from zero; Home Assistant's statistics see this as a new meter.\n\nFor the Energy dashboard: A) if the inverter is your only meter, take the grid, battery, solar and load from it; B) if there is a separate grid meter and a BMS, take only the load energy from the inverter, so nothing is counted twice.",
+        "data": {"counters": "Counters", "i_understand": "I understand that the values go to zero"},
+        "data_description": {
+          "counters": "Which counters to reset.",
+          "i_understand": "Nothing is reset without this tick."
+        }
+      },
+      "action_progress": {"title": "Running the action"}
+    },
+    "progress": {
+      "refresh_settings": "Reading all inverter settings again…",
+      "reprobe_identity": "Checking the inverter's model and serial number…",
+      "export_settings": "Reading the settings and saving the file…"
+    },
+    "error": {
+      "consent_required": "Tick that you understand the consequences.",
+      "no_counters": "Choose at least one counter.",
+      "invalid_window": "A custom window needs both limits, the lower below the upper."
+    },
+    "abort": {
+      "outcome_refresh_settings_ok": "The settings were read again (blocks: {blocks}).",
+      "outcome_refresh_settings_failed": "The settings could not be read: {diagnosis}",
+      "outcome_refresh_settings_not_loaded": "The integration is not loaded; try again after the entry reloads.",
+      "outcome_reprobe_identity_same": "It is the same inverter; the model and the profile are unchanged.",
+      "outcome_reprobe_identity_suspect": "The inverter answered differently than expected. If it happens again, a notice appears under Repairs.",
+      "outcome_reprobe_identity_newer_profile": "A better profile for this inverter is available: {profile}. To switch to it, choose “Reconfigure” in the menu of the entry.",
+      "outcome_reprobe_identity_failed": "The inverter's identity could not be read. Check the link and try again.",
+      "outcome_reprobe_identity_not_loaded": "The integration is not loaded; try again after the entry reloads.",
+      "outcome_export_settings_ok": "The settings were saved to {path}. Open the file with the File editor, Samba or a backup; the diagnostics file (⋮ → “Download diagnostics”) holds the same settings.",
+      "outcome_export_settings_failed": "The settings could not be saved; details are in the log.",
+      "outcome_export_settings_not_loaded": "The integration is not loaded; try again after the entry reloads.",
+      "outcome_unlock_setting_ok": "{setting}: unlocked.",
+      "outcome_unlock_setting_not_loaded": "The integration is not loaded; the setting was not unlocked.",
+      "outcome_reset_energy_ok": "Counters reset: {count}.",
+      "outcome_reset_energy_not_loaded": "The integration is not loaded; no counter was reset."
+    }
+  },
+  "selector": {
+    "control_level": {
+      "options": {
+        "monitor": "Monitor only",
+        "owner": "Owner (verified main settings)",
+        "expert": "Expert (all writable settings)"
+      }
+    },
+    "battery_power_source": {
+      "options": {
+        "battery_power": "The inverter's power register",
+        "voltage_x_current": "Battery voltage × current"
+      }
+    },
+    "grid_window": {"options": {"auto": "Automatic", "custom": "Custom"}},
+    "parity": {"options": {"none": "None", "even": "Even", "odd": "Odd"}},
+    "risk": {
+      "options": {
+        "none": "No particular risk.",
+        "battery_charging": "A wrong value can undercharge or overcharge the battery.",
+        "output": "A wrong value can cut the power to your appliances or move them to another source.",
+        "protection": "A wrong value can weaken the protection of the inverter or the battery.",
+        "shutdown": "A wrong value can switch the inverter off."
+      }
+    },
+    "support_level": {
+      "options": {
+        "full": "Full support: the model is matched exactly.",
+        "monitor": "Read only: the register map is known, the model is not verified.",
+        "experimental": "Not verified on hardware: read only, and values may be wrong.",
+        "unsupported": "Not supported: diagnostics only."
+      }
+    },
+    "verification": {
+      "options": {
+        "verified": "verified",
+        "not_verified": "not verified on this model"
+      }
+    },
+    "setting_note": {
+      "options": {
+        "restart_required": "takes effect after the inverter restarts",
+        "bms_link_only": "works only while the inverter talks to the battery's BMS"
+      }
+    },
+    "status_label": {
+      "options": {
+        "blocks_fresh": "Fresh register blocks",
+        "profile": "Profile",
+        "version": "Profile version",
+        "digest": "Profile digest",
+        "serial": "Serial number",
+        "sources": "Sources"
+      }
+    },
+    "what_to_send": {
+      "options": {
+        "monitor": "**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "experimental": "**What to send the developers to verify this model** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page; 4) which values look wrong and what the inverter display shows.",
+        "unsupported": "**What to send the developers:** the diagnostics file (⋮ → “Download diagnostics” on the integration page), a photo of the communication ports and of the rating label, and the name of the app you use (how: see the README). Then this entry can be deleted."
+      }
+    }
+  },
+  "exceptions": {
+    "refused_shutting_down": {"message": "Home Assistant is stopping; nothing was written."},
+    "refused_not_writable": {"message": "This setting cannot be changed."},
+    "refused_support_level": {"message": "Writing is off for this model."},
+    "refused_control_level": {"message": "The control level does not allow changing this setting; change the level in the integration options."},
+    "refused_actor": {"message": "Only an administrator can change inverter settings."},
+    "refused_automations_off": {"message": "Automations may not change inverter settings; this is allowed in the integration options."},
+    "refused_identity": {"message": "The inverter has not confirmed its model yet; try again in a minute."},
+    "refused_locked": {"message": "The setting is locked after a failed write. Check it on the inverter display (program {program}), then unlock it in the integration options."},
+    "refused_busy": {"message": "This setting is already being written; wait for the result."},
+    "refused_invalid_value": {"message": "The value {value} does not fit this setting."},
+    "refused_out_of_range": {"message": "The value is out of range: from {min} to {max} {unit} is allowed."},
+    "refused_link_down": {"message": "No link to the inverter; nothing was written."},
+    "refused_live_stale": {"message": "The inverter's values are out of date; nothing was written."},
+    "refused_rate_setting": {"message": "This setting was changed recently; the next write is possible at {retry_at}."},
+    "refused_rate_daily": {"message": "The limit of writes in 24 hours ({limit}) is reached; the next write is possible at {retry_at}."},
+    "refused_unknown_current": {"message": "The current values of related settings are unknown; read the settings again and retry."},
+    "refused_pre_read_failed": {"message": "The current value could not be read before the write; nothing was written."},
+    "refused_internal": {"message": "Internal error; nothing was written. Details are in the log."},
+    "write_mismatch": {"message": "The inverter kept {final} instead of {requested}. The setting is locked: check it on the inverter display (program {program}) and unlock it in the options."},
+    "write_unconfirmed": {"message": "The write could not be confirmed. The setting is locked: check it on the inverter display and unlock it in the options."},
+    "write_cancelled": {"message": "The write was cancelled because the integration is stopping."},
+    "write_rejected_read_only": {"message": "The inverter answered that this setting is read only. It is locked."},
+    "write_rejected_bad_address": {"message": "The inverter does not know this register. The setting is locked."},
+    "write_rejected_value": {"message": "The inverter did not accept the value: it is out of its range or conflicts with other settings."},
+    "write_rejected_mode": {"message": "The inverter does not accept this write in its current operating mode."},
+    "invalid_entry": {"message": "The entry's data is damaged; delete the entry and add the inverter again."},
+    "catalogue_invalid": {"message": "The integration's profile files are damaged; reinstall the integration."},
+    "profile_missing": {"message": "The integration no longer has this inverter's profile; choose “Reconfigure” to find a new one."},
+    "link_settings_conflict": {"message": "The port is already in use with other link settings. Use the same settings, or delete the entries on this port and add them again."}
+  },
+  "issues": {
+    "link_down_no_answer": {
+      "title": "The inverter does not answer",
+      "description": "The inverter has not answered for more than 10 minutes. Check that it is on, the cable and the Modbus address. If the port, the address or the connection changed, choose “Reconfigure” in the menu of the entry."
+    },
+    "link_down_cannot_connect": {
+      "title": "No connection to the inverter",
+      "description": "The port cannot be opened, or the converter cannot be reached. Check the converter's power and network, or the USB adapter. If the port or the address changed, choose “Reconfigure” in the menu of the entry."
+    },
+    "link_down_port_busy": {
+      "title": "The inverter's port is busy",
+      "description": "Another integration, an app or the `modbus:` section of configuration.yaml uses the port. Free the port, or choose another one with “Reconfigure”."
+    },
+    "link_down_port_missing": {
+      "title": "The inverter's port is gone",
+      "description": "The port the inverter is connected to no longer exists. Check the USB adapter, or choose the new port with “Reconfigure”."
+    },
+    "link_down_identity_unreadable": {
+      "title": "The inverter answers, but its model cannot be read",
+      "description": "Answers arrive, but the inverter's identity has not been readable for more than 10 minutes: the Modbus address may be wrong, or another device uses it. Check the address with “Reconfigure”."
+    },
+    "identity_changed": {
+      "title": "Another inverter is on this connection",
+      "description": "Expected inverter {expected_serial} (model code {expected_model}), but {observed_serial} (model code {observed_model}) answers.\n\n- The inverter was replaced: delete this entry and add the new one.\n- The cable was moved or the address changed: choose “Reconfigure”.\n- The original inverter is back: this notice clears itself."
+    },
+    "unsupported_model": {
+      "title": "The inverter model is not supported",
+      "description": "This entry was added for diagnostics only. Download the diagnostics file (⋮ → “Download diagnostics” on the integration page) and send it to the developers with a photo of the communication ports and label and the name of the app (how: see the README). Then this entry can be deleted."
+    },
+    "experimental_model": {
+      "title": "The inverter model is not verified on hardware",
+      "description": "The integration only reads this inverter; values may be wrong and writing is off. To help verify the model, send the developers (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use; 3) the diagnostics file (⋮ → “Download diagnostics”); 4) which values look wrong and what the inverter display shows."
+    },
+    "setting_locked_mismatch": {
+      "title": "{setting}: locked",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Unlock {setting}?",
+            "description": "The inverter kept another value: requested {requested}, read {observed}. Check this setting on the inverter display (program {program}). After unlocking, it can be changed again, and every write is checked."
+          }
+        },
+        "abort": {"not_loaded": "The integration is not loaded; the setting was not unlocked."}
+      }
+    },
+    "setting_locked_unconfirmed": {
+      "title": "{setting}: locked",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Unlock {setting}?",
+            "description": "The inverter did not confirm the write of {requested}; last read: {observed}. Check this setting on the inverter display (program {program}). After unlocking, it can be changed again, and every write is checked."
+          }
+        },
+        "abort": {"not_loaded": "The integration is not loaded; the setting was not unlocked."}
+      }
+    },
+    "setting_locked_rejected": {
+      "title": "{setting}: locked",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Unlock {setting}?",
+            "description": "The inverter rejected the write of {requested} as not allowed for this register; read: {observed}. Check this setting on the inverter display (program {program}), and unlock only if you are sure the setting can be changed."
+          }
+        },
+        "abort": {"not_loaded": "The integration is not loaded; the setting was not unlocked."}
+      }
+    },
+    "write_budget_exhausted": {
+      "title": "The limit of writes in 24 hours is reached",
+      "description": "The limit of writes in 24 hours ({limit}) is reached. The next write is possible at {retry_at}. The limit is changed in the integration options: “Advanced” → “Write limits”."
+    }
+  },
+  "entities": {
+    "control_name": "{name} (set)",
+    "names": {
+      "bms_soc": "BMS SOC",
+      "pv1_power": "PV1 power",
+      "pv_temperature": "PV module temperature",
+      "charger_temperature": "Charger temperature",
+      "ambient_temperature": "Ambient temperature",
+      "battery_average_current": "Battery average current",
+      "mode": "Mode",
+      "grid_voltage": "Grid voltage",
+      "grid_current": "Grid current",
+      "grid_frequency": "Grid frequency",
+      "grid_power": "Grid power",
+      "output_voltage": "Output voltage",
+      "output_current": "Output current",
+      "output_frequency": "Output frequency",
+      "output_power": "Output power",
+      "output_apparent_power": "Output apparent power",
+      "output_load": "Output load",
+      "inverter_voltage": "Inverter voltage",
+      "inverter_current": "Inverter current",
+      "inverter_frequency": "Inverter frequency",
+      "inverter_power": "Inverter power",
+      "battery_voltage": "Battery voltage",
+      "battery_current": "Battery current",
+      "battery_power": "Battery power",
+      "battery_soc": "Battery SOC",
+      "battery_temperature": "Battery temperature",
+      "pv_power": "PV power",
+      "pv_voltage": "PV voltage",
+      "pv_current": "PV current",
+      "pv2_voltage": "PV2 voltage",
+      "pv2_current": "PV2 current",
+      "pv2_power": "PV2 power",
+      "pv_charging_power": "PV charging power",
+      "pv_charging_current": "PV charging current",
+      "charger_current": "Charger current",
+      "charger_power": "Charger power",
+      "charge_stage": "Charge stage",
+      "inverter_temperature": "Inverter temperature",
+      "dcdc_temperature": "DC-DC temperature",
+      "ac_input_range": "AC input range",
+      "output_source_priority": "Output source priority",
+      "charger_source_priority": "Charger source priority",
+      "parallel_mode": "Parallel mode",
+      "battery_type": "Battery type",
+      "buzzer_mode": "Buzzer",
+      "lcd_backlight": "Display backlight",
+      "lcd_auto_return": "Display auto return",
+      "overload_restart": "Restart after overload",
+      "over_temperature_restart": "Restart after overheating",
+      "rated_output_voltage": "Rated output voltage",
+      "rated_output_frequency": "Rated output frequency",
+      "bulk_charge_voltage": "Bulk charge voltage",
+      "float_charge_voltage": "Float charge voltage",
+      "back_to_battery_voltage": "Back to battery voltage",
+      "back_to_grid_voltage": "Back to grid voltage",
+      "low_dc_cutoff_voltage": "Battery cut-off voltage",
+      "max_charge_current": "Max charge current",
+      "max_ac_charge_current": "Max grid charge current",
+      "max_discharge_current": "Max discharge current",
+      "soc_back_to_grid": "Back to grid SOC",
+      "soc_back_to_battery": "Back to battery SOC",
+      "soc_cutoff": "Cut-off SOC",
+      "turn_on_mode": "Turn-on mode",
+      "remote_switch": "Remote switch",
+      "lithium_auto_activation": "Lithium auto activation",
+      "battery_charge_power": "Battery charge power",
+      "battery_discharge_power": "Battery discharge power",
+      "grid_import_power": "Grid import power",
+      "grid_export_power": "Grid export power",
+      "grid_since": "Grid state since",
+      "grid_import_energy": "Grid import energy",
+      "grid_export_energy": "Grid export energy",
+      "output_energy": "Output energy",
+      "charger_energy": "Charger energy",
+      "pv_energy": "PV energy",
+      "battery_charge_energy": "Battery charge energy",
+      "battery_discharge_energy": "Battery discharge energy",
+      "grid_import_energy_today": "Grid import energy today",
+      "grid_export_energy_today": "Grid export energy today",
+      "output_energy_today": "Output energy today",
+      "charger_energy_today": "Charger energy today",
+      "pv_energy_today": "PV energy today",
+      "battery_charge_energy_today": "Battery charge energy today",
+      "battery_discharge_energy_today": "Battery discharge energy today",
+      "link": "Link",
+      "grid": "Grid",
+      "fault": "Fault",
+      "warning": "Warning",
+      "on_battery": "On battery",
+      "faults": "Faults",
+      "warnings": "Warnings",
+      "grid_event": "Grid event",
+      "fault_event": "Fault event",
+      "warning_event": "Warning event",
+      "setting_change": "Setting change"
+    },
+    "states": {
+      "link": {"on": "Connected", "off": "Lost"},
+      "grid": {"on": "Present", "off": "Absent"},
+      "fault": {"on": "Active", "off": "None"},
+      "warning": {"on": "Active", "off": "None"},
+      "on_battery": {"on": "Yes", "off": "No"},
+      "faults": {"ok": "None", "other": "Other fault"},
+      "warnings": {"ok": "None", "other": "Other warning"}
+    },
+    "events": {
+      "grid_event": {"lost": "Lost", "restored": "Restored"},
+      "fault_event": {"raised": "Raised", "cleared": "Cleared"},
+      "warning_event": {"raised": "Raised", "cleared": "Cleared"},
+      "setting_change": {
+        "confirmed": "Confirmed",
+        "skipped": "Unchanged",
+        "refused": "Refused by the integration",
+        "rejected": "Rejected by the inverter",
+        "mismatch": "Value did not match",
+        "unconfirmed": "Unconfirmed",
+        "cancelled": "Cancelled"
+      }
+    },
+    "attributes": {
+      "active": {"name": "Active"},
+      "count": {"name": "Count"},
+      "muted": {"name": "Muted"},
+      "last_error": {
+        "name": "Last error",
+        "state": {
+          "timeout": "No answer",
+          "connection": "No connection",
+          "port_missing": "Port not found",
+          "port_busy": "Port busy",
+          "port_access": "No access to the port",
+          "protocol": "Garbled answer",
+          "implausible": "Implausible data",
+          "rejected": "Modbus error",
+          "conflict": "Port settings conflict",
+          "closed": "Connection closed",
+          "unknown": "Unknown error"
+        }
+      },
+      "locked": {"name": "Locked"},
+      "lock_reason": {
+        "name": "Lock reason",
+        "state": {
+          "none": "None",
+          "mismatch": "Value did not match",
+          "unconfirmed": "Write not confirmed",
+          "rejected": "Inverter rejected the write"
+        }
+      },
+      "verified": {"name": "Verified on this model"},
+      "lcd_program": {"name": "Display program"},
+      "special": {"name": "Special value"},
+      "raw": {"name": "Raw value"},
+      "lost_at": {"name": "Lost at"},
+      "restored_at": {"name": "Restored at"},
+      "duration_s": {"name": "Duration, s"},
+      "uncertain": {"name": "Uncertain"},
+      "code": {"name": "Code"},
+      "bit": {"name": "Bit"},
+      "setting": {"name": "Setting"},
+      "old": {"name": "Old value"},
+      "requested": {"name": "Requested"},
+      "final": {"name": "Final value"},
+      "reason": {
+        "name": "Reason",
+        "state": {
+          "refused_shutting_down": "Home Assistant was stopping",
+          "refused_not_writable": "Setting cannot be changed",
+          "refused_support_level": "Writing is off for this model",
+          "refused_control_level": "Control level too low",
+          "refused_actor": "Not an administrator",
+          "refused_automations_off": "Automations not allowed",
+          "refused_identity": "Inverter not confirmed yet",
+          "refused_locked": "Setting locked",
+          "refused_busy": "Already being written",
+          "refused_invalid_value": "Value does not fit",
+          "refused_out_of_range": "Value out of range",
+          "refused_link_down": "No link to the inverter",
+          "refused_live_stale": "Values out of date",
+          "refused_rate_setting": "Changed too recently",
+          "refused_rate_daily": "Limit of writes in 24 hours reached",
+          "refused_unknown_current": "Related values unknown",
+          "refused_pre_read_failed": "Current value not read",
+          "refused_internal": "Internal error",
+          "write_mismatch": "Inverter kept another value",
+          "write_unconfirmed": "Not confirmed",
+          "write_cancelled": "Cancelled",
+          "write_rejected_read_only": "Read only for the inverter",
+          "write_rejected_bad_address": "Register unknown to the inverter",
+          "write_rejected_value": "Value not accepted",
+          "write_rejected_mode": "Not in this operating mode"
+        }
+      },
+      "by": {"name": "By", "state": {"admin": "Administrator", "user": "User", "system": "Automation"}}
+    }
+  }
+}

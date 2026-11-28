@@ -1,0 +1,199 @@
+# Hybrid Inverter (Local): an example household dashboard with three views, Пульт (now), Деталі (charts and
+# details) and Налаштування (the main settings).
+#
+# 1. Replace every INVERTER with the device part of your entity ids: "inverter" on an English system
+#    (sensor.inverter_battery_soc), "invertor" on a Ukrainian one, or the slug of the device name you gave it.
+# 2. Settings → Dashboards → Add dashboard → New dashboard from scratch; open it, then ⋮ → Edit dashboard →
+#    ⋮ → Raw configuration editor, and paste this file over what is there.
+# 3. Without solar panels, delete the cards that name pv_power and pv_energy.
+#
+# The Налаштування view uses the control entities (…_set), which exist only while the control level in the
+# integration's options allows those settings (the owner level for the main settings verified on your model; the
+# expert level on a model where they are not verified yet, such as the ANL-4200T-24L-W).
+# Every button there asks for a confirmation before it writes; the current values are shown, not changed, by
+# the tiles above the buttons.
+title: Інвертор
+views:
+  - title: Пульт
+    path: home
+    icon: mdi:home-lightning-bolt
+    cards:
+      - type: tile
+        entity: binary_sensor.INVERTER_grid
+        name: Світло
+      - type: tile
+        entity: sensor.INVERTER_battery_soc
+        name: Батарея
+      - type: tile
+        entity: sensor.INVERTER_output_power
+        name: Навантаження
+      - type: tile
+        entity: sensor.INVERTER_mode
+      - type: tile
+        entity: sensor.INVERTER_battery_charge_power
+      - type: tile
+        entity: sensor.INVERTER_battery_discharge_power
+      - type: tile
+        entity: sensor.INVERTER_pv_power
+      - type: tile
+        entity: sensor.INVERTER_grid_state_since
+      - type: tile
+        entity: binary_sensor.INVERTER_fault
+      - type: tile
+        entity: binary_sensor.INVERTER_warning
+      - type: tile
+        entity: binary_sensor.INVERTER_link
+
+  - title: Деталі
+    path: details
+    icon: mdi:chart-line
+    cards:
+      - type: history-graph
+        title: Потужність за добу
+        hours_to_show: 24
+        entities:
+          - sensor.INVERTER_output_power
+          - sensor.INVERTER_grid_power
+          - sensor.INVERTER_battery_charge_power
+          - sensor.INVERTER_battery_discharge_power
+          - sensor.INVERTER_pv_power
+      - type: history-graph
+        title: Батарея й світло
+        hours_to_show: 48
+        entities:
+          - sensor.INVERTER_battery_soc
+          - binary_sensor.INVERTER_grid
+      - type: statistics-graph
+        title: Енергія за тиждень
+        chart_type: bar
+        period: day
+        days_to_show: 7
+        stat_types:
+          - change
+        entities:
+          - sensor.INVERTER_grid_import_energy
+          - sensor.INVERTER_output_energy
+          - sensor.INVERTER_battery_charge_energy
+          - sensor.INVERTER_battery_discharge_energy
+          - sensor.INVERTER_pv_energy
+      - type: entities
+        title: Стан
+        entities:
+          - sensor.INVERTER_faults
+          - sensor.INVERTER_warnings
+          - sensor.INVERTER_mode
+          - sensor.INVERTER_grid_power
+          - binary_sensor.INVERTER_link
+      - type: logbook
+        title: Події
+        hours_to_show: 72
+        target:
+          entity_id:
+            - event.INVERTER_grid_event
+            - binary_sensor.INVERTER_fault
+            - binary_sensor.INVERTER_warning
+            - binary_sensor.INVERTER_link
+
+  - title: Налаштування
+    path: settings
+    icon: mdi:tune
+    cards:
+      - type: tile
+        entity: select.INVERTER_output_source_priority_set
+        name: Пріоритет живлення
+        tap_action:
+          action: none
+        icon_tap_action:
+          action: none
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+          - type: button
+            name: Спершу мережа (UTI)
+            icon: mdi:transmission-tower
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.INVERTER_output_source_priority_set
+              data:
+                option: uti
+              confirmation:
+                text: Живити будинок спершу від мережі (UTI)?
+          - type: button
+            name: Сонце → батарея → мережа (SBU)
+            icon: mdi:solar-power-variant
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.INVERTER_output_source_priority_set
+              data:
+                option: sbu
+              confirmation:
+                text: Живити будинок від сонця, потім від батареї, потім від мережі (SBU)?
+          - type: button
+            name: Сонце → мережа → батарея (SUB)
+            icon: mdi:solar-power
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.INVERTER_output_source_priority_set
+              data:
+                option: sub
+              confirmation:
+                text: Живити будинок від сонця, потім від мережі, батарею берегти (SUB)?
+      - type: tile
+        entity: select.INVERTER_charger_source_priority_set
+        name: Пріоритет заряду
+        tap_action:
+          action: none
+        icon_tap_action:
+          action: none
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+          - type: button
+            name: Спершу сонце (CSO)
+            icon: mdi:white-balance-sunny
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.INVERTER_charger_source_priority_set
+              data:
+                option: cso
+              confirmation:
+                text: Заряджати батарею від сонця, а від мережі лише тоді, коли сонця немає (CSO)?
+          - type: button
+            name: Сонце й мережа (SNU)
+            icon: mdi:battery-charging
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.INVERTER_charger_source_priority_set
+              data:
+                option: snu
+              confirmation:
+                text: Заряджати батарею від сонця й від мережі разом (SNU)?
+          - type: button
+            name: Лише сонце (OSO)
+            icon: mdi:solar-panel
+            tap_action:
+              action: perform-action
+              perform_action: select.select_option
+              target:
+                entity_id: select.INVERTER_charger_source_priority_set
+              data:
+                option: oso
+              confirmation:
+                text: Заряджати батарею лише від сонця, без мережі (OSO)?
+      - type: markdown
+        content: >-
+          Інші налаштування — на сторінці пристрою «Інвертор». Кожен запис інтеграція перечитує; якщо інвертор
+          не прийняв значення, налаштування блокується, доки ви не звірите екран інвертора й не розблокуєте його в
+          параметрах інтеграції (Дії → Розблокувати налаштування).

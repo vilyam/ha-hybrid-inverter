@@ -1,0 +1,48 @@
+name: Setting checked on the display
+description: You changed a setting through the integration and compared it with the inverter display.
+title: "Setting check: "
+labels: ["setting check"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        A setting becomes «verified» on a model only from such a check, and only verified main settings reach the
+        Owner level. Report a change you would make anyway, one setting per report; never change a setting only to
+        test it.
+  - type: input
+    id: profile
+    attributes:
+      label: Profile
+      description: The profile that Options → Status names.
+    validations:
+      required: true
+  - type: input
+    id: setting
+    attributes:
+      label: Setting
+      description: Its name on the device page.
+    validations:
+      required: true
+  - type: textarea
+    id: write
+    attributes:
+      label: The write
+      description: Its line from Options → Advanced → Write log (time, setting, old → new, verdict).
+    validations:
+      required: true
+  - type: textarea
+    id: display
+    attributes:
+      label: What the display shows
+      description: The display program number and the value it shows after the write; a photo of the display helps.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file, downloaded after the write
+      description: >-
+        Settings → Devices & services → Hybrid Inverter (Local) → ⋮ → Download diagnostics, then drag the file
+        here. It holds the write log with the raw values; the serial number is masked.
+    validations:
+      required: true

@@ -1,0 +1,130 @@
+blueprint:
+  name: "Hybrid inverter: low battery while the grid is off"
+  description: >-
+    While the inverter's Grid sensor (Hybrid Inverter (Local)) is off, notifies once when the battery falls below
+    the first level (40 % by default) and once more below the second level (25 %). A level is announced again only
+    after the battery has risen the hysteresis above it or the grid has come back, so a level the battery hovers
+    around stays quiet. The texts may use {{ soc }}. The default texts are Ukrainian; write your own in any
+    language.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    grid_sensor:
+      name: Grid
+      description: "The inverter's Grid binary sensor (binary_sensor.…_grid)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: binary_sensor
+              device_class: power
+    battery_soc:
+      name: Battery level
+      description: "The inverter's Battery SOC sensor (sensor.…_battery_soc)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: sensor
+              device_class: battery
+    notify_targets:
+      name: Send to
+      description: "Notification entities, for example your phone's (notify.…)."
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    first_level:
+      name: First level
+      default: 40
+      selector:
+        number:
+          min: 5
+          max: 95
+          unit_of_measurement: "%"
+    second_level:
+      name: Second level
+      description: Lower than the first level.
+      default: 25
+      selector:
+        number:
+          min: 5
+          max: 95
+          unit_of_measurement: "%"
+    hysteresis:
+      name: Hysteresis
+      description: How far the battery must rise above a level before that level is announced again.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 20
+          unit_of_measurement: "%"
+    first_text:
+      name: Text at the first level
+      default: "Світла немає, батарея {{ soc }} %. Вимкніть зайві прилади."
+      selector:
+        text:
+          multiline: true
+    second_text:
+      name: Text at the second level
+      default: "Світла немає, батарея вже {{ soc }} %! Залиште лише найнеобхідніше."
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input battery_soc
+    below: !input first_level
+  - trigger: numeric_state
+    entity_id: !input battery_soc
+    below: !input second_level
+  - trigger: state
+    entity_id: !input grid_sensor
+    to: "off"
+
+variables:
+  grid: !input grid_sensor
+  soc_sensor: !input battery_soc
+  first: !input first_level
+  second: !input second_level
+  hysteresis: !input hysteresis
+  soc: "{{ states(soc_sensor) | round(0) | int if states(soc_sensor) | is_number else '?' }}"
+  level: "{{ second if soc is number and soc < second else first }}"
+  first_message: !input first_text
+  second_message: !input second_text
+
+conditions:
+  - condition: state
+    entity_id: !input grid_sensor
+    state: "off"
+  - condition: template
+    value_template: "{{ soc is number and soc < first }}"
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_targets
+    data:
+      message: "{{ second_message if level == second else first_message }}"
+  - wait_template: >-
+      {% set now_soc = states(soc_sensor) | float(0) %}
+      {{ is_state(grid, 'on') or now_soc >= level + hysteresis or (level == first and now_soc < second) }}
+  - condition: template
+    value_template: >-
+      {{ level == first and not is_state(grid, 'on') and states(soc_sensor) | float(100) < second }}
+  - variables:
+      soc: "{{ states(soc_sensor) | round(0) | int }}"
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_targets
+    data:
+      message: !input second_text
+  - wait_template: >-
+      {{ is_state(grid, 'on') or states(soc_sensor) | float(0) >= second + hysteresis }}

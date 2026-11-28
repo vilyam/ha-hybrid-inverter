@@ -1,0 +1,119 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Увімкнення",
+      "initialization": "Підготовка",
+      "standby": "Очікування",
+      "mains": "Від мережі",
+      "solar": "Від панелей",
+      "battery": "Від батареї",
+      "generator": "Від генератора",
+      "fault": "Несправність",
+      "power_off": "Вимкнено",
+      "factory": "Заводський режим",
+      "upgrade": "Оновлення прошивки"
+    },
+    "ac_input_range": {
+      "app": "Побутові прилади (APP)",
+      "ups": "UPS",
+      "gen": "Генератор (GEN)"
+    },
+    "parallel_mode": {
+      "single": "Один інвертор",
+      "parallel": "Паралельно",
+      "three_phase_a": "Три фази: фаза A",
+      "three_phase_b": "Три фази: фаза B",
+      "three_phase_c": "Три фази: фаза C"
+    },
+    "output_source_priority": {
+      "gpb": "Мережа → сонце → батарея (GPB)",
+      "pgb": "Сонце → мережа → батарея (PGB)",
+      "pbg": "Сонце → батарея → мережа (PBG)",
+      "mks": "Режим MKS"
+    },
+    "charger_source_priority": {
+      "png": "Сонце й мережа (PNG)",
+      "opv": "Лише сонце (OPV)",
+      "pvf": "Спершу сонце (PVF)"
+    },
+    "battery_type": {
+      "lead_acid": "Свинцево-кислотна",
+      "flooded": "Заливна",
+      "nmc": "Літієва NMC",
+      "lifepo4": "Літій-залізо-фосфатна",
+      "custom": "Власні налаштування"
+    },
+    "charge_stage": {
+      "idle": "Не заряджається",
+      "bulk_absorption": "Основний заряд",
+      "float": "Підтримка заряду",
+      "equalize": "Вирівнювання"
+    }
+  },
+  "bits": {
+    "fault": {
+      "inverter_short_circuit": "Коротке замикання інвертора",
+      "bus_short_circuit": "Коротке замикання шини",
+      "overload": "Перевантаження",
+      "over_temperature": "Перегрів",
+      "battery_over_current": "Завеликий струм батареї",
+      "battery_over_voltage": "Завелика напруга батареї",
+      "bms_fault": "Несправність BMS",
+      "pv_reverse_connection": "Панелі під'єднано з переплутаною полярністю",
+      "bus_over_voltage": "Завелика напруга шини",
+      "bus_under_voltage": "Замала напруга шини",
+      "inverter_over_voltage": "Завелика напруга інвертора",
+      "inverter_under_voltage": "Замала напруга інвертора",
+      "negative_power": "Від'ємна потужність інвертора",
+      "inverter_load_abnormal": "Аномальне навантаження інвертора",
+      "grid_soft_start_failed": "Збій плавного пуску від мережі",
+      "battery_soft_start_failed": "Збій плавного пуску від батареї",
+      "inverter_soft_start_failed": "Збій плавного пуску інвертора",
+      "mcu_fault": "Несправність мікроконтролера",
+      "hardware_mismatch": "Модель не відповідає обладнанню",
+      "no_bootloader": "Немає завантажувача прошивки",
+      "firmware_programming": "Триває запис прошивки",
+      "parallel_id_abnormal": "Збій номера інвертора в паралельній системі",
+      "parallel_communication_lost": "Втрачено зв'язок паралельної системи",
+      "parallel_battery_voltage_difference": "Різна напруга батарей у паралельній системі",
+      "parallel_grid_voltage_difference": "Різна напруга мережі в паралельній системі",
+      "parallel_grid_frequency_difference": "Різна частота мережі в паралельній системі",
+      "parallel_phase_loss": "Втрачено фазу в паралельній системі",
+      "parallel_sync_lost": "Втрачено синхронізацію виходів паралельної системи"
+    },
+    "warning": {
+      "battery_not_connected": "Батарею не під'єднано",
+      "battery_under_voltage": "Занизька напруга батареї",
+      "battery_low_voltage": "Низька напруга батареї",
+      "bms_lost": "Немає зв'язку з BMS",
+      "overload": "Перевантаження",
+      "low_soc_shutdown": "Вимкнення через низький заряд",
+      "ct_reverse_connection": "Трансформатор струму під'єднано навпаки",
+      "over_temperature": "Перегрів",
+      "fan_blocked": "Вентилятор зупинився",
+      "battery_overcharged": "Батарею перезаряджено",
+      "charger_short_circuit": "Коротке замикання зарядного модуля",
+      "battery_short_circuit": "Коротке замикання батареї",
+      "battery_below_start_voltage": "Напруга батареї нижча за пускову",
+      "low_soc": "Низький заряд батареї",
+      "eeprom_fault": "Збій пам'яті налаштувань",
+      "grid_unstable": "Нестабільна мережа",
+      "generator_waveform_abnormal": "Спотворена напруга генератора",
+      "generator_overload": "Перевантаження генератора",
+      "generator_under_voltage": "Замала напруга генератора",
+      "generator_over_voltage": "Завелика напруга генератора",
+      "parallel_communication_lost": "Втрачено зв'язок паралельної системи",
+      "parallel_ac_mismatch": "Різна напруга або частота в паралельній системі",
+      "parallel_battery_mismatch": "Батареї паралельної системи різні або не під'єднані",
+      "parallel_sync_lost": "Втрачено сигнал синхронізації паралельної системи",
+      "parallel_phase_loss": "Втрачено фазу в паралельній системі",
+      "parallel_version_incompatible": "Несумісні версії паралельних інверторів",
+      "pv_weak": "Слабке сонце"
+    }
+  },
+  "special": {},
+  "rules": {},
+  "mode_rules": {},
+  "extensions": {
+  }
+}

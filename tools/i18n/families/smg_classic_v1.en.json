@@ -1,0 +1,134 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Powering on",
+      "standby": "Standby",
+      "mains": "Mains",
+      "off_grid": "Off-grid",
+      "bypass": "Bypass",
+      "charging": "Charging",
+      "fault": "Fault"
+    },
+    "output_source_priority": {
+      "uti": "Utility first (UTI)",
+      "sol": "Solar first (SOL)",
+      "sbu": "Solar, battery, utility (SBU)",
+      "sub": "Solar, utility, battery (SUB)",
+      "suf": "Solar and utility with feed-in (SUF)"
+    },
+    "charger_source_priority": {
+      "cso": "Solar first (CSO)",
+      "snu": "Solar and utility (SNU)",
+      "oso": "Solar only (OSO)"
+    },
+    "ac_input_range": {
+      "apl": "Appliances (APL)",
+      "ups": "UPS",
+      "gen": "Generator (GEN)"
+    },
+    "battery_type": {
+      "agm": "AGM",
+      "fld": "Flooded (FLD)",
+      "user": "User-defined (USE)",
+      "li1": "Lithium 1",
+      "li2": "Lithium, protocol 2 (LI2)",
+      "li3": "Lithium 3",
+      "li4": "Lithium, protocol 4 (LI4)",
+      "lib": "Lithium without BMS link (LIb)"
+    },
+    "bool": {"off": "Off", "on": "On"},
+    "buzzer_mode": {
+      "off": "Off",
+      "on": "On",
+      "mute_on_source_change": "Warnings and faults only",
+      "fault_only": "Faults only"
+    },
+    "parallel_mode": {
+      "single": "Single",
+      "parallel": "Parallel",
+      "three_phase_p1": "Three-phase: phase 1",
+      "three_phase_p2": "Three-phase: phase 2",
+      "three_phase_p3": "Three-phase: phase 3",
+      "split_phase_p1": "Split phase: phase 1",
+      "split_phase_p2": "Split phase: phase 2"
+    },
+    "turn_on_mode": {
+      "local_and_remote": "Locally and remotely",
+      "local_only": "Locally only",
+      "remote_only": "Remotely only"
+    },
+    "remote_switch": {"remote_shutdown": "Remotely off", "remote_turn_on": "On"},
+    "rated_output_voltage": {"v220": "220 V", "v230": "230 V", "v240": "240 V"},
+    "rated_output_frequency": {"hz50": "50 Hz", "hz60": "60 Hz"},
+    "auto_bypass": {"manual": "Manual (nnL)", "auto": "Automatic (AtO)"}
+  },
+  "bits": {
+    "fault": {
+      "inverter_over_temperature": "Inverter module overheated",
+      "output_overload": "Output overload",
+      "output_short_circuit": "Output short circuit",
+      "battery_over_voltage": "Battery voltage too high",
+      "battery_over_current": "Battery current too high",
+      "dcdc_over_temperature": "DC-DC module overheated",
+      "pv_over_temperature": "PV module overheated",
+      "inverter_over_voltage": "Inverter voltage too high",
+      "inverter_under_voltage": "Inverter voltage too low",
+      "inverter_over_current": "Inverter current too high",
+      "bus_over_voltage": "Bus voltage too high",
+      "bus_under_voltage": "Bus voltage too low",
+      "bus_soft_start_failed": "Bus soft start failed",
+      "pv_over_voltage": "PV voltage too high",
+      "pv_over_current": "PV current too high",
+      "negative_power": "Negative inverter power",
+      "inverter_dc_offset": "DC component on the inverter output",
+      "battery_type_incompatible": "Incompatible battery type",
+      "inverter_self_test_failed": "Inverter self-test failed",
+      "parallel_host_lost": "Parallel system lost its master",
+      "parallel_sync_abnormal": "Parallel synchronisation fault",
+      "parallel_version_incompatible": "Parallel units have incompatible versions",
+      "output_current_offset": "Output current offset too high",
+      "inverter_current_offset": "Inverter current offset too high",
+      "battery_current_offset": "Battery current offset too high",
+      "pv_current_offset": "PV current offset too high"
+    },
+    "warning": {
+      "battery_low_voltage": "Battery voltage low",
+      "overload": "Overload",
+      "lithium_communication_abnormal": "Lithium battery BMS link lost",
+      "over_temperature": "Overheating",
+      "fan_blocked": "Fan stopped",
+      "battery_not_connected": "Battery not connected",
+      "battery_below_recovery": "Battery below its recovery point",
+      "discharge_current_over_limit": "Discharge current above the set limit",
+      "output_derating": "Output power derated",
+      "grid_low_voltage": "Grid voltage low",
+      "grid_waveform_abnormal": "Grid voltage distorted",
+      "grid_over_frequency": "Grid frequency too high",
+      "grid_low_frequency": "Grid frequency too low",
+      "battery_equalizing": "Battery equalising",
+      "pv_energy_low": "Too little PV energy",
+      "parallel_communication_lost": "Parallel link lost",
+      "parallel_mode_mismatch": "Parallel units have different output modes",
+      "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+      "pv_low_voltage": "Weak sun (low PV voltage)"
+    }
+  },
+  "special": {"full": "Battery full (FUL)", "off": "Off", "auto": "Automatic"},
+  "rules": {
+    "ac_charge_le_total": "The max grid charge current cannot be higher than the max charge current.",
+    "soc_order": "The cut-off SOC must stay below the back to grid SOC, and that one below the back to battery SOC.",
+    "cutoff_below_back_to_grid": "The battery cut-off voltage must be below the back to grid voltage.",
+    "float_le_bulk": "The float charge voltage cannot be higher than the bulk charge voltage.",
+    "back_to_battery_window": "The back to battery voltage must be above the back to grid voltage and not above the bulk charge voltage (or “battery full”, FUL).",
+    "bulk_lib_cap": "With the LIb battery type the bulk charge voltage is at most 29.0 V.",
+    "back_to_grid_margin": "The back to grid voltage must be at least 1 V above the battery cut-off voltage."
+  },
+  "mode_rules": {
+    "fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared.",
+    "standby_only": "This setting can be changed only in standby, while the inverter output is off."
+  },
+  "extensions": {
+    "cv_stage_time": {"name": "Absorption time", "unit": "min"},
+    "auto_bypass": {"name": "Auto bypass"}
+  }
+}

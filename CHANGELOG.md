@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a release tag equals its version.
+
+## [0.5.0] - 2026-11-28
+
+The first public release, a beta. Reading is safe on every supported inverter, and nothing is written until you
+allow it. The register maps come from real SMG-II units and from published community notes; the CVTE 3KU profile
+has not met hardware yet. What feedback helps most is in the README, section
+[Feedback wanted](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#feedback-wanted).
+
+### Features
+
+- **Connections.** Local Modbus RTU over a serial port (USB adapters by their stable `/dev/serial/by-id/` path,
+  built-in ports, ESPHome serial proxies), Modbus RTU over a transparent network converter, and Modbus TCP gateways,
+  all on Home Assistant's shared Modbus connection. Several inverters on one RS-485 bus are separate entries.
+- **A setup that only reads.** It finds the register map (SMG-II first, then CVTE 3KU), shows the model, the serial
+  number (masked), the rated power and the support level, and starts every entry at «Monitor only».
+- **Profiles as data.** A family JSON per register map, a model JSON per verified model, the installation's own
+  caps in the options; a new model needs no Python.
+- **Entities from the profile.** Live values, every setting as a read-only diagnostic sensor, translated fault and
+  warning summaries, grid presence and a link sensor; 18 entities are enabled on a fresh install, 20 with solar
+  panels.
+- **Energy.** Grid import and export, output, charger, PV, battery charge and discharge counters with daily
+  counterparts, kept in Home Assistant's storage, integrated over the real time between readings, with a gap rule
+  and a spike guard; directional power sensors for the Energy dashboard; a reset action.
+- **Grid and outages.** Grid presence from the inverter's AC input range (UPS, APL and GEN windows, or a custom one),
+  with a debounce that never spans a gap in the readings; `lost` and `restored` events with the outage duration.
+- **Writes behind consent.** Control levels Monitor only, Owner (the main settings verified on the model) and Expert
+  (every writable setting), and «Allow automations» for the verified main settings; the Control page says how many
+  settings each level gives on your model. Each write is checked against the ranges, your caps, the model's rules,
+  the inverter's mode and the write limits, before and again after a fresh read under the device lock; it is sent as
+  a single Modbus function 16 and read back. A failed or unconfirmed write locks the setting until you unlock it.
+  After a reconnect nothing is read or written until the inverter's identity has been read again. Apps (formerly
+  add-ons) acting through the Supervisor count as automations.
+- **Write limits.** A minimum interval per setting, a daily limit, and charge-voltage and charge-current caps.
+- **Options in one place.** Status, control, battery, grid, polling, write limits, warnings, write log and
+  notifications, and the actions: read the settings again, check the model, save the settings to a file, unlock a
+  setting, reset energy.
+- **Repairs** for a lost link, another inverter on the connection, an experimental or unsupported model, a locked
+  setting (fixable) and the daily write limit.
+- **Diagnostics** with a fresh raw read of every register block, the serial number masked.
+- **Events** for the grid, faults, warnings and setting changes; four blueprints, whose default texts are Ukrainian
+  (write your own in the blueprint's form), and an example dashboard with Ukrainian titles.
+- **English and Ukrainian** throughout.
+
+### Support
+
+- ANENJI ANJ-4000W-24V (protocol 1): full; 20 writable settings, 7 verified, 4 of them at the owner level.
+- ANENJI ANL-4200T-24L-W: full; 18 writable settings, none verified on the display yet, so all of them need the
+  expert level.
+- Other SMG-II classic map variants 1 and 11: monitor (read-only); variants 2 to 6 and others: diagnostics only.
+- The CVTE 3KU map (6.5 kW class and its variants): experimental, read-only, not verified on hardware.
+
+The full matrix is in [docs/support-matrix.md](docs/support-matrix.md).
+
+### Known limitations
+
+- Under the UPS and GEN input ranges a 90–170 V brownout reads as «no grid».
+- The CVTE 3KU profile is experimental; among its open points is the encoding of the total PV power.
+- Some inverters answer only while the adapter asserts DTR or RTS; Home Assistant's Modbus connection has no
+  setting for those lines.
+- The diagnostics download is offered only for a loaded entry, so an unsupported inverter is added for diagnostics.
+- Opening a Modbus TCP connection can take up to 10 s; the time budgets allow for it.
+- Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet.
+- More in the README: [Known limitations](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#known-limitations).
+
+[0.5.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.5.0

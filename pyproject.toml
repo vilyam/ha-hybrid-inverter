@@ -1,0 +1,14 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# respx: Home Assistant installs its httpx alias first (pytest-homeassistant README).
+addopts = "-p no:cacheprovider -p no:respx"
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "wire: Modbus RTU frames over a TCP loopback against the simulator",
+    "ha: needs a real Home Assistant (pytest-homeassistant)",
+]
+
+[tool.ruff]
+target-version = "py313"

@@ -1,0 +1,89 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  core:
+    name: Core suites on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - name: Install the core test requirements
+        env:
+          PYTHON: ${{ matrix.python }}
+        run: |
+          uv venv --python "${PYTHON}" .venv
+          uv pip install --python .venv/bin/python -r tests/requirements-core.txt
+      - name: Fetch the Home Assistant modules the glue imports, at 2026.11.2 (read-only)
+        run: .venv/bin/python tools/fetch_ha_modules.py --tag 2026.11.2 --out "${RUNNER_TEMP}/ha"
+      - name: Every local suite (tests/ha needs Home Assistant and runs in the ha job)
+        env:
+          HA_SRC_ROOT: ${{ runner.temp }}/ha
+          LAB_STRINGS_KEY: ${{ secrets.LAB_STRINGS_KEY }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: .venv/bin/python -m pytest -p no:cacheprovider -q -rs
+      - name: ruff
+        run: .venv/bin/ruff check custom_components tools tests
+
+  ha:
+    name: Home Assistant ${{ matrix.ha }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ha: "2026.11.0"
+            experimental: false
+          - ha: "2026.11.2"
+            experimental: false
+          - ha: "2026.11.3"   # the latest 2026.11 patch (modbus-connection 4.12.8); bump with each patch
+            experimental: false
+          - ha: "2026.12.0b0"  # the current beta; bump as the betas move
+            experimental: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - name: Install pytest-homeassistant and the requirements of HA's modbus, usb and hassio at that tag
+        env:
+          HA: ${{ matrix.ha }}
+        run: |
+          base="https://raw.githubusercontent.com/home-assistant/core/${HA}/homeassistant"
+          curl -fsSL "${base}/package_constraints.txt" -o "${RUNNER_TEMP}/constraints.txt"
+          for component in modbus usb hassio; do
+            curl -fsSL "${base}/components/${component}/manifest.json" -o "${RUNNER_TEMP}/${component}.json"
+          done
+          python3 -c 'import json, sys; print("\n".join(r for f in sys.argv[1:] for r in json.load(open(f)).get("requirements", [])))' \
+            "${RUNNER_TEMP}/modbus.json" "${RUNNER_TEMP}/usb.json" "${RUNNER_TEMP}/hassio.json" > "${RUNNER_TEMP}/requirements.txt"
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/bin/python "pytest-homeassistant==${HA}" pytest-cov \
+            -r "${RUNNER_TEMP}/requirements.txt" -c "${RUNNER_TEMP}/constraints.txt"
+      - name: Fetch the Home Assistant modules the glue imports, at that tag (read-only)
+        env:
+          HA: ${{ matrix.ha }}
+        run: .venv/bin/python tools/fetch_ha_modules.py --tag "${HA}" --out "${RUNNER_TEMP}/ha"
+      - name: Every suite on real Home Assistant, with the coverage gates
+        env:
+          HA_SRC_ROOT: ${{ runner.temp }}/ha
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          .venv/bin/python -m pytest -p no:cacheprovider -q -rs \
+            --cov=custom_components/hybrid_inverter --cov-report=term-missing --cov-fail-under=95
+          .venv/bin/python -m coverage report --fail-under=100 \
+            --include="*/hybrid_inverter/config_flow.py,*/hybrid_inverter/options_flow.py,*/hybrid_inverter/repairs.py"

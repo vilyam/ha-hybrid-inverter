@@ -1,0 +1,113 @@
+blueprint:
+  name: "Hybrid inverter: the grid went off or came back"
+  description: >-
+    Sends a notification when the inverter's Grid event entity (Hybrid Inverter (Local)) reports that the grid
+    was lost or restored. A short blink can be left out with the waiting time. The texts may use {{ time }}
+    (the time of the change, HH:MM), {{ soc }} (the battery level in %, or ? without a battery sensor) and
+    {{ minutes }} (how long the grid was off, when it is back; ? when Home Assistant restarted or the entry
+    reloaded during the outage). The default texts are Ukrainian; write your own in any language.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    grid_event:
+      name: Grid event
+      description: "The inverter's Grid event entity (event.…_grid_event)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: event
+    battery_soc:
+      name: Battery level (optional)
+      description: "The inverter's Battery SOC sensor, to say how full the battery is."
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: sensor
+              device_class: battery
+    notify_targets:
+      name: Send to
+      description: "Notification entities, for example your phone's (notify.…)."
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    hold_minutes:
+      name: Waiting time
+      description: >-
+        Announce a lost grid only after it has been off this long, and a restored grid only after an outage at
+        least this long (0: every change at once). An outage of unknown length (Home Assistant restarted or the
+        entry reloaded during it) is announced as restored only at 0.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 30
+          unit_of_measurement: min
+    lost_text:
+      name: Text when the grid goes off
+      default: "Світло зникло о {{ time }}. Батарея {{ soc }} %."
+      selector:
+        text:
+          multiline: true
+    restored_text:
+      name: Text when the grid is back
+      default: "Світло з'явилося о {{ time }}, його не було {{ minutes }} хв. Батарея {{ soc }} %."
+      selector:
+        text:
+          multiline: true
+
+mode: restart
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input grid_event
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.from_state.state != 'unavailable'
+         and trigger.to_state.state not in ['unavailable', 'unknown']
+         and trigger.to_state.attributes.event_type in ['lost', 'restored'] }}
+
+variables:
+  hold: !input hold_minutes
+  soc_sensor: !input battery_soc
+  kind: "{{ trigger.to_state.attributes.event_type }}"
+  changed_at: >-
+    {{ trigger.to_state.attributes.lost_at if kind == 'lost' else trigger.to_state.attributes.restored_at }}
+  time: >-
+    {{ as_timestamp(changed_at) | timestamp_custom('%H:%M') if changed_at else now().strftime('%H:%M') }}
+  soc: >-
+    {{ states(soc_sensor) | round(0) | int if soc_sensor and states(soc_sensor) | is_number else '?' }}
+  minutes: >-
+    {{ (trigger.to_state.attributes.duration_s / 60) | round(0) | int
+       if trigger.to_state.attributes.duration_s | is_number else '?' }}
+  lost_message: !input lost_text
+  restored_message: !input restored_text
+
+actions:
+  - choose:
+      - conditions: "{{ kind == 'lost' }}"
+        sequence:
+          - delay:
+              minutes: "{{ hold }}"
+          - condition: template
+            value_template: "{{ state_attr(trigger.entity_id, 'event_type') == 'lost' }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              message: "{{ lost_message }}"
+      - conditions: "{{ kind == 'restored' and (trigger.to_state.attributes.duration_s or 0) >= hold * 60 }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              message: "{{ restored_message }}"

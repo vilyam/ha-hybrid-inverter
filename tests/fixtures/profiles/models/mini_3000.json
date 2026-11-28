@@ -1,0 +1,15 @@
+{
+  "schema": 1, "kind": "model", "id": "mini_3000", "version": 1, "extends": "mini_v1", "support": "full",
+  "sources": [{"id": "mini_bench", "title": "synthetic check: written, read back and checked on the display"}],
+  "match": {"model_code": [42], "rated_power_w": [3000]},
+  "naming": {"manufacturer": "Mini", "model": "Mini 3000", "model_id": "42/3000"},
+  "hardware": {"rated_power_w": 3000, "battery_nominal_v": 24, "ac_outputs": 1,
+               "ports": [{"key": "rs485", "level": "rs485", "pins": {"1": "b", "2": "a"}}]},
+  "settings": [
+    {"key": "output_source_priority", "write": {"tier": "control", "values": ["uti", "sbu"], "risk": "output", "lcd_program": "01", "verified": "mini_bench"}},
+    {"key": "max_ac_charge_current", "write": {"tier": "control", "range": {"min": 20, "max": 600, "step": 10}, "risk": "battery_charging", "cap": "charge_current", "lcd_program": "11"}},
+    {"key": "bulk_charge_voltage", "write": {"tier": "advanced", "range": {"min": 240, "max": 300}, "risk": "battery_charging", "cap": "charge_voltage"}}],
+  "rules": [
+    {"id": "ac_charge_le_total", "expr": "max_ac_charge_current <= max_charge_current", "basis": "synthetic: the grid charge current never exceeds the total charge current"},
+    {"id": "float_le_bulk", "expr": "float_charge_voltage <= bulk_charge_voltage", "basis": "synthetic: the float voltage never exceeds the bulk voltage"}]
+}

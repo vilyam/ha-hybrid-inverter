@@ -1,0 +1,2247 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This inverter is already added. To change its connection, choose “Reconfigure” in the menu of its entry.",
+      "different_inverter": "This is a different inverter. Add it as a new entry; this entry can be deleted.",
+      "unsupported": "This model is not supported yet, so nothing was changed."
+    },
+    "error": {
+      "cannot_connect_serial": "The port could not be opened.",
+      "cannot_connect_tcp": "Could not connect to {host}:{tcp_port}.",
+      "device_exception": "The device answered with Modbus error {code}. Codes 4–6 mean the inverter could not serve the request just then (a failure, a long operation or busy): try again in a minute. Another code: this model is probably not supported, or the address is wrong.",
+      "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
+      "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
+      "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
+      "invalid_address": "The address could not be read. Example: {example_url}.",
+      "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
+      "no_answer_serial": "The port opened, but the inverter stopped answering. Check the cable, the speed {baudrate} and the address {device_id}.",
+      "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
+      "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "port_access": "No access to the port.",
+      "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
+      "port_missing": "There is no such port. Choose a port from the list or check the USB adapter.",
+      "unknown": "Unknown error; details are in the log."
+    },
+    "progress": {
+      "probe": "Looking for the inverter: only its identity is read and nothing is written. This can take up to a minute."
+    },
+    "step": {
+      "confirm_experimental": {
+        "data": {
+          "has_pv": "Solar panels connected"
+        },
+        "data_description": {
+          "has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."
+        },
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Not verified on hardware.** Values may be wrong; writing is off.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers to verify this model** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "title": "Inverter found"
+      },
+      "confirm_full": {
+        "data": {
+          "has_pv": "Solar panels connected"
+        },
+        "data_description": {
+          "has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."
+        },
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Full support:** the model is matched exactly, so you can allow changing its settings later in the options; the Status page of the options says which of them are verified on this model.\n\nThe integration starts at “Monitor only”: it writes nothing to the inverter until you allow it.",
+        "title": "Inverter found"
+      },
+      "confirm_monitor": {
+        "data": {
+          "has_pv": "Solar panels connected"
+        },
+        "data_description": {
+          "has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."
+        },
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Read only:** we know this inverter's register map, but the model itself is not verified yet, so its settings cannot be changed.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "title": "Inverter found"
+      },
+      "modbus_tcp": {
+        "data": {
+          "host": "Address",
+          "tcp_port": "TCP port"
+        },
+        "data_description": {
+          "host": "The gateway's name or IP address.",
+          "tcp_port": "The gateway's Modbus TCP port; usually 502."
+        },
+        "description": "The gateway translates Modbus TCP requests to Modbus RTU for the inverter.",
+        "sections": {
+          "link": {
+            "data": {
+              "device_id": "Modbus address"
+            },
+            "data_description": {
+              "device_id": "The inverter's address behind the gateway, 1–255; 0 does not work."
+            },
+            "name": "Link settings"
+          }
+        },
+        "title": "Modbus TCP gateway"
+      },
+      "probe": {
+        "title": "Looking for the inverter"
+      },
+      "r_probe": {
+        "title": "Looking for the inverter"
+      },
+      "reconfigure": {
+        "description": "Choose how the inverter is connected now. The current connection keeps working until the new one is checked.",
+        "menu_option_descriptions": {
+          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
+          "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
+          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README."
+        },
+        "menu_options": {
+          "modbus_tcp": "Modbus TCP gateway",
+          "rtu_over_tcp": "Network converter (transparent mode)",
+          "serial": "Cable to a COM or USB port"
+        },
+        "title": "Change the connection"
+      },
+      "rtu_over_tcp": {
+        "data": {
+          "host": "Address",
+          "tcp_port": "TCP port"
+        },
+        "data_description": {
+          "host": "The converter's name or IP address; a name survives a router restart.",
+          "tcp_port": "The converter's TCP server port; often 8899."
+        },
+        "description": "The converter must run as a TCP server in transparent mode, so it passes the inverter's frames unchanged.",
+        "sections": {
+          "link": {
+            "data": {
+              "device_id": "Modbus address"
+            },
+            "data_description": {
+              "device_id": "The inverter's address on the line, 1–247; usually 1."
+            },
+            "name": "Link settings"
+          }
+        },
+        "title": "Network converter"
+      },
+      "serial": {
+        "data": {
+          "port": "Port"
+        },
+        "data_description": {
+          "port": "A port from the list, or a port path typed in."
+        },
+        "description": "Choose the port the inverter cable is connected to. Use the inverter's monitoring port, not its battery (BMS) port, and unplug the vendor's Wi-Fi dongle: only one master may be on the line. Change the link settings only if the inverter is set up differently.",
+        "sections": {
+          "link": {
+            "data": {
+              "baudrate": "Speed",
+              "bytesize": "Data bits",
+              "device_id": "Modbus address",
+              "parity": "Parity",
+              "stopbits": "Stop bits"
+            },
+            "data_description": {
+              "baudrate": "Baud rate; usually 9600.",
+              "bytesize": "Usually 8.",
+              "device_id": "The inverter's address on the line, 1–247; usually 1.",
+              "parity": "Usually none.",
+              "stopbits": "Usually 1."
+            },
+            "description": "The defaults suit most inverters.",
+            "name": "Link settings"
+          }
+        },
+        "title": "Serial port"
+      },
+      "unsupported": {
+        "description": "The inverter answered, but this version does not know its register map. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
+        "menu_options": {
+          "add_for_diagnostics": "Add for diagnostics only",
+          "finish": "Close"
+        },
+        "title": "This model is not supported yet"
+      },
+      "user": {
+        "description": "This integration talks to the inverter directly over Modbus, without a cloud. Choose how Home Assistant reaches it.",
+        "menu_option_descriptions": {
+          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
+          "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
+          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README."
+        },
+        "menu_options": {
+          "modbus_tcp": "Modbus TCP gateway",
+          "rtu_over_tcp": "Network converter (transparent mode)",
+          "serial": "Cable to a COM or USB port"
+        },
+        "title": "How is the inverter connected?"
+      }
+    }
+  },
+  "device": {
+    "inverter": {
+      "name": "Inverter"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "fault": {
+        "name": "Fault",
+        "state": {
+          "off": "None",
+          "on": "Active"
+        }
+      },
+      "grid": {
+        "name": "Grid",
+        "state": {
+          "off": "Absent",
+          "on": "Present"
+        }
+      },
+      "link": {
+        "name": "Link",
+        "state": {
+          "off": "Lost",
+          "on": "Connected"
+        },
+        "state_attributes": {
+          "last_error": {
+            "name": "Last error",
+            "state": {
+              "closed": "Connection closed",
+              "conflict": "Port settings conflict",
+              "connection": "No connection",
+              "implausible": "Implausible data",
+              "port_access": "No access to the port",
+              "port_busy": "Port busy",
+              "port_missing": "Port not found",
+              "protocol": "Garbled answer",
+              "rejected": "Modbus error",
+              "timeout": "No answer",
+              "unknown": "Unknown error"
+            }
+          }
+        }
+      },
+      "on_battery": {
+        "name": "On battery",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        }
+      },
+      "warning": {
+        "name": "Warning",
+        "state": {
+          "off": "None",
+          "on": "Active"
+        }
+      }
+    },
+    "event": {
+      "fault_event": {
+        "name": "Fault event",
+        "state_attributes": {
+          "bit": {
+            "name": "Bit"
+          },
+          "code": {
+            "name": "Code",
+            "state": {
+              "battery_current_offset": "Battery current offset too high",
+              "battery_over_current": "Battery current too high",
+              "battery_over_voltage": "Battery voltage too high",
+              "battery_soft_start_failed": "Battery soft start failed",
+              "battery_type_incompatible": "Incompatible battery type",
+              "bms_fault": "BMS fault",
+              "bus_over_voltage": "Bus voltage too high",
+              "bus_short_circuit": "Bus short circuit",
+              "bus_soft_start_failed": "Bus soft start failed",
+              "bus_under_voltage": "Bus voltage too low",
+              "dcdc_over_temperature": "DC-DC module overheated",
+              "firmware_programming": "Firmware being written",
+              "grid_soft_start_failed": "Grid soft start failed",
+              "hardware_mismatch": "Model does not match the hardware",
+              "inverter_current_offset": "Inverter current offset too high",
+              "inverter_dc_offset": "DC component on the inverter output",
+              "inverter_load_abnormal": "Abnormal inverter load",
+              "inverter_over_current": "Inverter current too high",
+              "inverter_over_temperature": "Inverter module overheated",
+              "inverter_over_voltage": "Inverter voltage too high",
+              "inverter_self_test_failed": "Inverter self-test failed",
+              "inverter_short_circuit": "Inverter short circuit",
+              "inverter_soft_start_failed": "Inverter soft start failed",
+              "inverter_under_voltage": "Inverter voltage too low",
+              "mcu_fault": "Controller fault",
+              "negative_power": "Negative inverter power",
+              "no_bootloader": "No bootloader",
+              "other": "Other fault",
+              "output_current_offset": "Output current offset too high",
+              "output_overload": "Output overload",
+              "output_short_circuit": "Output short circuit",
+              "over_temperature": "Overheating",
+              "overload": "Overload",
+              "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+              "parallel_communication_lost": "Parallel link lost",
+              "parallel_grid_frequency_difference": "Parallel grid frequencies differ",
+              "parallel_grid_voltage_difference": "Parallel grid voltages differ",
+              "parallel_host_lost": "Parallel system lost its master",
+              "parallel_id_abnormal": "Parallel unit number fault",
+              "parallel_phase_loss": "Parallel phase lost",
+              "parallel_sync_abnormal": "Parallel synchronisation fault",
+              "parallel_sync_lost": "Parallel output synchronisation lost",
+              "parallel_version_incompatible": "Parallel units have incompatible versions",
+              "pv_current_offset": "PV current offset too high",
+              "pv_over_current": "PV current too high",
+              "pv_over_temperature": "PV module overheated",
+              "pv_over_voltage": "PV voltage too high",
+              "pv_reverse_connection": "PV connected with reversed polarity"
+            }
+          },
+          "event_type": {
+            "state": {
+              "cleared": "Cleared",
+              "raised": "Raised"
+            }
+          }
+        }
+      },
+      "grid_event": {
+        "name": "Grid event",
+        "state_attributes": {
+          "duration_s": {
+            "name": "Duration, s"
+          },
+          "event_type": {
+            "state": {
+              "lost": "Lost",
+              "restored": "Restored"
+            }
+          },
+          "lost_at": {
+            "name": "Lost at"
+          },
+          "restored_at": {
+            "name": "Restored at"
+          },
+          "uncertain": {
+            "name": "Uncertain"
+          }
+        }
+      },
+      "setting_change": {
+        "name": "Setting change",
+        "state_attributes": {
+          "by": {
+            "name": "By",
+            "state": {
+              "admin": "Administrator",
+              "system": "Automation",
+              "user": "User"
+            }
+          },
+          "event_type": {
+            "state": {
+              "cancelled": "Cancelled",
+              "confirmed": "Confirmed",
+              "mismatch": "Value did not match",
+              "refused": "Refused by the integration",
+              "rejected": "Rejected by the inverter",
+              "skipped": "Unchanged",
+              "unconfirmed": "Unconfirmed"
+            }
+          },
+          "final": {
+            "name": "Final value"
+          },
+          "old": {
+            "name": "Old value"
+          },
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "refused_actor": "Not an administrator",
+              "refused_automations_off": "Automations not allowed",
+              "refused_busy": "Already being written",
+              "refused_control_level": "Control level too low",
+              "refused_identity": "Inverter not confirmed yet",
+              "refused_internal": "Internal error",
+              "refused_invalid_value": "Value does not fit",
+              "refused_link_down": "No link to the inverter",
+              "refused_live_stale": "Values out of date",
+              "refused_locked": "Setting locked",
+              "refused_mode_fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared.",
+              "refused_mode_standby_only": "This setting can be changed only in standby, while the inverter output is off.",
+              "refused_not_writable": "Setting cannot be changed",
+              "refused_out_of_range": "Value out of range",
+              "refused_pre_read_failed": "Current value not read",
+              "refused_rate_daily": "Limit of writes in 24 hours reached",
+              "refused_rate_setting": "Changed too recently",
+              "refused_rule_ac_charge_le_total": "The max grid charge current cannot be higher than the max charge current.",
+              "refused_rule_back_to_battery_window": "The back to battery voltage must be above the back to grid voltage and not above the bulk charge voltage (or “battery full”, FUL).",
+              "refused_rule_back_to_grid_margin": "The back to grid voltage must be at least 1 V above the battery cut-off voltage.",
+              "refused_rule_bulk_lib_cap": "With the LIb battery type the bulk charge voltage is at most 29.0 V.",
+              "refused_rule_cutoff_below_back_to_grid": "The battery cut-off voltage must be below the back to grid voltage.",
+              "refused_rule_float_le_bulk": "The float charge voltage cannot be higher than the bulk charge voltage.",
+              "refused_rule_soc_order": "The cut-off SOC must stay below the back to grid SOC, and that one below the back to battery SOC.",
+              "refused_shutting_down": "Home Assistant was stopping",
+              "refused_support_level": "Writing is off for this model",
+              "refused_unknown_current": "Related values unknown",
+              "write_cancelled": "Cancelled",
+              "write_mismatch": "Inverter kept another value",
+              "write_rejected_bad_address": "Register unknown to the inverter",
+              "write_rejected_mode": "Not in this operating mode",
+              "write_rejected_read_only": "Read only for the inverter",
+              "write_rejected_value": "Value not accepted",
+              "write_unconfirmed": "Not confirmed"
+            }
+          },
+          "requested": {
+            "name": "Requested"
+          },
+          "setting": {
+            "name": "Setting",
+            "state": {
+              "ac_input_range": "AC input range",
+              "back_to_battery_voltage": "Back to battery voltage",
+              "back_to_grid_voltage": "Back to grid voltage",
+              "bulk_charge_voltage": "Bulk charge voltage",
+              "buzzer_mode": "Buzzer",
+              "charger_source_priority": "Charger source priority",
+              "float_charge_voltage": "Float charge voltage",
+              "lcd_auto_return": "Display auto return",
+              "lcd_backlight": "Display backlight",
+              "lithium_auto_activation": "Lithium auto activation",
+              "low_dc_cutoff_voltage": "Battery cut-off voltage",
+              "max_ac_charge_current": "Max grid charge current",
+              "max_charge_current": "Max charge current",
+              "max_discharge_current": "Max discharge current",
+              "output_source_priority": "Output source priority",
+              "over_temperature_restart": "Restart after overheating",
+              "overload_restart": "Restart after overload",
+              "soc_back_to_battery": "Back to battery SOC",
+              "soc_back_to_grid": "Back to grid SOC",
+              "soc_cutoff": "Cut-off SOC"
+            }
+          }
+        }
+      },
+      "warning_event": {
+        "name": "Warning event",
+        "state_attributes": {
+          "bit": {
+            "name": "Bit"
+          },
+          "code": {
+            "name": "Code",
+            "state": {
+              "battery_below_recovery": "Battery below its recovery point",
+              "battery_below_start_voltage": "Battery below its start voltage",
+              "battery_equalizing": "Battery equalising",
+              "battery_low_voltage": "Battery voltage low",
+              "battery_not_connected": "Battery not connected",
+              "battery_overcharged": "Battery overcharged",
+              "battery_short_circuit": "Battery short circuit",
+              "battery_under_voltage": "Battery voltage too low",
+              "bms_lost": "BMS link lost",
+              "charger_short_circuit": "Charger short circuit",
+              "ct_reverse_connection": "Current transformer connected in reverse",
+              "discharge_current_over_limit": "Discharge current above the set limit",
+              "eeprom_fault": "Settings memory fault",
+              "fan_blocked": "Fan stopped",
+              "generator_over_voltage": "Generator voltage too high",
+              "generator_overload": "Generator overload",
+              "generator_under_voltage": "Generator voltage too low",
+              "generator_waveform_abnormal": "Generator voltage distorted",
+              "grid_low_frequency": "Grid frequency too low",
+              "grid_low_voltage": "Grid voltage low",
+              "grid_over_frequency": "Grid frequency too high",
+              "grid_unstable": "Unstable grid",
+              "grid_waveform_abnormal": "Grid voltage distorted",
+              "lithium_communication_abnormal": "Lithium battery BMS link lost",
+              "low_soc": "Low battery SOC",
+              "low_soc_shutdown": "Shutdown at low SOC",
+              "other": "Other warning",
+              "output_derating": "Output power derated",
+              "over_temperature": "Overheating",
+              "overload": "Overload",
+              "parallel_ac_mismatch": "Parallel voltage or frequency differs",
+              "parallel_battery_mismatch": "Parallel batteries differ or are not connected",
+              "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+              "parallel_communication_lost": "Parallel link lost",
+              "parallel_mode_mismatch": "Parallel units have different output modes",
+              "parallel_phase_loss": "Parallel phase lost",
+              "parallel_sync_lost": "Parallel sync signal lost",
+              "parallel_version_incompatible": "Parallel units have incompatible versions",
+              "pv_energy_low": "Too little PV energy",
+              "pv_low_voltage": "Weak sun (low PV voltage)",
+              "pv_weak": "Weak sun"
+            }
+          },
+          "event_type": {
+            "state": {
+              "cleared": "Cleared",
+              "raised": "Raised"
+            }
+          },
+          "muted": {
+            "name": "Muted"
+          }
+        }
+      }
+    },
+    "number": {
+      "back_to_battery_voltage": {
+        "name": "Back to battery voltage (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "special": {
+            "name": "Special value",
+            "state": {
+              "full": "Battery full (FUL)"
+            }
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "back_to_grid_voltage": {
+        "name": "Back to grid voltage (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "bulk_charge_voltage": {
+        "name": "Bulk charge voltage (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "float_charge_voltage": {
+        "name": "Float charge voltage (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "low_dc_cutoff_voltage": {
+        "name": "Battery cut-off voltage (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "max_ac_charge_current": {
+        "name": "Max grid charge current (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "max_charge_current": {
+        "name": "Max charge current (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "max_discharge_current": {
+        "name": "Max discharge current (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "special": {
+            "name": "Special value",
+            "state": {
+              "off": "Off"
+            }
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "soc_back_to_battery": {
+        "name": "Back to battery SOC (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "soc_back_to_grid": {
+        "name": "Back to grid SOC (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "soc_cutoff": {
+        "name": "Cut-off SOC (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      }
+    },
+    "select": {
+      "ac_input_range": {
+        "name": "AC input range (set)",
+        "state": {
+          "apl": "Appliances (APL)",
+          "gen": "Generator (GEN)",
+          "ups": "UPS"
+        },
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "buzzer_mode": {
+        "name": "Buzzer (set)",
+        "state": {
+          "fault_only": "Faults only",
+          "mute_on_source_change": "Warnings and faults only",
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "charger_source_priority": {
+        "name": "Charger source priority (set)",
+        "state": {
+          "cso": "Solar first (CSO)",
+          "oso": "Solar only (OSO)",
+          "snu": "Solar and utility (SNU)"
+        },
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "output_source_priority": {
+        "name": "Output source priority (set)",
+        "state": {
+          "sbu": "Solar, battery, utility (SBU)",
+          "sol": "Solar first (SOL)",
+          "sub": "Solar, utility, battery (SUB)",
+          "suf": "Solar and utility with feed-in (SUF)",
+          "uti": "Utility first (UTI)"
+        },
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "ac_input_range": {
+        "name": "AC input range",
+        "state": {
+          "apl": "Appliances (APL)",
+          "app": "Appliances (APP)",
+          "gen": "Generator (GEN)",
+          "ups": "UPS"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "ambient_temperature": {
+        "name": "Ambient temperature"
+      },
+      "auto_bypass": {
+        "name": "Auto bypass",
+        "state": {
+          "auto": "Automatic (AtO)",
+          "manual": "Manual (nnL)"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "back_to_battery_voltage": {
+        "name": "Back to battery voltage",
+        "state_attributes": {
+          "special": {
+            "name": "Special value",
+            "state": {
+              "full": "Battery full (FUL)"
+            }
+          }
+        }
+      },
+      "back_to_grid_voltage": {
+        "name": "Back to grid voltage"
+      },
+      "battery_average_current": {
+        "name": "Battery average current"
+      },
+      "battery_charge_energy": {
+        "name": "Battery charge energy"
+      },
+      "battery_charge_energy_today": {
+        "name": "Battery charge energy today"
+      },
+      "battery_charge_power": {
+        "name": "Battery charge power"
+      },
+      "battery_current": {
+        "name": "Battery current"
+      },
+      "battery_discharge_energy": {
+        "name": "Battery discharge energy"
+      },
+      "battery_discharge_energy_today": {
+        "name": "Battery discharge energy today"
+      },
+      "battery_discharge_power": {
+        "name": "Battery discharge power"
+      },
+      "battery_power": {
+        "name": "Battery power"
+      },
+      "battery_soc": {
+        "name": "Battery SOC"
+      },
+      "battery_temperature": {
+        "name": "Battery temperature"
+      },
+      "battery_type": {
+        "name": "Battery type",
+        "state": {
+          "agm": "AGM",
+          "custom": "Custom",
+          "fld": "Flooded (FLD)",
+          "flooded": "Flooded",
+          "lead_acid": "Lead-acid",
+          "li1": "Lithium 1",
+          "li2": "Lithium, protocol 2 (LI2)",
+          "li3": "Lithium 3",
+          "li4": "Lithium, protocol 4 (LI4)",
+          "lib": "Lithium without BMS link (LIb)",
+          "lifepo4": "Lithium iron phosphate",
+          "nmc": "Lithium NMC",
+          "user": "User-defined (USE)"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
+      "bms_soc": {
+        "name": "BMS SOC"
+      },
+      "bulk_charge_voltage": {
+        "name": "Bulk charge voltage"
+      },
+      "buzzer_mode": {
+        "name": "Buzzer",
+        "state": {
+          "fault_only": "Faults only",
+          "mute_on_source_change": "Warnings and faults only",
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "charge_stage": {
+        "name": "Charge stage",
+        "state": {
+          "bulk_absorption": "Bulk and absorption",
+          "equalize": "Equalising",
+          "float": "Float",
+          "idle": "Not charging"
+        }
+      },
+      "charger_current": {
+        "name": "Charger current"
+      },
+      "charger_energy": {
+        "name": "Charger energy"
+      },
+      "charger_energy_today": {
+        "name": "Charger energy today"
+      },
+      "charger_power": {
+        "name": "Charger power"
+      },
+      "charger_source_priority": {
+        "name": "Charger source priority",
+        "state": {
+          "cso": "Solar first (CSO)",
+          "opv": "PV only (OPV)",
+          "oso": "Solar only (OSO)",
+          "png": "PV and grid (PNG)",
+          "pvf": "PV first (PVF)",
+          "snu": "Solar and utility (SNU)"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "charger_temperature": {
+        "name": "Charger temperature"
+      },
+      "cv_stage_time": {
+        "name": "Absorption time",
+        "state_attributes": {
+          "special": {
+            "name": "Special value",
+            "state": {
+              "auto": "Automatic"
+            }
+          }
+        },
+        "unit_of_measurement": "min"
+      },
+      "dcdc_temperature": {
+        "name": "DC-DC temperature"
+      },
+      "faults": {
+        "name": "Faults",
+        "state": {
+          "battery_current_offset": "Battery current offset too high",
+          "battery_over_current": "Battery current too high",
+          "battery_over_voltage": "Battery voltage too high",
+          "battery_soft_start_failed": "Battery soft start failed",
+          "battery_type_incompatible": "Incompatible battery type",
+          "bms_fault": "BMS fault",
+          "bus_over_voltage": "Bus voltage too high",
+          "bus_short_circuit": "Bus short circuit",
+          "bus_soft_start_failed": "Bus soft start failed",
+          "bus_under_voltage": "Bus voltage too low",
+          "dcdc_over_temperature": "DC-DC module overheated",
+          "firmware_programming": "Firmware being written",
+          "grid_soft_start_failed": "Grid soft start failed",
+          "hardware_mismatch": "Model does not match the hardware",
+          "inverter_current_offset": "Inverter current offset too high",
+          "inverter_dc_offset": "DC component on the inverter output",
+          "inverter_load_abnormal": "Abnormal inverter load",
+          "inverter_over_current": "Inverter current too high",
+          "inverter_over_temperature": "Inverter module overheated",
+          "inverter_over_voltage": "Inverter voltage too high",
+          "inverter_self_test_failed": "Inverter self-test failed",
+          "inverter_short_circuit": "Inverter short circuit",
+          "inverter_soft_start_failed": "Inverter soft start failed",
+          "inverter_under_voltage": "Inverter voltage too low",
+          "mcu_fault": "Controller fault",
+          "negative_power": "Negative inverter power",
+          "no_bootloader": "No bootloader",
+          "ok": "None",
+          "other": "Other fault",
+          "output_current_offset": "Output current offset too high",
+          "output_overload": "Output overload",
+          "output_short_circuit": "Output short circuit",
+          "over_temperature": "Overheating",
+          "overload": "Overload",
+          "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+          "parallel_communication_lost": "Parallel link lost",
+          "parallel_grid_frequency_difference": "Parallel grid frequencies differ",
+          "parallel_grid_voltage_difference": "Parallel grid voltages differ",
+          "parallel_host_lost": "Parallel system lost its master",
+          "parallel_id_abnormal": "Parallel unit number fault",
+          "parallel_phase_loss": "Parallel phase lost",
+          "parallel_sync_abnormal": "Parallel synchronisation fault",
+          "parallel_sync_lost": "Parallel output synchronisation lost",
+          "parallel_version_incompatible": "Parallel units have incompatible versions",
+          "pv_current_offset": "PV current offset too high",
+          "pv_over_current": "PV current too high",
+          "pv_over_temperature": "PV module overheated",
+          "pv_over_voltage": "PV voltage too high",
+          "pv_reverse_connection": "PV connected with reversed polarity"
+        },
+        "state_attributes": {
+          "active": {
+            "name": "Active"
+          },
+          "count": {
+            "name": "Count"
+          }
+        }
+      },
+      "float_charge_voltage": {
+        "name": "Float charge voltage"
+      },
+      "grid_current": {
+        "name": "Grid current"
+      },
+      "grid_export_energy": {
+        "name": "Grid export energy"
+      },
+      "grid_export_energy_today": {
+        "name": "Grid export energy today"
+      },
+      "grid_export_power": {
+        "name": "Grid export power"
+      },
+      "grid_frequency": {
+        "name": "Grid frequency"
+      },
+      "grid_import_energy": {
+        "name": "Grid import energy"
+      },
+      "grid_import_energy_today": {
+        "name": "Grid import energy today"
+      },
+      "grid_import_power": {
+        "name": "Grid import power"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "grid_since": {
+        "name": "Grid state since"
+      },
+      "grid_voltage": {
+        "name": "Grid voltage"
+      },
+      "inverter_current": {
+        "name": "Inverter current"
+      },
+      "inverter_frequency": {
+        "name": "Inverter frequency"
+      },
+      "inverter_power": {
+        "name": "Inverter power"
+      },
+      "inverter_temperature": {
+        "name": "Inverter temperature"
+      },
+      "inverter_voltage": {
+        "name": "Inverter voltage"
+      },
+      "lcd_auto_return": {
+        "name": "Display auto return",
+        "state": {
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "lcd_backlight": {
+        "name": "Display backlight",
+        "state": {
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "lithium_auto_activation": {
+        "name": "Lithium auto activation",
+        "state": {
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "low_dc_cutoff_voltage": {
+        "name": "Battery cut-off voltage"
+      },
+      "max_ac_charge_current": {
+        "name": "Max grid charge current"
+      },
+      "max_charge_current": {
+        "name": "Max charge current"
+      },
+      "max_discharge_current": {
+        "name": "Max discharge current",
+        "state_attributes": {
+          "special": {
+            "name": "Special value",
+            "state": {
+              "off": "Off"
+            }
+          }
+        }
+      },
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "battery": "Battery",
+          "bypass": "Bypass",
+          "charging": "Charging",
+          "factory": "Factory mode",
+          "fault": "Fault",
+          "generator": "Generator",
+          "initialization": "Initialising",
+          "mains": "Mains",
+          "off_grid": "Off-grid",
+          "power_off": "Off",
+          "power_on": "Powering on",
+          "solar": "Solar",
+          "standby": "Standby",
+          "upgrade": "Firmware update"
+        }
+      },
+      "output_apparent_power": {
+        "name": "Output apparent power"
+      },
+      "output_current": {
+        "name": "Output current"
+      },
+      "output_energy": {
+        "name": "Output energy"
+      },
+      "output_energy_today": {
+        "name": "Output energy today"
+      },
+      "output_frequency": {
+        "name": "Output frequency"
+      },
+      "output_load": {
+        "name": "Output load"
+      },
+      "output_power": {
+        "name": "Output power"
+      },
+      "output_source_priority": {
+        "name": "Output source priority",
+        "state": {
+          "gpb": "Grid, PV, battery (GPB)",
+          "mks": "MKS mode",
+          "pbg": "PV, battery, grid (PBG)",
+          "pgb": "PV, grid, battery (PGB)",
+          "sbu": "Solar, battery, utility (SBU)",
+          "sol": "Solar first (SOL)",
+          "sub": "Solar, utility, battery (SUB)",
+          "suf": "Solar and utility with feed-in (SUF)",
+          "uti": "Utility first (UTI)"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "output_voltage": {
+        "name": "Output voltage"
+      },
+      "over_temperature_restart": {
+        "name": "Restart after overheating",
+        "state": {
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "overload_restart": {
+        "name": "Restart after overload",
+        "state": {
+          "off": "Off",
+          "on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "parallel_mode": {
+        "name": "Parallel mode",
+        "state": {
+          "parallel": "Parallel",
+          "single": "Single",
+          "split_phase_p1": "Split phase: phase 1",
+          "split_phase_p2": "Split phase: phase 2",
+          "three_phase_a": "Three-phase: phase A",
+          "three_phase_b": "Three-phase: phase B",
+          "three_phase_c": "Three-phase: phase C",
+          "three_phase_p1": "Three-phase: phase 1",
+          "three_phase_p2": "Three-phase: phase 2",
+          "three_phase_p3": "Three-phase: phase 3"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "pv1_power": {
+        "name": "PV1 power"
+      },
+      "pv2_current": {
+        "name": "PV2 current"
+      },
+      "pv2_power": {
+        "name": "PV2 power"
+      },
+      "pv2_voltage": {
+        "name": "PV2 voltage"
+      },
+      "pv_charging_current": {
+        "name": "PV charging current"
+      },
+      "pv_charging_power": {
+        "name": "PV charging power"
+      },
+      "pv_current": {
+        "name": "PV current"
+      },
+      "pv_energy": {
+        "name": "PV energy"
+      },
+      "pv_energy_today": {
+        "name": "PV energy today"
+      },
+      "pv_power": {
+        "name": "PV power"
+      },
+      "pv_temperature": {
+        "name": "PV module temperature"
+      },
+      "pv_voltage": {
+        "name": "PV voltage"
+      },
+      "rated_output_frequency": {
+        "name": "Rated output frequency",
+        "state": {
+          "hz50": "50 Hz",
+          "hz60": "60 Hz"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "rated_output_voltage": {
+        "name": "Rated output voltage",
+        "state": {
+          "v220": "220 V",
+          "v230": "230 V",
+          "v240": "240 V"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "remote_switch": {
+        "name": "Remote switch",
+        "state": {
+          "remote_shutdown": "Remotely off",
+          "remote_turn_on": "On"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "soc_back_to_battery": {
+        "name": "Back to battery SOC"
+      },
+      "soc_back_to_grid": {
+        "name": "Back to grid SOC"
+      },
+      "soc_cutoff": {
+        "name": "Cut-off SOC"
+      },
+      "turn_on_mode": {
+        "name": "Turn-on mode",
+        "state": {
+          "local_and_remote": "Locally and remotely",
+          "local_only": "Locally only",
+          "remote_only": "Remotely only"
+        },
+        "state_attributes": {
+          "raw": {
+            "name": "Raw value"
+          }
+        }
+      },
+      "warnings": {
+        "name": "Warnings",
+        "state": {
+          "battery_below_recovery": "Battery below its recovery point",
+          "battery_below_start_voltage": "Battery below its start voltage",
+          "battery_equalizing": "Battery equalising",
+          "battery_low_voltage": "Battery voltage low",
+          "battery_not_connected": "Battery not connected",
+          "battery_overcharged": "Battery overcharged",
+          "battery_short_circuit": "Battery short circuit",
+          "battery_under_voltage": "Battery voltage too low",
+          "bms_lost": "BMS link lost",
+          "charger_short_circuit": "Charger short circuit",
+          "ct_reverse_connection": "Current transformer connected in reverse",
+          "discharge_current_over_limit": "Discharge current above the set limit",
+          "eeprom_fault": "Settings memory fault",
+          "fan_blocked": "Fan stopped",
+          "generator_over_voltage": "Generator voltage too high",
+          "generator_overload": "Generator overload",
+          "generator_under_voltage": "Generator voltage too low",
+          "generator_waveform_abnormal": "Generator voltage distorted",
+          "grid_low_frequency": "Grid frequency too low",
+          "grid_low_voltage": "Grid voltage low",
+          "grid_over_frequency": "Grid frequency too high",
+          "grid_unstable": "Unstable grid",
+          "grid_waveform_abnormal": "Grid voltage distorted",
+          "lithium_communication_abnormal": "Lithium battery BMS link lost",
+          "low_soc": "Low battery SOC",
+          "low_soc_shutdown": "Shutdown at low SOC",
+          "ok": "None",
+          "other": "Other warning",
+          "output_derating": "Output power derated",
+          "over_temperature": "Overheating",
+          "overload": "Overload",
+          "parallel_ac_mismatch": "Parallel voltage or frequency differs",
+          "parallel_battery_mismatch": "Parallel batteries differ or are not connected",
+          "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+          "parallel_communication_lost": "Parallel link lost",
+          "parallel_mode_mismatch": "Parallel units have different output modes",
+          "parallel_phase_loss": "Parallel phase lost",
+          "parallel_sync_lost": "Parallel sync signal lost",
+          "parallel_version_incompatible": "Parallel units have incompatible versions",
+          "pv_energy_low": "Too little PV energy",
+          "pv_low_voltage": "Weak sun (low PV voltage)",
+          "pv_weak": "Weak sun"
+        },
+        "state_attributes": {
+          "active": {
+            "name": "Active"
+          },
+          "count": {
+            "name": "Count"
+          },
+          "muted": {
+            "name": "Muted"
+          }
+        }
+      }
+    },
+    "switch": {
+      "lcd_auto_return": {
+        "name": "Display auto return (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "lcd_backlight": {
+        "name": "Display backlight (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "lithium_auto_activation": {
+        "name": "Lithium auto activation (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "over_temperature_restart": {
+        "name": "Restart after overheating (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
+      "overload_restart": {
+        "name": "Restart after overload (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "catalogue_invalid": {
+      "message": "The integration's profile files are damaged; reinstall the integration."
+    },
+    "invalid_entry": {
+      "message": "The entry's data is damaged; delete the entry and add the inverter again."
+    },
+    "link_settings_conflict": {
+      "message": "The port is already in use with other link settings. Use the same settings, or delete the entries on this port and add them again."
+    },
+    "profile_missing": {
+      "message": "The integration no longer has this inverter's profile; choose “Reconfigure” to find a new one."
+    },
+    "refused_actor": {
+      "message": "Only an administrator can change inverter settings."
+    },
+    "refused_automations_off": {
+      "message": "Automations may not change inverter settings; this is allowed in the integration options."
+    },
+    "refused_busy": {
+      "message": "This setting is already being written; wait for the result."
+    },
+    "refused_control_level": {
+      "message": "The control level does not allow changing this setting; change the level in the integration options."
+    },
+    "refused_identity": {
+      "message": "The inverter has not confirmed its model yet; try again in a minute."
+    },
+    "refused_internal": {
+      "message": "Internal error; nothing was written. Details are in the log."
+    },
+    "refused_invalid_value": {
+      "message": "The value {value} does not fit this setting."
+    },
+    "refused_link_down": {
+      "message": "No link to the inverter; nothing was written."
+    },
+    "refused_live_stale": {
+      "message": "The inverter's values are out of date; nothing was written."
+    },
+    "refused_locked": {
+      "message": "The setting is locked after a failed write. Check it on the inverter display (program {program}), then unlock it in the integration options."
+    },
+    "refused_mode_fault_mode": {
+      "message": "The inverter is in fault mode: settings can be changed only after the fault has cleared."
+    },
+    "refused_mode_standby_only": {
+      "message": "This setting can be changed only in standby, while the inverter output is off."
+    },
+    "refused_not_writable": {
+      "message": "This setting cannot be changed."
+    },
+    "refused_out_of_range": {
+      "message": "The value is out of range: from {min} to {max} {unit} is allowed."
+    },
+    "refused_pre_read_failed": {
+      "message": "The current value could not be read before the write; nothing was written."
+    },
+    "refused_rate_daily": {
+      "message": "The limit of writes in 24 hours ({limit}) is reached; the next write is possible at {retry_at}."
+    },
+    "refused_rate_setting": {
+      "message": "This setting was changed recently; the next write is possible at {retry_at}."
+    },
+    "refused_rule_ac_charge_le_total": {
+      "message": "The max grid charge current cannot be higher than the max charge current."
+    },
+    "refused_rule_back_to_battery_window": {
+      "message": "The back to battery voltage must be above the back to grid voltage and not above the bulk charge voltage (or “battery full”, FUL)."
+    },
+    "refused_rule_back_to_grid_margin": {
+      "message": "The back to grid voltage must be at least 1 V above the battery cut-off voltage."
+    },
+    "refused_rule_bulk_lib_cap": {
+      "message": "With the LIb battery type the bulk charge voltage is at most 29.0 V."
+    },
+    "refused_rule_cutoff_below_back_to_grid": {
+      "message": "The battery cut-off voltage must be below the back to grid voltage."
+    },
+    "refused_rule_float_le_bulk": {
+      "message": "The float charge voltage cannot be higher than the bulk charge voltage."
+    },
+    "refused_rule_soc_order": {
+      "message": "The cut-off SOC must stay below the back to grid SOC, and that one below the back to battery SOC."
+    },
+    "refused_shutting_down": {
+      "message": "Home Assistant is stopping; nothing was written."
+    },
+    "refused_support_level": {
+      "message": "Writing is off for this model."
+    },
+    "refused_unknown_current": {
+      "message": "The current values of related settings are unknown; read the settings again and retry."
+    },
+    "write_cancelled": {
+      "message": "The write was cancelled because the integration is stopping."
+    },
+    "write_mismatch": {
+      "message": "The inverter kept {final} instead of {requested}. The setting is locked: check it on the inverter display (program {program}) and unlock it in the options."
+    },
+    "write_rejected_bad_address": {
+      "message": "The inverter does not know this register. The setting is locked."
+    },
+    "write_rejected_mode": {
+      "message": "The inverter does not accept this write in its current operating mode."
+    },
+    "write_rejected_read_only": {
+      "message": "The inverter answered that this setting is read only. It is locked."
+    },
+    "write_rejected_value": {
+      "message": "The inverter did not accept the value: it is out of its range or conflicts with other settings."
+    },
+    "write_unconfirmed": {
+      "message": "The write could not be confirmed. The setting is locked: check it on the inverter display and unlock it in the options."
+    }
+  },
+  "issues": {
+    "experimental_model": {
+      "description": "The integration only reads this inverter; values may be wrong and writing is off. To help verify the model, send the developers (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use; 3) the diagnostics file (⋮ → “Download diagnostics”); 4) which values look wrong and what the inverter display shows.",
+      "title": "The inverter model is not verified on hardware"
+    },
+    "identity_changed": {
+      "description": "Expected inverter {expected_serial} (model code {expected_model}), but {observed_serial} (model code {observed_model}) answers.\n\n- The inverter was replaced: delete this entry and add the new one.\n- The cable was moved or the address changed: choose “Reconfigure”.\n- The original inverter is back: this notice clears itself.",
+      "title": "Another inverter is on this connection"
+    },
+    "link_down_cannot_connect": {
+      "description": "The port cannot be opened, or the converter cannot be reached. Check the converter's power and network, or the USB adapter. If the port or the address changed, choose “Reconfigure” in the menu of the entry.",
+      "title": "No connection to the inverter"
+    },
+    "link_down_identity_unreadable": {
+      "description": "Answers arrive, but the inverter's identity has not been readable for more than 10 minutes: the Modbus address may be wrong, or another device uses it. Check the address with “Reconfigure”.",
+      "title": "The inverter answers, but its model cannot be read"
+    },
+    "link_down_no_answer": {
+      "description": "The inverter has not answered for more than 10 minutes. Check that it is on, the cable and the Modbus address. If the port, the address or the connection changed, choose “Reconfigure” in the menu of the entry.",
+      "title": "The inverter does not answer"
+    },
+    "link_down_port_busy": {
+      "description": "Another integration, an app or the `modbus:` section of configuration.yaml uses the port. Free the port, or choose another one with “Reconfigure”.",
+      "title": "The inverter's port is busy"
+    },
+    "link_down_port_missing": {
+      "description": "The port the inverter is connected to no longer exists. Check the USB adapter, or choose the new port with “Reconfigure”.",
+      "title": "The inverter's port is gone"
+    },
+    "setting_locked_mismatch": {
+      "fix_flow": {
+        "abort": {
+          "not_loaded": "The integration is not loaded; the setting was not unlocked."
+        },
+        "step": {
+          "confirm": {
+            "description": "The inverter kept another value: requested {requested}, read {observed}. Check this setting on the inverter display (program {program}). After unlocking, it can be changed again, and every write is checked.",
+            "title": "Unlock {setting}?"
+          }
+        }
+      },
+      "title": "{setting}: locked"
+    },
+    "setting_locked_rejected": {
+      "fix_flow": {
+        "abort": {
+          "not_loaded": "The integration is not loaded; the setting was not unlocked."
+        },
+        "step": {
+          "confirm": {
+            "description": "The inverter rejected the write of {requested} as not allowed for this register; read: {observed}. Check this setting on the inverter display (program {program}), and unlock only if you are sure the setting can be changed.",
+            "title": "Unlock {setting}?"
+          }
+        }
+      },
+      "title": "{setting}: locked"
+    },
+    "setting_locked_unconfirmed": {
+      "fix_flow": {
+        "abort": {
+          "not_loaded": "The integration is not loaded; the setting was not unlocked."
+        },
+        "step": {
+          "confirm": {
+            "description": "The inverter did not confirm the write of {requested}; last read: {observed}. Check this setting on the inverter display (program {program}). After unlocking, it can be changed again, and every write is checked.",
+            "title": "Unlock {setting}?"
+          }
+        }
+      },
+      "title": "{setting}: locked"
+    },
+    "unsupported_model": {
+      "description": "This entry was added for diagnostics only. Download the diagnostics file (⋮ → “Download diagnostics” on the integration page) and send it to the developers with a photo of the communication ports and label and the name of the app (how: see the README). Then this entry can be deleted.",
+      "title": "The inverter model is not supported"
+    },
+    "write_budget_exhausted": {
+      "description": "The limit of writes in 24 hours ({limit}) is reached. The next write is possible at {retry_at}. The limit is changed in the integration options: “Advanced” → “Write limits”.",
+      "title": "The limit of writes in 24 hours is reached"
+    }
+  },
+  "options": {
+    "abort": {
+      "outcome_export_settings_failed": "The settings could not be saved; details are in the log.",
+      "outcome_export_settings_not_loaded": "The integration is not loaded; try again after the entry reloads.",
+      "outcome_export_settings_ok": "The settings were saved to {path}. Open the file with the File editor, Samba or a backup; the diagnostics file (⋮ → “Download diagnostics”) holds the same settings.",
+      "outcome_refresh_settings_failed": "The settings could not be read: {diagnosis}",
+      "outcome_refresh_settings_not_loaded": "The integration is not loaded; try again after the entry reloads.",
+      "outcome_refresh_settings_ok": "The settings were read again (blocks: {blocks}).",
+      "outcome_reprobe_identity_failed": "The inverter's identity could not be read. Check the link and try again.",
+      "outcome_reprobe_identity_newer_profile": "A better profile for this inverter is available: {profile}. To switch to it, choose “Reconfigure” in the menu of the entry.",
+      "outcome_reprobe_identity_not_loaded": "The integration is not loaded; try again after the entry reloads.",
+      "outcome_reprobe_identity_same": "It is the same inverter; the model and the profile are unchanged.",
+      "outcome_reprobe_identity_suspect": "The inverter answered differently than expected. If it happens again, a notice appears under Repairs.",
+      "outcome_reset_energy_not_loaded": "The integration is not loaded; no counter was reset.",
+      "outcome_reset_energy_ok": "Counters reset: {count}.",
+      "outcome_unlock_setting_not_loaded": "The integration is not loaded; the setting was not unlocked.",
+      "outcome_unlock_setting_ok": "{setting}: unlocked."
+    },
+    "error": {
+      "consent_required": "Tick that you understand the consequences.",
+      "invalid_window": "A custom window needs both limits, the lower below the upper.",
+      "no_counters": "Choose at least one counter."
+    },
+    "progress": {
+      "export_settings": "Reading the settings and saving the file…",
+      "refresh_settings": "Reading all inverter settings again…",
+      "reprobe_identity": "Checking the inverter's model and serial number…"
+    },
+    "step": {
+      "action_progress": {
+        "title": "Running the action"
+      },
+      "actions": {
+        "menu_options": {
+          "back": "Back",
+          "export_settings": "Save the settings to a file",
+          "refresh_settings": "Read the settings again",
+          "reprobe_identity": "Check the inverter model",
+          "reset_energy": "Reset energy counters",
+          "unlock_setting": "Unlock a setting"
+        },
+        "title": "Actions"
+      },
+      "advanced": {
+        "menu_options": {
+          "back": "Back",
+          "notifications": "Notifications",
+          "polling": "Polling",
+          "warnings": "Warnings",
+          "write_limits": "Write limits",
+          "write_log": "Write log"
+        },
+        "title": "Advanced"
+      },
+      "battery": {
+        "data": {
+          "battery_deadband_w": "Deadband, W",
+          "battery_power_inverted": "Invert the sign",
+          "battery_power_source": "Battery power source"
+        },
+        "data_description": {
+          "battery_deadband_w": "Power below the deadband counts as zero, so noise does not add up in the counters.",
+          "battery_power_inverted": "Turn on if charging shows as discharging: compare with the battery's BMS.",
+          "battery_power_source": "The inverter's power register, or battery voltage × current."
+        },
+        "description": "How battery power is measured for the charge and discharge sensors and the energy counters. Default for this model: {default_source}, deadband {default_deadband_w} W. After a change, the history mixes two methods; reset the counters under “Actions” if needed.",
+        "title": "Battery"
+      },
+      "consent_control": {
+        "data": {
+          "i_understand": "I understand what I change"
+        },
+        "data_description": {
+          "i_understand": "Nothing changes without this tick."
+        },
+        "description": "**What changes:**\n\n{changes}\n\nFrom now on the device page changes these settings without asking again; a dashboard card can add a confirmation (confirmation: true).\n\n**What can go wrong:** {risks} A setting not verified on this model may be applied differently than expected; after every write the integration reads the value back and locks the setting if it does not match.\n\n**How to undo:** set the level back to “Monitor only”; to restore a value, write the old one after the minimum interval.",
+        "title": "Confirm the control change"
+      },
+      "consent_grid": {
+        "data": {
+          "i_understand": "I understand what I change"
+        },
+        "data_description": {
+          "i_understand": "Nothing changes without this tick."
+        },
+        "description": "**What changes:**\n\n{changes}\n\n**What can go wrong:** a wider window shows “present” during voltage dips while the inverter already runs on battery, and outage notifications do not come.\n\n**How to undo:** set it back to “Automatic”.",
+        "title": "Confirm the voltage window"
+      },
+      "consent_write_limits": {
+        "data": {
+          "i_understand": "I understand what I change"
+        },
+        "data_description": {
+          "i_understand": "Nothing changes without this tick."
+        },
+        "description": "**What changes:**\n\n{changes}\n\n**What can go wrong:** more frequent writes wear the inverter's memory faster; higher charge limits allow a voltage or current that is unsafe for your battery.\n\n**How to undo:** set the previous values back on this page.",
+        "title": "Confirm the write limits"
+      },
+      "control": {
+        "data": {
+          "allow_automations": "Allow automations",
+          "control_level": "Control level"
+        },
+        "data_description": {
+          "allow_automations": "Automations and scripts without a user may change the main verified settings.",
+          "control_level": "Monitor only: nothing is written. Owner: the main settings verified on this model. Expert: every writable setting, unverified ones included."
+        },
+        "description": "The control level decides which inverter settings Home Assistant may change. Settings at each level on this model: Owner {owner_count}, Expert {expert_count}. Raising the level needs your consent.",
+        "title": "Control"
+      },
+      "grid": {
+        "data": {
+          "grid_loss_samples": "Samples before “absent”",
+          "grid_restore_after_s": "Stable before “present”, s",
+          "grid_window": "Voltage window",
+          "grid_window_max_v": "Highest voltage, V",
+          "grid_window_min_v": "Lowest voltage, V"
+        },
+        "data_description": {
+          "grid_loss_samples": "How many polls in a row without grid make it “absent”, 1–5.",
+          "grid_restore_after_s": "How many seconds the grid must be stable to be “present” again, 10–600.",
+          "grid_window": "Automatic: from the range set on the inverter. Custom: your own limits.",
+          "grid_window_max_v": "The upper limit of a custom window, 50–300 V; above the lower one.",
+          "grid_window_min_v": "The lower limit of a custom window, 50–300 V."
+        },
+        "description": "When the grid counts as present. The window in use: {window_min_v}–{window_max_v} V ({window_source}).",
+        "title": "Grid"
+      },
+      "init_expert": {
+        "description": "**Control: on (level: expert).** Writes in 24 h: {writes_today}/{daily_limit}. Locked: {locks}. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {
+          "actions": "Actions",
+          "advanced": "Advanced",
+          "battery": "Battery",
+          "control": "Control",
+          "grid": "Grid",
+          "status": "Status"
+        },
+        "title": "Inverter options"
+      },
+      "init_monitor": {
+        "description": "**Control: off (level: monitor only).** Writes in 24 h: {writes_today}/{daily_limit}. Locked: {locks}. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {
+          "actions": "Actions",
+          "advanced": "Advanced",
+          "battery": "Battery",
+          "control": "Control",
+          "grid": "Grid",
+          "status": "Status"
+        },
+        "title": "Inverter options"
+      },
+      "init_owner": {
+        "description": "**Control: on (level: owner).** Writes in 24 h: {writes_today}/{daily_limit}. Locked: {locks}. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {
+          "actions": "Actions",
+          "advanced": "Advanced",
+          "battery": "Battery",
+          "control": "Control",
+          "grid": "Grid",
+          "status": "Status"
+        },
+        "title": "Inverter options"
+      },
+      "init_read_only": {
+        "description": "**Read only:** the settings of this model cannot be changed. Seconds since the last reading: {age_s}. Profile: {profile}.",
+        "menu_options": {
+          "actions": "Actions",
+          "advanced": "Advanced",
+          "battery": "Battery",
+          "grid": "Grid",
+          "status": "Status"
+        },
+        "title": "Inverter options"
+      },
+      "init_unloaded": {
+        "description": "**The integration is not loaded.** What happened and what to do is on the “Status” page.",
+        "menu_options": {
+          "status": "Status"
+        },
+        "title": "Inverter options"
+      },
+      "init_unsupported": {
+        "description": "**Diagnostics only:** the model is not supported, so the integration only checks the link. Download the diagnostics file (⋮ → “Download diagnostics”) and send it to the developers; then this entry can be deleted.",
+        "menu_options": {
+          "actions": "Actions",
+          "status": "Status"
+        },
+        "title": "Inverter options"
+      },
+      "notifications": {
+        "description": "Ready-made automations can be imported in one click:\n\n- the grid went off or came back: [Import]({grid_outage_notify_url})\n- a fault or a warning: [Import]({fault_notify_url})\n- low battery while the grid is off: [Import]({low_soc_during_outage_url})\n- no link to the inverter: [Import]({link_lost_notify_url})\n\nAn example dashboard for the home: [Open]({dashboard_url})",
+        "title": "Notifications"
+      },
+      "polling": {
+        "data": {
+          "live_interval_s": "Live values, s",
+          "settings_interval_s": "Settings, s"
+        },
+        "data_description": {
+          "live_interval_s": "How often voltage, power and charge are read, 3–60 s.",
+          "settings_interval_s": "How often the inverter settings are read again, 30–3600 s."
+        },
+        "description": "How often the inverter is read. The longest gap still counted in the energy counters: {max_gap_s} s. The response timeout from the profile {profile}: {link_timeout_s} s.",
+        "title": "Polling"
+      },
+      "reset_energy": {
+        "data": {
+          "counters": "Counters",
+          "i_understand": "I understand that the values go to zero"
+        },
+        "data_description": {
+          "counters": "Which counters to reset.",
+          "i_understand": "Nothing is reset without this tick."
+        },
+        "description": "The chosen counters start again from zero; Home Assistant's statistics see this as a new meter.\n\nFor the Energy dashboard: A) if the inverter is your only meter, take the grid, battery, solar and load from it; B) if there is a separate grid meter and a BMS, take only the load energy from the inverter, so nothing is counted twice.",
+        "title": "Reset energy counters"
+      },
+      "status": {
+        "description": "{status}",
+        "title": "Status"
+      },
+      "unlock_confirm": {
+        "description": "Lock reason: {reason}. Requested: {requested}, read: {observed}.\n\nCheck this setting on the inverter display (program {program}). After unlocking, it can be changed again, and every write is checked.",
+        "title": "Unlock {setting}?"
+      },
+      "unlock_pick": {
+        "data": {
+          "setting": "Setting"
+        },
+        "data_description": {
+          "setting": "The locked setting you have already checked."
+        },
+        "description": "A setting is locked when a write could not be confirmed. Before unlocking it, check the value on the inverter display. Locked now: {locked}.",
+        "title": "Unlock a setting"
+      },
+      "warnings": {
+        "data": {
+          "ignored_warnings": "Muted warnings"
+        },
+        "data_description": {
+          "ignored_warnings": "For example the weak-sun warning when there are no panels."
+        },
+        "description": "The chosen warnings do not turn on the “Warning” sensor and are marked as muted.",
+        "title": "Warnings"
+      },
+      "write_limits": {
+        "data": {
+          "charge_current_max_a": "Highest charge current, A",
+          "charge_voltage_max_v": "Highest charge voltage, V",
+          "write_daily_limit": "Writes per day",
+          "write_min_interval_s": "Minimum interval per setting, s"
+        },
+        "data_description": {
+          "charge_current_max_a": "Your battery's limit: no higher charge current is written. Leave empty for no limit.",
+          "charge_voltage_max_v": "Your battery's limit: no higher charge voltage is written. Leave empty for no limit.",
+          "write_daily_limit": "How many writes are allowed in 24 hours for all settings together, 1–50.",
+          "write_min_interval_s": "One setting changes at most once in this time, 60–86400 s."
+        },
+        "description": "The inverter's memory takes a limited number of writes, so the integration limits them. Pause between writes from the profile: {write_spacing_s} s. The model's charge ranges: {charge_ranges}.\n\n{budget_table}",
+        "title": "Write limits"
+      },
+      "write_log": {
+        "description": "The latest setting writes (up to 10):\n\n{log}",
+        "title": "Write log"
+      }
+    }
+  },
+  "selector": {
+    "battery_power_source": {
+      "options": {
+        "battery_power": "The inverter's power register",
+        "voltage_x_current": "Battery voltage × current"
+      }
+    },
+    "control_level": {
+      "options": {
+        "expert": "Expert (all writable settings)",
+        "monitor": "Monitor only",
+        "owner": "Owner (verified main settings)"
+      }
+    },
+    "energy_counter": {
+      "options": {
+        "battery_charge_energy": "Battery charge energy",
+        "battery_discharge_energy": "Battery discharge energy",
+        "charger_energy": "Charger energy",
+        "grid_export_energy": "Grid export energy",
+        "grid_import_energy": "Grid import energy",
+        "output_energy": "Output energy",
+        "pv_energy": "PV energy"
+      }
+    },
+    "grid_window": {
+      "options": {
+        "auto": "Automatic",
+        "custom": "Custom"
+      }
+    },
+    "parity": {
+      "options": {
+        "even": "Even",
+        "none": "None",
+        "odd": "Odd"
+      }
+    },
+    "risk": {
+      "options": {
+        "battery_charging": "A wrong value can undercharge or overcharge the battery.",
+        "none": "No particular risk.",
+        "output": "A wrong value can cut the power to your appliances or move them to another source.",
+        "protection": "A wrong value can weaken the protection of the inverter or the battery.",
+        "shutdown": "A wrong value can switch the inverter off."
+      }
+    },
+    "setting_name": {
+      "options": {
+        "ac_input_range": "AC input range",
+        "back_to_battery_voltage": "Back to battery voltage",
+        "back_to_grid_voltage": "Back to grid voltage",
+        "bulk_charge_voltage": "Bulk charge voltage",
+        "buzzer_mode": "Buzzer",
+        "charger_source_priority": "Charger source priority",
+        "float_charge_voltage": "Float charge voltage",
+        "lcd_auto_return": "Display auto return",
+        "lcd_backlight": "Display backlight",
+        "lithium_auto_activation": "Lithium auto activation",
+        "low_dc_cutoff_voltage": "Battery cut-off voltage",
+        "max_ac_charge_current": "Max grid charge current",
+        "max_charge_current": "Max charge current",
+        "max_discharge_current": "Max discharge current",
+        "output_source_priority": "Output source priority",
+        "over_temperature_restart": "Restart after overheating",
+        "overload_restart": "Restart after overload",
+        "soc_back_to_battery": "Back to battery SOC",
+        "soc_back_to_grid": "Back to grid SOC",
+        "soc_cutoff": "Cut-off SOC"
+      }
+    },
+    "setting_note": {
+      "options": {
+        "bms_link_only": "works only while the inverter talks to the battery's BMS",
+        "restart_required": "takes effect after the inverter restarts"
+      }
+    },
+    "status_label": {
+      "options": {
+        "blocks_fresh": "Fresh register blocks",
+        "digest": "Profile digest",
+        "profile": "Profile",
+        "serial": "Serial number",
+        "sources": "Sources",
+        "version": "Profile version"
+      }
+    },
+    "support_level": {
+      "options": {
+        "experimental": "Not verified on hardware: read only, and values may be wrong.",
+        "full": "Full support: the model is matched exactly.",
+        "monitor": "Read only: the register map is known, the model is not verified.",
+        "unsupported": "Not supported: diagnostics only."
+      }
+    },
+    "verification": {
+      "options": {
+        "not_verified": "not verified on this model",
+        "verified": "verified"
+      }
+    },
+    "warning_bit": {
+      "options": {
+        "battery_below_recovery": "Battery below its recovery point",
+        "battery_below_start_voltage": "Battery below its start voltage",
+        "battery_equalizing": "Battery equalising",
+        "battery_low_voltage": "Battery voltage low",
+        "battery_not_connected": "Battery not connected",
+        "battery_overcharged": "Battery overcharged",
+        "battery_short_circuit": "Battery short circuit",
+        "battery_under_voltage": "Battery voltage too low",
+        "bms_lost": "BMS link lost",
+        "charger_short_circuit": "Charger short circuit",
+        "ct_reverse_connection": "Current transformer connected in reverse",
+        "discharge_current_over_limit": "Discharge current above the set limit",
+        "eeprom_fault": "Settings memory fault",
+        "fan_blocked": "Fan stopped",
+        "generator_over_voltage": "Generator voltage too high",
+        "generator_overload": "Generator overload",
+        "generator_under_voltage": "Generator voltage too low",
+        "generator_waveform_abnormal": "Generator voltage distorted",
+        "grid_low_frequency": "Grid frequency too low",
+        "grid_low_voltage": "Grid voltage low",
+        "grid_over_frequency": "Grid frequency too high",
+        "grid_unstable": "Unstable grid",
+        "grid_waveform_abnormal": "Grid voltage distorted",
+        "lithium_communication_abnormal": "Lithium battery BMS link lost",
+        "low_soc": "Low battery SOC",
+        "low_soc_shutdown": "Shutdown at low SOC",
+        "output_derating": "Output power derated",
+        "over_temperature": "Overheating",
+        "overload": "Overload",
+        "parallel_ac_mismatch": "Parallel voltage or frequency differs",
+        "parallel_battery_mismatch": "Parallel batteries differ or are not connected",
+        "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+        "parallel_communication_lost": "Parallel link lost",
+        "parallel_mode_mismatch": "Parallel units have different output modes",
+        "parallel_phase_loss": "Parallel phase lost",
+        "parallel_sync_lost": "Parallel sync signal lost",
+        "parallel_version_incompatible": "Parallel units have incompatible versions",
+        "pv_energy_low": "Too little PV energy",
+        "pv_low_voltage": "Weak sun (low PV voltage)",
+        "pv_weak": "Weak sun"
+      }
+    },
+    "what_to_send": {
+      "options": {
+        "experimental": "**What to send the developers to verify this model** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page; 4) which values look wrong and what the inverter display shows.",
+        "monitor": "**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "unsupported": "**What to send the developers:** the diagnostics file (⋮ → “Download diagnostics” on the integration page), a photo of the communication ports and of the rating label, and the name of the app you use (how: see the README). Then this entry can be deleted."
+      }
+    }
+  },
+  "title": "Hybrid Inverter (Local)"
+}

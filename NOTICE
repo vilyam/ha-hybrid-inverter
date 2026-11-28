@@ -1,0 +1,24 @@
+Hybrid Inverter (Local)
+Copyright 2026 The Hybrid Inverter (Local) contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The inverter profiles under custom_components/hybrid_inverter/profiles/ state register facts (addresses, data
+types, scales, and the meanings of enumeration values and status bits) in this project's own words. No code, text
+or data file of the following sources is included; each profile names its sources in its `sources` field.
+
+SMG-II classic register map (profiles/families/smg_classic_v1.json and its models)
+  - esphome-smg-ii by syssi, https://github.com/syssi/esphome-smg-ii, licensed under the Apache License 2.0:
+    the published vendor protocol notes of the SMG-II register map.
+  - The EyeBond local SMG profiles of the ha-eybond-local project, licensed under the Mozilla Public License 2.0:
+    facts only (field definitions of the supported models); no file of that project is included.
+
+CVTE 3KU register map (profiles/families/cvte_3ku_v1.json and its models)
+  - The community register map docs/registers-map.md of the ESPHome project GamesterUnknown/ESPHome_JSDSolar_inverter,
+    https://github.com/GamesterUnknown/ESPHome_JSDSolar_inverter, at commit
+    2655600304fe48d7bece577f55bdff561cfe2034 (a Markdown conversion of the vendor sheet "INV-Modbus 3KU V1.20"),
+    and the ESPHome configuration of the same commit. That repository declares no licence; only facts are used,
+    restated in this project's own words, and no text of it is copied.
+
+The brand icons are drawn by tools/gen_brand_icons.py; they contain no vendor logo. Product and brand names are
+used only to identify the inverters a profile describes; this project is not affiliated with any manufacturer.

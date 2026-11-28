@@ -1,0 +1,88 @@
+blueprint:
+  name: "Hybrid inverter: no link to the inverter"
+  description: >-
+    Sends a notification when the inverter's Link sensor (Hybrid Inverter (Local)) has been off for some minutes:
+    the inverter does not answer (switched off, a loose cable, a converter without power). Optionally notifies again
+    when the link is back. The texts may use {{ minutes }}. The default texts are Ukrainian; write your own in any
+    language.
+  domain: automation
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    link_sensor:
+      name: Link
+      description: "The inverter's Link binary sensor (binary_sensor.…_link)."
+      selector:
+        entity:
+          filter:
+            - integration: hybrid_inverter
+              domain: binary_sensor
+              device_class: connectivity
+    minutes:
+      name: After how many minutes
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+    notify_back:
+      name: Also when the link is back
+      default: true
+      selector:
+        boolean:
+    notify_targets:
+      name: Send to
+      description: "Notification entities, for example your phone's (notify.…)."
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    lost_text:
+      name: Text when the link is lost
+      default: "Немає зв'язку з інвертором уже {{ minutes }} хв."
+      selector:
+        text:
+          multiline: true
+    back_text:
+      name: Text when the link is back
+      default: "Зв'язок з інвертором відновився."
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input link_sensor
+    from: "on"
+    to: "off"
+    for:
+      minutes: !input minutes
+
+variables:
+  after: !input minutes
+  minutes: "{{ after | int }}"
+  notify_back: !input notify_back
+  lost_message: !input lost_text
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_targets
+    data:
+      message: "{{ lost_message }}"
+  - condition: template
+    value_template: "{{ notify_back }}"
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: !input link_sensor
+        to: "on"
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_targets
+    data:
+      message: !input back_text

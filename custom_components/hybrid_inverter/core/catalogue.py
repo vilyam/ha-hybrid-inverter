@@ -1,0 +1,405 @@
+"""Profile documents: merged by the rules of DEVELOPING §4.2, validated (V1-V15, V17, every problem at once) and parsed.
+
+A family document alone is its read view; a model document is merged onto its family. Validation has three steps:
+the shape of every field against the field reference of DEVELOPING §4.3 (V1), the construction of the Profile with its
+expressions (V8, V9), and the rules V2-V15 and V17 on the built profile (core/validation.py). A document with a shape
+problem is not built. A problem reads `<document id>: <rule> <path>: <what>`, and a model does not repeat its
+family's problems. V16, the cross-check against private research, belongs to tools/validate_profiles.py.
+"""
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import re
+from collections.abc import Callable, Iterator, Mapping
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Any
+
+from .canon import CANON, SERIAL
+from .expr import ExprError, KeyInfo, Pred, parse as parse_expr
+from .profile import (BatterySourceSpec, Block, Catalogue, CatalogueError, ChannelSpec, Counter, EnergyPolicy, EnumMap,
+                      Fallback, FlagSpec, GridPolicy, Hardware, IdentityPlan, IdField, LinkDefaults, ModeRule, Naming,
+                      PortNote, Profile, Range, Reg, Rule, SettingSpec, Source, StatusWord, Timing, WritePolicy)
+from .types import (BatterySource, Cadence, Cap, Codec, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
+                    SupportReason, Tier, TransportKind)
+from .validation import Problem, catalogue_problems, holders, profile_problems
+
+_METADATA = frozenset({"schema", "kind", "id", "version", "extends"})
+_BY_ID = frozenset({"rules", "mode_rules", "sources"})          # arrays merged by `id`; the other arrays by `key`
+
+
+def merge_overlay(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge a model document onto its family (DEVELOPING §4.2 rules 1-5); metadata comes from the overlay only."""
+    return _merge_object({name: value for name, value in base.items() if name not in _METADATA}, overlay)
+
+
+def _merge_object(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for name, value in overlay.items():
+        if value is None:
+            merged.pop(name, None)                                                    # rule 4
+        else:
+            merged[name] = _merge_value(name, merged[name], value) if name in merged else value
+    return merged
+
+
+def _merge_value(name: str, old: Any, new: Any) -> Any:
+    if isinstance(old, dict) and isinstance(new, dict):
+        return _merge_object(old, new)                                                # rule 1
+    ident = "id" if name in _BY_ID else "key"
+    if not (isinstance(old, list) and isinstance(new, list)
+            and all(isinstance(item, dict) and ident in item for item in (*old, *new))):
+        return new                                                                    # rule 3
+    merged = list(old)                                                                # rule 2
+    for item in new:
+        at = next((i for i, entry in enumerate(merged) if entry[ident] == item[ident]), None)
+        if at is None:
+            merged.append(item)            # a `remove` of an unknown entry stays and is reported as an unknown field
+        elif item.get("remove") is True:
+            del merged[at]                                                            # rule 5
+        else:
+            merged[at] = _merge_object(merged[at], item)
+    return merged
+
+
+# ------------------------------------------------------------ the field reference (DEVELOPING §4.3) and its V1 check
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _location(at: Any) -> Reg | None:
+    if not isinstance(at, dict) or len(at) != 1:
+        return None
+    (codec, spec), = at.items()
+    pair = isinstance(spec, list) and len(spec) == 2 and all(_is_int(v) and 0 <= v <= 0xFFFF for v in spec)
+    if codec in ("u16", "s16") and _is_int(spec) and 0 <= spec <= 0xFFFF:
+        return Reg(spec, Codec(codec))
+    if codec == "u32" and pair and spec[0] != spec[1]:
+        return Reg(spec[0], Codec.U32, low=spec[1])
+    if codec == "ascii" and pair and 1 <= spec[1] <= 0x10000 - spec[0]:
+        return Reg(spec[0], Codec.ASCII, spec[1])
+    return None
+
+
+_PRIMITIVES: Mapping[str, Callable[[Any], bool]] = MappingProxyType({
+    "int": _is_int, "num": lambda v: _is_int(v) or isinstance(v, float), "bool": lambda v: isinstance(v, bool),
+    "str": lambda v: isinstance(v, str) and v != "", "any": lambda v: True, "loc": lambda v: _location(v) is not None,
+    "pair": lambda v: isinstance(v, list) and len(v) == 2 and all(_is_int(x) or isinstance(x, float) for x in v),
+    "span": lambda v: isinstance(v, list) and len(v) == 2 and all(_is_int(x) for x in v)})
+_CHOICES: Mapping[str, type[StrEnum]] = MappingProxyType({
+    "transport_kind": TransportKind, "cadence": Cadence, "kind": Kind, "tier": Tier, "risk": Risk, "cap": Cap,
+    "note": Note, "numbering": Numbering, "support": SupportLevel, "reason": SupportReason,
+    "battery": BatterySource, "meaning": RejectMeaning})
+_SHARED = ("naming:naming timing:timing blocks:[block] enums:{[value]} channels:[channel] settings:[setting] "
+           "sources:[source]? probe_blocks:[fixed_block]? status_words:[status]? flags:[flag]? mode_rules:[mode_rule]? "
+           "never_write:[never]? warnings_without_pv:[str]?")
+_FAMILY = ("schema:int kind:str id:str version:int engine:str probe_order:int transports:[transport_kind] link:link "
+           "identity:identity_plan grid:grid energy:energy exceptions:{meaning} " + _SHARED)
+_MODEL_OWN = "extends:str support:support match:{[int]} hardware:hardware? rules:[rule]?"
+_TEXTS = {
+    "family": _FAMILY, "merged": f"{_FAMILY} {_MODEL_OWN}",
+    "source": "id:str title:str url:str? licence:str?", "naming": "manufacturer:str model:str model_id:str?",
+    "link": "baudrate:int bytesize:int parity:str stopbits:int device_id:int tcp_ports:{int}",
+    "timing": "message_spacing_s:num response_timeout_s:num transport_allowance_s:{num} quiet_after_failure_s:num? "
+              "settle_s:num readback_attempts:int readback_gap_s:num verify_deadline_s:num write_spacing_s:num "
+              "status_s:num identity_s:num stop_grace_s:num max_slow_per_cycle:int healthy_cycle_s:num",
+    "identity_plan": "blocks:[fixed_block] fields:{loc} serial_pattern:str empty_fields:[str] "
+                     "match_fields:[str] accept:str? fallbacks:[fallback]",
+    "fallback": "when:str? support:support reason:reason",
+    "block": "key:str start:int count:int cadence:cadence optional:bool? canary:str?",
+    "fixed_block": "key:str start:int count:int",          # an identity or probe block: its cadence is its place
+    "value": "raw:int key:str lcd:str?",
+    "channel": "key:str at:loc scale:num? enum:str? extension:bool?",
+    "setting": "key:str at:loc kind:kind scale:num? enum:str? special:{str}? extension:bool? write:write?",
+    "write": "tier:tier range:range? values:[str]? risk:risk? cap:cap? lcd_program:str? verified:str? notes:[note]?",
+    "range": "min:int max:int step:int?",
+    "status": "key:str at:loc numbering:numbering bits:[bit]", "bit": "bit:int key:str",
+    "flag": "key:str channel:str slug:str", "rule": "id:str expr:str basis:str?",
+    "mode_rule": "id:str settings:any require:str",
+    "grid": "voltage:str frequency:str range_setting:str? windows_v:{pair} unknown_window:str nominal_setting:str? "
+            "nominal_by_raw:{num} nominal_default_hz:num tolerance_hz:num loss_samples:int restore_after_s:num",
+    "energy": "plausible_factor:num max_power_w:int default_battery:battery battery:[battery_source] "
+              "counters:[counter]",
+    "battery_source": "kind:battery power:str? voltage:str? current:str? positive_is_charge:bool deadband_w:num",
+    "counter": "key:str source:str",
+    "never": "key:str ranges:[span] reason:str",
+    "hardware": "rated_power_w:int battery_nominal_v:int ac_outputs:int ports:[port_note]",
+    "port_note": "key:str level:str pins:{str} notes:[str]?"}
+# the document schema: each object's fields with their kind and whether they may be left out
+SCHEMA: Mapping[str, Mapping[str, tuple[str, bool]]] = MappingProxyType({
+    name: MappingProxyType({field: (kind.rstrip("?"), kind.endswith("?"))
+                            for field, kind in (item.split(":", 1) for item in text.split())})
+    for name, text in _TEXTS.items()})
+FLOAT_ANNOTATIONS = ("float", "float | None")   # the annotations (a string: PEP 563) of a float field
+_MODEL_FIELDS = _METADATA | {item.split(":")[0] for item in f"{_SHARED} {_MODEL_OWN}".split()}
+
+
+def _shape(value: Any, kind: str, path: str) -> Iterator[tuple[str, str]]:
+    """(path, what) for every V1 problem of `value` as the field-reference type `kind`."""
+    if kind[0] in "[{":
+        listed = kind[0] == "["
+        if not isinstance(value, list if listed else dict):
+            yield path, "must be a list" if listed else "must be an object"
+            return
+        for name, item in enumerate(value) if listed else value.items():
+            tag = (item.get("key") or item.get("id")) if listed and isinstance(item, dict) else None
+            yield from _shape(item, kind[1:-1], f"{path}.{tag}" if isinstance(tag, str)
+                              else f"{path}[{name}]" if listed else f"{path}.{name}")
+    elif kind in _CHOICES:
+        if value not in tuple(_CHOICES[kind]):
+            yield path, f"{value!r} is not one of {', '.join(_CHOICES[kind])}"
+    elif kind in _PRIMITIVES:
+        if not _PRIMITIVES[kind](value):
+            yield path, ("must be {u16|s16: n}, {u32: [high, low]} or {ascii: [start, words]} within 0-65535"
+                         if kind == "loc" else f"must be of type {kind}")
+    elif not isinstance(value, dict):
+        yield path, "must be an object"
+    else:
+        for name in sorted(set(value) - set(SCHEMA[kind])):
+            yield f"{path}.{name}", "unknown field"
+        for name, (field, optional) in SCHEMA[kind].items():
+            if value.get(name) is not None:
+                yield from _shape(value[name], field, f"{path}.{name}")
+            elif not optional:
+                yield f"{path}.{name}", "missing"
+
+
+# -------------------------------------------------------------------------------------------------- construction
+def _make[T](cls: type[T], obj: Mapping[str, Any], **given: Any) -> T:
+    """Fill the dataclass `cls` from a document object with its field names; `given` wins. A field annotated `float`
+    takes a JSON integer as a float (the schema calls it `num`; tests/core/test_catalogue.py keeps each schema object
+    naming exactly its dataclass's fields, with the same numbers as floats)."""
+    values = dict(given)
+    for field in dataclasses.fields(cls):
+        if field.name not in values and (field.name in obj or field.default is dataclasses.MISSING):
+            value = obj.get(field.name)
+            values[field.name] = float(value) if value is not None and field.type in FLOAT_ANNOTATIONS else value
+    return cls(**values)
+
+
+def _frozen(mapping: Mapping[Any, Any]) -> Mapping[Any, Any]:
+    return MappingProxyType(dict(mapping))
+
+
+def _present(value: Any) -> Any:
+    """The document without its nulls: a null field is an absent one (merge rule 4 and the optional fields)."""
+    if isinstance(value, dict):
+        return {name: _present(item) for name, item in value.items() if item is not None}
+    return [_present(item) for item in value] if isinstance(value, list) else value
+
+
+def _located[T](cls: type[T], item: Mapping[str, Any], blocks: tuple[Block, ...], **given: Any) -> T:
+    reg = _location(item["at"])
+    found = holders(reg, blocks)
+    return _make(cls, item, at=reg, block=found[0] if len(found) == 1 else "", **given)
+
+
+def _blocks(items: Any, canaries: Mapping[str, Pred | None] | None = None) -> tuple[Block, ...]:
+    return tuple(_make(Block, b, cadence=Cadence(b["cadence"]), canary=(canaries or {}).get(b["key"]))
+                 for b in items)
+
+
+def _fixed_blocks(items: Any, cadence: Cadence) -> tuple[Block, ...]:
+    """Identity or probe blocks: read whole, with the cadence of their place and no canary."""
+    return tuple(Block(b["key"], b["start"], b["count"], cadence) for b in items)
+
+
+def _setting(s: Mapping[str, Any], blocks: tuple[Block, ...]) -> SettingSpec:
+    w = s.get("write")
+    write = None if w is None else _make(
+        WritePolicy, w, tier=Tier(w["tier"]), risk=Risk(w.get("risk", "none")),
+        cap=Cap(w["cap"]) if "cap" in w else None, range=_make(Range, w["range"]) if "range" in w else None,
+        values=tuple(w["values"]) if "values" in w else None, notes=frozenset(map(Note, w.get("notes", ()))))
+    special = {int(raw): slug for raw, slug in s.get("special", {}).items() if re.fullmatch(r"-?[0-9]+", raw)}
+    return _located(SettingSpec, s, blocks, kind=Kind(s["kind"]), special=_frozen(special), write=write)
+
+
+def _info(key: str, spec: ChannelSpec | SettingSpec, enums: Mapping[str, EnumMap]) -> KeyInfo:
+    table = enums.get(spec.enum) if spec.enum is not None else None
+    numeric = table is None and key in CANON and (isinstance(spec, ChannelSpec) or spec.kind == Kind.NUMBER)
+    return KeyInfo(spec.scale, CANON[key].unit if numeric else None,
+                   None if table is None else {slug: raw for raw, slug in table.values})
+
+
+type _Parse = Callable[[str, str | None, Mapping[str, KeyInfo], str], Pred | None]
+
+
+def _parser(out: list[Problem]) -> _Parse:
+    """Parse an expression under its rule: None when it is absent, or when it does not parse (then reported)."""
+    def parse(rule: str, src: str | None, keys: Mapping[str, KeyInfo], path: str) -> Pred | None:
+        try:
+            return None if src is None else parse_expr(src, keys=keys)
+        except ExprError as err:
+            out.append((rule, path, str(err)))
+            return None
+    return parse
+
+
+def _enum_maps(d: Mapping[str, Any]) -> dict[str, EnumMap]:
+    return {name: EnumMap(name, tuple((v["raw"], v["key"]) for v in values),
+                          _frozen({v["key"]: v["lcd"] for v in values if "lcd" in v}))
+            for name, values in d["enums"].items()}
+
+
+def _identity_plan(plan: Mapping[str, Any], parse: _Parse) -> IdentityPlan:
+    """The identity plan; `accept` and the fallbacks' `when` read the numeric identity fields only (V9)."""
+    numeric = {name: KeyInfo(1.0, None, None) for name in plan["fields"] if name != SERIAL}
+    accept = parse("V9", plan.get("accept"), numeric, "identity.accept")
+    fallbacks = tuple(Fallback(parse("V9", f.get("when"), numeric, f"identity.fallbacks[{n}].when"),
+                               SupportLevel(f["support"]), SupportReason(f["reason"]))
+                      for n, f in enumerate(plan["fallbacks"]))
+    return _make(IdentityPlan, plan, blocks=_fixed_blocks(plan["blocks"], Cadence.IDENTITY),
+                 empty_fields=tuple(plan["empty_fields"]),
+                 match_fields=tuple(plan["match_fields"]), accept=accept,
+                 fields=_frozen({name: IdField(name, _location(at)) for name, at in plan["fields"].items()}),
+                 fallbacks=fallbacks)
+
+
+def _hardware(hardware: Mapping[str, Any] | None) -> Hardware | None:
+    if hardware is None:
+        return None
+    ports = tuple(_make(PortNote, p, pins=_frozen(p["pins"]), notes=tuple(p.get("notes", ())))
+                  for p in hardware["ports"])
+    return _make(Hardware, hardware, ports=ports)
+
+
+def _per_transport(values: Mapping[str, Any], convert: Callable[[Any], Any]) -> Mapping[TransportKind, Any]:
+    """A `{transport kind: value}` object of the document, for the kinds that exist."""
+    kinds = {str(kind) for kind in TransportKind}
+    return _frozen({TransportKind(name): convert(value) for name, value in values.items() if name in kinds})
+
+
+def _status_words(d: Mapping[str, Any], bare: tuple[Block, ...]) -> tuple[StatusWord, ...]:
+    return tuple(_located(StatusWord, w, bare, numbering=Numbering(w["numbering"]),
+                          bits=tuple((b["bit"], b["key"]) for b in w["bits"]))
+                 for w in d.get("status_words", ()))
+
+
+def _rules(d: Mapping[str, Any], values: Mapping[str, KeyInfo], parse: _Parse) -> tuple[Rule, ...]:
+    """The cross-setting rules whose expressions parse (V8)."""
+    found = ((r, parse("V8", r["expr"], values, f"rules.{r['id']}.expr")) for r in d.get("rules", ()))
+    return tuple(Rule(r["id"], pred, r.get("basis", "")) for r, pred in found if pred is not None)
+
+
+def _mode_rules(d: Mapping[str, Any], values: Mapping[str, KeyInfo], parse: _Parse) -> tuple[ModeRule, ...]:
+    """The mode rules with `*` or a list of settings and a requirement that parses (V8)."""
+    rules = []
+    for m in d.get("mode_rules", ()):
+        if m["settings"] != "*" and not isinstance(m["settings"], list):
+            continue
+        pred = parse("V8", m["require"], values, f"mode_rules.{m['id']}.require")
+        if pred is not None:
+            rules.append(ModeRule(m["id"], None if m["settings"] == "*" else frozenset(m["settings"]), pred))
+    return tuple(rules)
+
+
+def _grid(grid: Mapping[str, Any]) -> GridPolicy:
+    windows = {slug: (float(low), float(high)) for slug, (low, high) in grid["windows_v"].items()}
+    nominal = {int(raw): float(hz) for raw, hz in grid["nominal_by_raw"].items() if raw.isdecimal()}
+    return _make(GridPolicy, grid, windows_v=_frozen(windows), nominal_by_raw=_frozen(nominal))
+
+
+def _energy(energy: Mapping[str, Any]) -> EnergyPolicy:
+    battery = tuple(_make(BatterySourceSpec, b, kind=BatterySource(b["kind"])) for b in energy["battery"])
+    return _make(EnergyPolicy, energy, counters=tuple(_make(Counter, c) for c in energy["counters"]), battery=battery,
+                 default_battery=BatterySource(energy["default_battery"]))
+
+
+def _construct(d: Mapping[str, Any], digest: str, model: bool, out: list[Problem]) -> Profile:
+    """The Profile of a shape-valid document; an expression that does not parse is reported (V8, V9)."""
+    parse, bare, enums = _parser(out), _blocks(d["blocks"]), _enum_maps(d)
+    channels = {c["key"]: _located(ChannelSpec, c, bare) for c in d["channels"]}
+    settings = {s["key"]: _setting(s, bare) for s in d["settings"]}
+    specs: dict[str, ChannelSpec | SettingSpec] = {**channels, **settings}
+    values = {key: _info(key, spec, enums) for key, spec in specs.items()}
+    canaries = {b.key: parse("V9", raw.get("canary"), {k: v for k, v in values.items() if specs[k].block == b.key},
+                             f"blocks.{b.key}.canary") for b, raw in zip(bare, d["blocks"])}
+    link, timing = d["link"], d["timing"]
+    return Profile(
+        id=d["id"], version=d["version"], digest=digest, family_id=d.get("extends", d["id"]),
+        model_id=d["id"] if model else None, support=SupportLevel(d["support"]) if model else None,
+        engine=d["engine"], probe_order=d["probe_order"], transports=frozenset(map(TransportKind, d["transports"])),
+        sources=tuple(_make(Source, s) for s in d.get("sources", ())), naming=_make(Naming, d["naming"]),
+        hardware=_hardware(d.get("hardware")),
+        link=_make(LinkDefaults, link, tcp_ports=_per_transport(link["tcp_ports"], int)),
+        timing=_make(Timing, timing, transport_allowance_s=_per_transport(timing["transport_allowance_s"], float)),
+        identity=_identity_plan(d["identity"], parse),
+        match=_frozen({name: frozenset(v) for name, v in d["match"].items()} if model else {}),
+        blocks=_blocks(d["blocks"], canaries),
+        probe_blocks=_fixed_blocks(d.get("probe_blocks", ()), Cadence.DIAGNOSTIC), enums=_frozen(enums),
+        channels=_frozen(channels), settings=_frozen(settings), status=_status_words(d, bare),
+        flags=tuple(_make(FlagSpec, f) for f in d.get("flags", ())), rules=_rules(d, values, parse),
+        mode_rules=_mode_rules(d, values, parse), grid=_grid(d["grid"]), energy=_energy(d["energy"]),
+        exceptions=_frozen({int(code): RejectMeaning(m) for code, m in d["exceptions"].items() if code.isdecimal()}),
+        never_write=tuple(sorted((low, high) for item in d.get("never_write", ()) for low, high in item["ranges"])),
+        warnings_without_pv=frozenset(d.get("warnings_without_pv", ())))
+
+
+# ---------------------------------------------------------------------------------------------------- catalogue
+def _digest(document: Mapping[str, Any]) -> str:
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None) -> tuple[Profile | None, list[Problem]]:
+    """A family view (own None) or a merged model (`own` its document), and its problems."""
+    kind = "family" if own is None else "merged"
+    found: list[Problem] = [("V1", path, what) for path, what in _shape(doc, kind, "document")]
+    found += [("V1", f"document.{name}", "comes from the family only")
+              for name in sorted(set(own or ()) - _MODEL_FIELDS) if name in SCHEMA["family"]]
+    if doc.get("schema", 1) != 1:
+        found.append(("V1", "document.schema", "must be 1"))
+    if found:
+        return None, found
+    plain = _present(doc)
+    profile = _construct(plain, _digest(doc), own is not None, found)
+    return profile, [*found, *profile_problems(profile, plain, own and _present(own))]
+
+
+def _build(docs: Mapping[str, Mapping[str, Any]]) -> tuple[Catalogue, tuple[str, ...]]:
+    out: list[str] = []
+    by_id: dict[str, Mapping[str, Any]] = {}
+    for name, doc in docs.items():
+        if not isinstance(doc, Mapping) or doc.get("kind") not in ("family", "model") \
+                or not isinstance(doc.get("id"), str):
+            out.append(f"{name}: V1 document: needs the kind family or model, and an id")
+        elif doc["id"] in by_id:
+            out.append(f"{doc['id']}: V1 document.id: is used by two documents")
+        else:
+            by_id[doc["id"]] = doc
+    families = {key: _read(doc, None) for key, doc in by_id.items() if doc["kind"] == "family"}
+    models: dict[str, Profile | None] = {}
+    for key, doc in by_id.items():
+        if doc["kind"] == "family":
+            out += [f"{key}: {rule} {path}: {what}" for rule, path, what in families[key][1]]
+        elif doc.get("extends") not in families:
+            out.append(f"{key}: V1 document.extends: names no family")
+        else:
+            models[key], found = _read(merge_overlay(by_id[doc["extends"]], doc), doc)
+            inherited = set(families[doc["extends"]][1])
+            out += [f"{key}: {rule} {path}: {what}" for rule, path, what in found
+                    if (rule, path, what) not in inherited]
+    views = {key: view for key, (view, _) in families.items() if view is not None}
+    built = {key: model for key, model in models.items() if model is not None}
+    out += catalogue_problems(list(views.values()), list(built.values()))
+    return Catalogue(_frozen(views), _frozen(built)), tuple(dict.fromkeys(out))
+
+
+def problems(docs: Mapping[str, Mapping[str, Any]]) -> tuple[str, ...]:
+    """Every problem of the profile documents (V1-V15, V17), all at once; () when the catalogue builds."""
+    return _build(docs)[1]
+
+
+def build_catalogue(docs: Mapping[str, Mapping[str, Any]]) -> Catalogue:
+    """The catalogue of every family view and model profile; raises CatalogueError with every problem."""
+    catalogue, found = _build(docs)
+    if found:
+        raise CatalogueError(found)
+    return catalogue
+
+
+def profile_of(catalogue: Catalogue, profile_id: str) -> Profile | None:
+    """The model profile, or the family read view, with this id; None when the catalogue has neither."""
+    return catalogue.models.get(profile_id) or catalogue.families.get(profile_id)

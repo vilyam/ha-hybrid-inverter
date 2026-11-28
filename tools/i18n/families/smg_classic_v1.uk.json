@@ -1,0 +1,134 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Увімкнення",
+      "standby": "Очікування",
+      "mains": "Від мережі",
+      "off_grid": "Від батареї",
+      "bypass": "Байпас від мережі",
+      "charging": "Заряд",
+      "fault": "Несправність"
+    },
+    "output_source_priority": {
+      "uti": "Спершу мережа (UTI)",
+      "sol": "Спершу сонце (SOL)",
+      "sbu": "Сонце → батарея → мережа (SBU)",
+      "sub": "Сонце → мережа → батарея (SUB)",
+      "suf": "Сонце й мережа з віддачею (SUF)"
+    },
+    "charger_source_priority": {
+      "cso": "Спершу сонце (CSO)",
+      "snu": "Сонце й мережа (SNU)",
+      "oso": "Лише сонце (OSO)"
+    },
+    "ac_input_range": {
+      "apl": "Побутові прилади (APL)",
+      "ups": "UPS",
+      "gen": "Генератор (GEN)"
+    },
+    "battery_type": {
+      "agm": "AGM",
+      "fld": "Заливна (FLD)",
+      "user": "Власні налаштування (USE)",
+      "li1": "Літієва 1",
+      "li2": "Літієва, протокол 2 (LI2)",
+      "li3": "Літієва 3",
+      "li4": "Літієва, протокол 4 (LI4)",
+      "lib": "Літієва без зв'язку з BMS (LIb)"
+    },
+    "bool": {"off": "Вимкнено", "on": "Увімкнено"},
+    "buzzer_mode": {
+      "off": "Вимкнено",
+      "on": "Увімкнено",
+      "mute_on_source_change": "Лише попередження й несправності",
+      "fault_only": "Лише несправності"
+    },
+    "parallel_mode": {
+      "single": "Один інвертор",
+      "parallel": "Паралельно",
+      "three_phase_p1": "Три фази: фаза 1",
+      "three_phase_p2": "Три фази: фаза 2",
+      "three_phase_p3": "Три фази: фаза 3",
+      "split_phase_p1": "Розщеплена фаза: фаза 1",
+      "split_phase_p2": "Розщеплена фаза: фаза 2"
+    },
+    "turn_on_mode": {
+      "local_and_remote": "На інверторі й дистанційно",
+      "local_only": "Лише на інверторі",
+      "remote_only": "Лише дистанційно"
+    },
+    "remote_switch": {"remote_shutdown": "Вимкнено дистанційно", "remote_turn_on": "Увімкнено"},
+    "rated_output_voltage": {"v220": "220 В", "v230": "230 В", "v240": "240 В"},
+    "rated_output_frequency": {"hz50": "50 Гц", "hz60": "60 Гц"},
+    "auto_bypass": {"manual": "Вручну (nnL)", "auto": "Автоматично (AtO)"}
+  },
+  "bits": {
+    "fault": {
+      "inverter_over_temperature": "Перегрів модуля інвертора",
+      "output_overload": "Перевантаження виходу",
+      "output_short_circuit": "Коротке замикання на виході",
+      "battery_over_voltage": "Завелика напруга батареї",
+      "battery_over_current": "Завеликий струм батареї",
+      "dcdc_over_temperature": "Перегрів модуля DC-DC",
+      "pv_over_temperature": "Перегрів модуля панелей",
+      "inverter_over_voltage": "Завелика напруга інвертора",
+      "inverter_under_voltage": "Замала напруга інвертора",
+      "inverter_over_current": "Завеликий струм інвертора",
+      "bus_over_voltage": "Завелика напруга шини",
+      "bus_under_voltage": "Замала напруга шини",
+      "bus_soft_start_failed": "Збій плавного пуску шини",
+      "pv_over_voltage": "Завелика напруга панелей",
+      "pv_over_current": "Завеликий струм панелей",
+      "negative_power": "Від'ємна потужність інвертора",
+      "inverter_dc_offset": "Постійна складова на виході інвертора",
+      "battery_type_incompatible": "Несумісний тип батареї",
+      "inverter_self_test_failed": "Збій самоперевірки інвертора",
+      "parallel_host_lost": "Паралельна система втратила головний інвертор",
+      "parallel_sync_abnormal": "Збій синхронізації паралельної системи",
+      "parallel_version_incompatible": "Несумісні версії паралельних інверторів",
+      "output_current_offset": "Зсув нуля струму виходу",
+      "inverter_current_offset": "Зсув нуля струму інвертора",
+      "battery_current_offset": "Зсув нуля струму батареї",
+      "pv_current_offset": "Зсув нуля струму панелей"
+    },
+    "warning": {
+      "battery_low_voltage": "Низька напруга батареї",
+      "overload": "Перевантаження",
+      "lithium_communication_abnormal": "Немає зв'язку з BMS літієвої батареї",
+      "over_temperature": "Перегрів",
+      "fan_blocked": "Вентилятор зупинився",
+      "battery_not_connected": "Батарею не під'єднано",
+      "battery_below_recovery": "Батарея нижче порогу відновлення",
+      "discharge_current_over_limit": "Струм розряду вищий за заданий",
+      "output_derating": "Зменшено вихідну потужність",
+      "grid_low_voltage": "Низька напруга мережі",
+      "grid_waveform_abnormal": "Спотворена напруга мережі",
+      "grid_over_frequency": "Зависока частота мережі",
+      "grid_low_frequency": "Занизька частота мережі",
+      "battery_equalizing": "Вирівнювальний заряд батареї",
+      "pv_energy_low": "Замало енергії від панелей",
+      "parallel_communication_lost": "Втрачено зв'язок паралельної системи",
+      "parallel_mode_mismatch": "Різні режими виходу в паралельній системі",
+      "parallel_battery_voltage_difference": "Різна напруга батарей у паралельній системі",
+      "pv_low_voltage": "Слабке сонце (низька напруга панелей)"
+    }
+  },
+  "special": {"full": "Батарея заряджена (FUL)", "off": "Вимкнено", "auto": "Автоматично"},
+  "rules": {
+    "ac_charge_le_total": "Найбільший струм заряду від мережі не може перевищувати найбільший струм заряду.",
+    "soc_order": "Заряд для вимкнення має бути нижчим за заряд для переходу на мережу, а той — нижчим за заряд для повернення на батарею.",
+    "cutoff_below_back_to_grid": "Напруга вимкнення батареї має бути нижчою за напругу переходу на мережу.",
+    "float_le_bulk": "Напруга підтримки заряду не може перевищувати напругу основного заряду.",
+    "back_to_battery_window": "Напруга повернення на батарею має бути вищою за напругу переходу на мережу й не вищою за напругу основного заряду (або «батарея заряджена», FUL).",
+    "bulk_lib_cap": "Для типу батареї LIb напруга основного заряду — не більше 29,0 В.",
+    "back_to_grid_margin": "Напруга переходу на мережу має бути щонайменше на 1 В вищою за напругу вимкнення батареї."
+  },
+  "mode_rules": {
+    "fault_mode": "Інвертор у режимі несправності: налаштування можна змінити лише після того, як несправність зникне.",
+    "standby_only": "Це налаштування можна змінити лише в режимі очікування, коли вихід інвертора вимкнено."
+  },
+  "extensions": {
+    "cv_stage_time": {"name": "Час заряду постійною напругою", "unit": "хв"},
+    "auto_bypass": {"name": "Автобайпас"}
+  }
+}

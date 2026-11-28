@@ -1,0 +1,87 @@
+name: New or unverified inverter
+description: >-
+  The setup showed your inverter as read-only, experimental or not supported yet, or as fully supported although
+  it is another model.
+title: "Inverter: "
+labels: ["new inverter"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thank you: this is how a model gets supported. If the setup said that the model is not supported yet, choose
+        «Add for diagnostics only» there first: the entry then offers the diagnostics download. If the setup found no
+        Modbus answer at all, there is no diagnostics file; paste the error text instead.
+  - type: dropdown
+    id: setup
+    attributes:
+      label: What the setup showed
+      options:
+        - Read only (MONITOR)
+        - Not verified on hardware (EXPERIMENTAL)
+        - Not supported yet (added for diagnostics)
+        - No Modbus answer at all
+        - Full support (FULL), but the label names another model, or the values look wrong
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Brand and model
+      description: As printed on the rating label.
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - Cable to a COM or USB port
+        - Network converter (transparent mode)
+        - Modbus TCP gateway
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: >-
+        Settings → Devices & services → Hybrid Inverter (Local) → ⋮ → Download diagnostics, then drag the file
+        here. It holds the inverter's identity and a raw read of its registers; the serial number is masked. Without
+        an entry, paste the setup's error text.
+    validations:
+      required: true
+  - type: textarea
+    id: ports
+    attributes:
+      label: Photo of the communication ports and the rating label
+      description: >-
+        A sharp photo of the inverter's communication ports (RJ45, USB-shaped or other sockets) with their labels,
+        and of the rating label. Cover the serial number on the label: the diagnostics file masks it, a photo does
+        not.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App name
+      description: >-
+        The name of the phone or computer app you use with this inverter (it tells which protocol it speaks), or
+        «none» if you never used one.
+    validations:
+      required: true
+  - type: textarea
+    id: values
+    attributes:
+      label: Values compared with the display (read-only and experimental entries)
+      description: >-
+        A few values next to what the inverter display shows at the same moment, and anything that looks wrong. On a
+        CVTE 3KU unit also say: while the battery charges, does Battery charge power rise (not Battery discharge
+        power)? While the house takes power from the grid, is Grid power above 0? Does PV power match the display's
+        total? Which temperature is which?
+      value: |
+        Battery voltage: integration … / display …
+        Battery SOC: … / …
+        Grid voltage: … / …
+        Output power: … / …
+        PV power: … / …
+        Mode: … / …

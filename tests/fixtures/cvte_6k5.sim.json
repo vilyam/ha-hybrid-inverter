@@ -1,0 +1,633 @@
+{
+  "schema": 1,
+  "fixture": "cvte_6k5",
+  "about": "CVTE 3KU map (6.5K variant): every row the pinned public map lists, its permissions and the documented value ranges of the user-settings area",
+  "sources": [
+    "community register map of the CVTE 3KU protocol (vendor sheet INV-Modbus 3KU V1.20), ESPHome project GamesterUnknown/ESPHome_JSDSolar_inverter at commit 2655600304fe48d7bece577f55bdff561cfe2034; facts only"
+  ],
+  "semantics": {
+    "known": "address ranges [first, last] the source documents; an address outside them is unknown",
+    "blocks": "the device's complete data blocks [start, count]; a read that does not start and end on block boundaries, or covers an address outside them, is misaligned (absent: no alignment rule)",
+    "reads": "unknown: 'zeros' (answered with zeros) or 'exception_02'; misaligned: 'zeros' or 'data'",
+    "writable": "entries {at: [first, last]} with an optional constraint: values (allowed raws), or min/max/step with also (extra allowed raws); no constraint means any u16",
+    "fc16": "checked in this order: an unknown address -> 02; a known address not writable -> 01; standby_only outside standby -> 07; a value outside its constraint -> 03; a violated rule -> 03; nothing is applied when a check fails",
+    "standby_only": "addresses writable only while register mode_address holds the standby raw (null: none)",
+    "rules": "checked on the registers with the write applied; a rule holds when one 'unless' comparison holds or every 'all' comparison holds; a comparison is [left, op, right] or [left, op, right, offset] meaning left op right + offset, where 'r<address>' is a register and an integer a literal",
+    "display_value": "reads of these ranges always return value, whatever was written (null: none)",
+    "latency_s": "delay before every reply",
+    "silence_after_write_s": "after an accepted FC16: the reply is dropped and nothing is answered for this long",
+    "unit_id": "the Modbus unit answered; other unit ids get no reply"
+  },
+  "unit_id": 1,
+  "known": [
+    [
+      0,
+      83
+    ],
+    [
+      88,
+      159
+    ],
+    [
+      320,
+      735
+    ],
+    [
+      800,
+      803
+    ],
+    [
+      816,
+      831
+    ],
+    [
+      848,
+      871
+    ],
+    [
+      1024,
+      1024
+    ],
+    [
+      4096,
+      4142
+    ],
+    [
+      4352,
+      4370
+    ],
+    [
+      4608,
+      4639
+    ],
+    [
+      8192,
+      8207
+    ],
+    [
+      16384,
+      16601
+    ],
+    [
+      16640,
+      16716
+    ]
+  ],
+  "reads": {
+    "unknown": "exception_02",
+    "misaligned": "data"
+  },
+  "writable": [
+    {
+      "at": [
+        0,
+        15
+      ]
+    },
+    {
+      "at": [
+        4096,
+        4099
+      ]
+    },
+    {
+      "at": [
+        4105,
+        4108
+      ]
+    },
+    {
+      "at": [
+        4352,
+        4364
+      ]
+    },
+    {
+      "at": [
+        4608,
+        4613
+      ]
+    },
+    {
+      "at": [
+        4616,
+        4623
+      ]
+    },
+    {
+      "at": [
+        16640,
+        16640
+      ],
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "at": [
+        16641,
+        16641
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16642,
+        16642
+      ],
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "at": [
+        16643,
+        16643
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16644,
+        16644
+      ],
+      "values": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "at": [
+        16645,
+        16645
+      ],
+      "min": 2,
+      "max": 120
+    },
+    {
+      "at": [
+        16646,
+        16646
+      ],
+      "min": 0,
+      "max": 12
+    },
+    {
+      "at": [
+        16647,
+        16647
+      ],
+      "min": 0,
+      "max": 4
+    },
+    {
+      "at": [
+        16648,
+        16648
+      ],
+      "min": 412,
+      "max": 540
+    },
+    {
+      "at": [
+        16649,
+        16649
+      ],
+      "min": 400,
+      "max": 480
+    },
+    {
+      "at": [
+        16650,
+        16651
+      ],
+      "min": 480,
+      "max": 600
+    },
+    {
+      "at": [
+        16652,
+        16652
+      ],
+      "min": 400,
+      "max": 520
+    },
+    {
+      "at": [
+        16653,
+        16653
+      ],
+      "min": 460,
+      "max": 580
+    },
+    {
+      "at": [
+        16654,
+        16654
+      ],
+      "min": 90,
+      "max": 200
+    },
+    {
+      "at": [
+        16655,
+        16655
+      ],
+      "min": 264,
+      "max": 280
+    },
+    {
+      "at": [
+        16656,
+        16656
+      ],
+      "min": 0,
+      "max": 4
+    },
+    {
+      "at": [
+        16657,
+        16657
+      ],
+      "min": 0,
+      "max": 14
+    },
+    {
+      "at": [
+        16658,
+        16658
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16659,
+        16659
+      ],
+      "min": 480,
+      "max": 600
+    },
+    {
+      "at": [
+        16660,
+        16661
+      ],
+      "min": 5,
+      "max": 900,
+      "step": 5
+    },
+    {
+      "at": [
+        16662,
+        16662
+      ],
+      "min": 1,
+      "max": 90
+    },
+    {
+      "at": [
+        16663,
+        16663
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16664,
+        16664
+      ],
+      "min": 440,
+      "max": 600
+    },
+    {
+      "at": [
+        16665,
+        16665
+      ],
+      "min": 5,
+      "max": 900,
+      "also": [
+        65521,
+        65522
+      ]
+    },
+    {
+      "at": [
+        16666,
+        16666
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16667,
+        16668
+      ],
+      "min": 0,
+      "max": 65
+    },
+    {
+      "at": [
+        16669,
+        16669
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16670,
+        16670
+      ],
+      "min": 0,
+      "max": 6
+    },
+    {
+      "at": [
+        16671,
+        16671
+      ],
+      "min": 0,
+      "max": 15,
+      "also": [
+        65521
+      ]
+    },
+    {
+      "at": [
+        16672,
+        16672
+      ],
+      "min": 5,
+      "max": 50,
+      "also": [
+        65521
+      ]
+    },
+    {
+      "at": [
+        16673,
+        16673
+      ],
+      "min": 10,
+      "max": 90,
+      "also": [
+        65521
+      ]
+    },
+    {
+      "at": [
+        16674,
+        16674
+      ],
+      "min": 10,
+      "max": 100,
+      "also": [
+        65521
+      ]
+    },
+    {
+      "at": [
+        16675,
+        16675
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "at": [
+        16676,
+        16677
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16678,
+        16678
+      ]
+    },
+    {
+      "at": [
+        16679,
+        16685
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16686,
+        16686
+      ],
+      "min": 0,
+      "max": 3
+    },
+    {
+      "at": [
+        16687,
+        16687
+      ],
+      "min": 0,
+      "max": 65
+    },
+    {
+      "at": [
+        16688,
+        16691
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16692,
+        16693
+      ],
+      "min": 0,
+      "max": 59
+    },
+    {
+      "at": [
+        16694,
+        16694
+      ],
+      "min": 0,
+      "max": 23
+    },
+    {
+      "at": [
+        16695,
+        16695
+      ],
+      "min": 0,
+      "max": 31
+    },
+    {
+      "at": [
+        16696,
+        16696
+      ],
+      "min": 0,
+      "max": 12
+    },
+    {
+      "at": [
+        16697,
+        16697
+      ],
+      "min": 0,
+      "max": 99
+    },
+    {
+      "at": [
+        16698,
+        16703
+      ],
+      "min": 0,
+      "max": 23
+    },
+    {
+      "at": [
+        16704,
+        16704
+      ],
+      "min": 0,
+      "max": 3
+    },
+    {
+      "at": [
+        16705,
+        16705
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "at": [
+        16706,
+        16706
+      ],
+      "min": 0,
+      "max": 30,
+      "also": [
+        65521
+      ]
+    },
+    {
+      "at": [
+        16707,
+        16707
+      ]
+    },
+    {
+      "at": [
+        16708,
+        16709
+      ],
+      "min": 0,
+      "max": 23
+    },
+    {
+      "at": [
+        16710,
+        16711
+      ],
+      "min": 0,
+      "max": 65
+    },
+    {
+      "at": [
+        16712,
+        16712
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16713,
+        16713
+      ],
+      "min": 0,
+      "max": 200
+    },
+    {
+      "at": [
+        16714,
+        16714
+      ],
+      "values": [
+        0,
+        1
+      ]
+    },
+    {
+      "at": [
+        16715,
+        16715
+      ],
+      "min": 5,
+      "max": 90,
+      "also": [
+        65521
+      ]
+    },
+    {
+      "at": [
+        16716,
+        16716
+      ],
+      "values": [
+        0,
+        1
+      ]
+    }
+  ],
+  "standby_only": null,
+  "rules": [],
+  "display_value": {
+    "ranges": [
+      [
+        16640,
+        16716
+      ]
+    ],
+    "value": 65535
+  },
+  "latency_s": 0.0,
+  "silence_after_write_s": 0.0
+}
