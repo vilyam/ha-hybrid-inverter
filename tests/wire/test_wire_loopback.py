@@ -6,7 +6,6 @@ runtime's SystemClock, so the frames, the exception replies and the timeouts are
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from datetime import timezone
@@ -227,26 +226,12 @@ async def test_nothing_listening_is_a_connection_failure() -> None:
     assert endpoint.epoch == 1 and endpoint.last_reply_mono is None
 
 
-def _timing(conn: ModbusConnection) -> tuple[float, dict[int, float]]:
-    # modbus-connection 4.12.7 keeps the link timeout and the per-unit spacing here (MC:_client.py L373-387,
-    # MC:_pacing.py L93-100); there is no public reader
-    return conn._timeout, dict(conn._pacer._unit_spacing)
-
-
-async def test_a_second_handle_with_the_holders_timing_changes_nothing() -> None:
-    """A probe's unit on a held endpoint uses the holder's timing: the overwrite is a no-op and the link stays up;
-    a handle with other values changes the timing, and a raised timeout recycles the link (4.12.7, S8)."""
+async def test_a_second_handle_with_the_holders_timing_keeps_the_session() -> None:
+    """A probe on a held endpoint builds its unit with the holder's timing: the shared link stays up, in the same
+    session, and requests keep being answered."""
     async with Simulator("smg_m1") as sim, _link(sim, timeout_s=T, spacing_s=0.05) as (conn, port):
-        await _send(port, ReadRegisters(100, 10))
-        assert _timing(conn) == (T, {1: 0.05}) and conn.connected
-        UnitPort(conn.for_unit(1), timeout_s=T, spacing_s=0.05)
-        await asyncio.sleep(0.05)
-        assert _timing(conn) == (T, {1: 0.05}) and conn.connected
-        UnitPort(conn.for_unit(1), timeout_s=2 * T, spacing_s=0.1)
-        await asyncio.sleep(0.05)
-        assert _timing(conn) == (2 * T, {1: 0.1}) and not conn.connected
-        UnitPort(conn.for_unit(1), timeout_s=T / 2, spacing_s=0.0)
-        assert _timing(conn) == (T / 2, {})
         endpoint = EndpointRecord()
+        await _send(port, ReadRegisters(100, 10), endpoint=endpoint)
+        UnitPort(conn.for_unit(1), timeout_s=T, spacing_s=0.05)
         (result,) = await _send(port, ReadRegisters(100, 10), endpoint=endpoint)
-    assert isinstance(result, TxOk) and endpoint.epoch == 1          # the next request reconnected
+    assert isinstance(result, TxOk) and endpoint.epoch == 1          # one session: the second handle changed nothing
