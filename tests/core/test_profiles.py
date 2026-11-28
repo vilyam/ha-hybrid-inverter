@@ -140,12 +140,14 @@ def test_the_cvte_ups_and_gen_windows_end_at_264_v(catalogue) -> None:
 
 
 def test_the_smg_family_carries_the_research_map(catalogue) -> None:
-    """Every documented live register, every named fault code and warning bit of the research map."""
+    """Every documented live register, every named fault code and warning bit of the research map, and warning
+    bit 0, which the research map left reserved and hardware showed to be the grid's absence."""
     family = catalogue.families["smg_classic_v1"]
     assert {spec.at.address for spec in family.channels.values()} == SMG_LIVE
     fault, warning = (dict(word.bits) for word in family.status)
     assert set(fault) == set(range(1, 28)) - {17}             # code 17 is reserved and has no name
-    assert set(warning) == set(range(0, 21)) - {0, 2}         # bits 0 and 2 are reserved
+    assert set(warning) == set(range(0, 21)) - {2}            # bit 2 is reserved
+    assert warning[0] == "grid_absent"
     assert {"inverter_current", "inverter_frequency"} <= family.channels.keys()
     assert {"buzzer_mode", "parallel_mode", "turn_on_mode", "remote_switch"} <= family.enums.keys()
 

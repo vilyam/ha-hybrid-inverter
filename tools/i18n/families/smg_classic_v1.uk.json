@@ -110,6 +110,7 @@
       "parallel_communication_lost": "Втрачено зв'язок паралельної системи",
       "parallel_mode_mismatch": "Різні режими виходу в паралельній системі",
       "parallel_battery_voltage_difference": "Різна напруга батарей у паралельній системі",
+      "grid_absent": "Немає мережі",
       "pv_low_voltage": "Слабке сонце (низька напруга панелей)"
     }
   },

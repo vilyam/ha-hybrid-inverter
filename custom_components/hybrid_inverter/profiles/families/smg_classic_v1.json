@@ -90,7 +90,7 @@
               {"bit": 4, "key": "grid_over_frequency"}, {"bit": 5, "key": "grid_low_frequency"}, {"bit": 11, "key": "battery_equalizing"},
               {"bit": 15, "key": "pv_energy_low"}, {"bit": 16, "key": "parallel_communication_lost"},
               {"bit": 17, "key": "parallel_mode_mismatch"}, {"bit": 18, "key": "parallel_battery_voltage_difference"},
-              {"bit": 6, "key": "pv_low_voltage"}]}],
+              {"bit": 0, "key": "grid_absent"}, {"bit": 6, "key": "pv_low_voltage"}]}],
   "flags": [{"key": "on_battery", "channel": "mode", "slug": "off_grid"}, {"key": "fault_mode", "channel": "mode", "slug": "fault"}],
   "settings": [
     {"key": "parallel_mode", "at": {"u16": 300}, "kind": "enum", "enum": "parallel_mode"},

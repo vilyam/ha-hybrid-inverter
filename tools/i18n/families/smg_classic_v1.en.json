@@ -110,6 +110,7 @@
       "parallel_communication_lost": "Parallel link lost",
       "parallel_mode_mismatch": "Parallel units have different output modes",
       "parallel_battery_voltage_difference": "Parallel battery voltages differ",
+      "grid_absent": "No grid",
       "pv_low_voltage": "Weak sun (low PV voltage)"
     }
   },

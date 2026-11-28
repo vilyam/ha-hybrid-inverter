@@ -403,7 +403,9 @@ pins again. Nothing is promoted silently: when a release adds a better profile f
 - Blocks: `live` 201×34, `status` 100×10, settings blocks 300×44, 350×2, 406×1, 420×1; probe blocks 626×8 (firmware
   text), 352×5, 696×49.
 - Status words: `fault` u32 [100, 101] one-based, `warning` u32 [108, 109] zero-based; `pv_low_voltage` is the one
-  warning muted without panels (`warnings_without_pv`), and it is listed last.
+  warning muted without panels (`warnings_without_pv`), and it is listed last. Warning bit 0, `grid_absent`, is
+  set while the grid is absent: on an ANL-4200T-24L-W it rose and fell within 5 s of each of 7 outages. It comes
+  just before `pv_low_voltage`, so every other warning outranks it, and an owner who has the Grid sensor may mute it.
 - An unsupported or misaligned FC03 read answers zeros, not an exception. Exceptions 1 read-only, 2 bad address,
   3 value, 7 mode; the mode rule `fault_mode` covers every setting; never-write ranges cover the status words, the
   identity, the live values, vendor-internal and destructive commands and the 600–709 map.
