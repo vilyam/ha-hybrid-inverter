@@ -422,6 +422,8 @@ async def stop_with_the_job_blocked(h: Harness) -> None:
     await h.async_stop(stage_1_timeout=0.05)       # the fake clock stands still: the read-back never comes
     await settle(h)
     assert call.done()
+    error = call.exception()                       # the caller hears the verdict
+    assert (error.translation_domain, error.translation_key) == (DOMAIN, "write_unconfirmed")
     stored = h.stored(entry.entry_id)
     assert stored["locks"][PRIORITY]["reason"] == "unconfirmed"
     assert [r["verdict"] for r in stored["write_log"]] == ["unconfirmed"]
