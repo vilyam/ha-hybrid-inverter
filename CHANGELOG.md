@@ -19,7 +19,7 @@ has not met hardware yet. What feedback helps most is in the README, section
 - **Profiles as data.** A family JSON per register map, a model JSON per verified model, the installation's own
   caps in the options; a new model needs no Python.
 - **Entities from the profile.** Live values, every setting as a read-only diagnostic sensor, translated fault and
-  warning summaries, grid presence and a link sensor; 18 entities are enabled on a fresh install, 20 with solar
+  warning summaries, grid presence and a link sensor; 22 entities are enabled on a fresh install, 24 with solar
   panels.
 - **Energy.** Grid import and export, output, charger, PV, battery charge and discharge counters with daily
   counterparts, kept in Home Assistant's storage, integrated over the real time between readings, with a gap rule

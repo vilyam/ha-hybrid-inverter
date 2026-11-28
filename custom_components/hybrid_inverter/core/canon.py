@@ -48,6 +48,7 @@ _NUMERIC_SETTINGS: tuple[_Row, ...] = (
 _ENUM_SETTINGS = ("ac_input_range", "output_source_priority", "charger_source_priority", "parallel_mode",
                   "battery_type", "buzzer_mode", "lcd_backlight", "lcd_auto_return", "overload_restart",
                   "over_temperature_restart", "turn_on_mode", "remote_switch", "lithium_auto_activation")
+_ENUM_SETTINGS_ON = ("output_source_priority", "charger_source_priority")   # they decide what `mode` shows
 _COUNTERS = (("grid_import_energy", True), ("grid_export_energy", False), ("output_energy", True),
              ("charger_energy", False), ("pv_energy", True), ("battery_charge_energy", True),
              ("battery_discharge_energy", True))
@@ -86,7 +87,7 @@ _VOCABULARY: dict[str, Canon] = {
         ("output_voltage", "V", "voltage", 1, False), ("output_current", "A", "current", 1, False),
         ("output_frequency", "Hz", "frequency", 1, False), ("output_power", "W", "power", 0, True),
         ("output_apparent_power", "VA", "apparent_power", 0, False), ("output_load", "%", None, 0, False),
-        ("battery_voltage", "V", "voltage", 1, False), ("battery_current", "A", "current", 1, False),
+        ("battery_voltage", "V", "voltage", 1, True), ("battery_current", "A", "current", 1, False),
         ("battery_average_current", "A", "current", 1, False), ("battery_power", "W", "power", 0, False),
         ("battery_soc", "%", "battery", 0, True), ("bms_soc", "%", "battery", 0, False),
         ("battery_temperature", "°C", "temperature", 0, False),
@@ -109,7 +110,8 @@ _VOCABULARY: dict[str, Canon] = {
     **_group(Platform.SENSOR, Category.PRIMARY, None, (("charge_stage", None, _ENUM, None, False),
                                                        ("grid_since", None, "timestamp", None, True))),
     **_group(Platform.SENSOR, Category.DIAGNOSTIC, None, _NUMERIC_SETTINGS),
-    **_group(Platform.SENSOR, Category.DIAGNOSTIC, None, ((key, None, _ENUM, None, False) for key in _ENUM_SETTINGS)),
+    **_group(Platform.SENSOR, Category.DIAGNOSTIC, None, ((key, None, _ENUM, None, key in _ENUM_SETTINGS_ON)
+                                                           for key in _ENUM_SETTINGS)),
     **_group(Platform.SENSOR, Category.DIAGNOSTIC, None, (("faults", None, _ENUM, None, True),
                                                           ("warnings", None, _ENUM, None, True))),
     **_energy(),
@@ -118,7 +120,7 @@ _VOCABULARY: dict[str, Canon] = {
         ("grid", None, "power", None, True), ("fault", None, "problem", None, True),
         ("warning", None, "problem", None, True), ("on_battery", None, None, None, False))),
     **_group(Platform.EVENT, Category.PRIMARY, None, (
-        ("grid_event", None, None, None, True), ("fault_event", None, None, None, False),
+        ("grid_event", None, None, None, True), ("fault_event", None, None, None, True),
         ("warning_event", None, None, None, False), ("setting_change", None, None, None, True))),
 }
 

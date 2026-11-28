@@ -298,14 +298,17 @@ loosen a write limit or raise or remove a charge cap.
 
 ## Entities
 
-Every entity belongs to one device, «Inverter». A fresh install enables these 18 entities, plus 2 when solar panels
-are connected; every other entity exists but is disabled until you enable it.
+Every entity belongs to one device, «Inverter». A fresh install enables these 22 entities, plus 2 when solar panels
+are connected; every other entity exists but is disabled until you enable it. The disabled ones repeat an enabled
+entity, stay at zero on these inverters, or are electrical detail that writes a state on most readings (currents,
+frequencies, other voltages, temperatures) and would fill the recorder; enable the ones you watch.
 
 | Group | Enabled by default |
 |---|---|
-| Status | Mode, Grid, Link, Fault, Warning, Battery SOC, Battery charge power, Battery discharge power, Output power, Grid power, Grid state since |
+| Status | Mode, Grid, Link, Fault, Warning, Battery SOC, Battery voltage, Battery charge power, Battery discharge power, Output power, Grid power, Grid state since |
 | Energy | Grid import energy, Output energy, Battery charge energy, Battery discharge energy |
-| Events and summaries | Grid event, Faults, Warnings |
+| Events and summaries | Grid event, Fault event, Faults, Warnings |
+| Settings | Output source priority, Charger source priority |
 | Solar (when panels are connected) | PV power, PV energy |
 
 - **Setting sensors.** Every setting the inverter reports has a read-only diagnostic sensor, at every control

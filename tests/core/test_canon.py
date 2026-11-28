@@ -22,10 +22,11 @@ STATE_CLASSES = {"voltage": {"measurement", None}, "current": {"measurement", No
                  "battery": {"measurement", None}, "temperature": {"measurement", None},
                  "energy": {"total_increasing"}, "enum": {None}, "timestamp": {None}}
 BINARY_CLASSES = {"connectivity", "power", "problem", None}
-DEFAULT_ENABLED = {"mode", "grid", "link", "fault", "warning", "battery_soc", "battery_charge_power",
+DEFAULT_ENABLED = {"mode", "grid", "link", "fault", "warning", "battery_soc", "battery_voltage", "battery_charge_power",
                    "battery_discharge_power", "output_power", "grid_power", "grid_since", "grid_import_energy",
-                   "output_energy", "battery_charge_energy", "battery_discharge_energy", "grid_event", "faults",
-                   "warnings", "pv_power", "pv_energy", "setting_change"}
+                   "output_energy", "battery_charge_energy", "battery_discharge_energy", "grid_event", "fault_event",
+                   "faults", "warnings", "output_source_priority", "charger_source_priority", "pv_power", "pv_energy",
+                   "setting_change"}
 
 
 @pytest.fixture(scope="module")

@@ -9,7 +9,7 @@ the profiles of the catalogue, so a new document goes through the kit as soon as
 - its rules hold on its fixtures, and each mode rule can be evaluated there;
 - every value a setting can show encodes back to its raw;
 - every raw its data names, and every status bit, renders a state Home Assistant accepts;
-- a fresh install enables the default set as far as the profile maps its sources (18 entities, 20 with PV, for a
+- a fresh install enables the default set as far as the profile maps its sources (22 entities, 24 with PV, for a
   profile that maps them all), no control entity;
 - the schedule keeps every slow block fresh at live intervals of 3, 5, 10, 30 and 60 s (V13).
 Last, no module of the package names a family or model id: the CVTE family reaches the user through data alone.
@@ -55,7 +55,7 @@ TEXTS = {lang: json.loads((PACKAGE / "translations" / f"{lang}.json").read_text(
          for lang in ("en", "uk")}
 FACTS = (InstallFacts(has_pv=False), InstallFacts(has_pv=True))
 LIVE_S = (3, 5, 10, 30, 60)
-DEFAULT_ENABLED = {False: 18, True: 20}                 # a fresh install, without and with PV
+DEFAULT_ENABLED = {False: 22, True: 24}                 # a fresh install, without and with PV
 
 
 def accepted(spec: EntitySpec, state: Value) -> bool:

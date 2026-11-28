@@ -532,14 +532,21 @@ A family may add extension keys, disabled by default, with their own phrasebook 
 
 | Group | Enabled on a fresh install |
 |---|---|
-| Status (11) | `mode`, `grid`, `link`, `fault`, `warning`, `battery_soc`, `battery_charge_power`, `battery_discharge_power`, `output_power`, `grid_power`, `grid_since` |
+| Status (12) | `mode`, `grid`, `link`, `fault`, `warning`, `battery_soc`, `battery_voltage`, `battery_charge_power`, `battery_discharge_power`, `output_power`, `grid_power`, `grid_since` |
 | Energy (4) | `grid_import_energy`, `output_energy`, `battery_charge_energy`, `battery_discharge_energy` |
-| Events and summaries (3) | `grid_event`, `faults`, `warnings` |
+| Events and summaries (4) | `grid_event`, `fault_event`, `faults`, `warnings` |
+| Settings (2) | `output_source_priority`, `charger_source_priority` |
 | PV (2), only with panels | `pv_power`, `pv_energy` |
 
-18 entities without panels, 20 with, for a profile that maps every source of the set (a fault word, a warning word,
-`grid_power`, `battery_soc`, `output_power` and the four counters' channels); a profile that lacks one gets the set
-restricted to what it maps, which the conformance kit asserts. `core/canon.py` decides the default-enabled flag for
+22 entities without panels, 24 with, for a profile that maps every source of the set (a fault word, a warning word,
+`grid_power`, `battery_soc`, `battery_voltage`, `output_power`, the four counters' channels and the two priority
+settings); a profile that lacks one gets the set
+restricted to what it maps, which the conformance kit asserts. The set is what an owner checks every day: the grid
+and each outage, what the inverter does and the two settings that decide it, whether anything is wrong (the fault
+event is the only record of every fault bit, since `faults` keeps the top one), what the battery holds, and the
+Energy dashboard's figures. The rest repeats an enabled entity (signed or directional twins, `on_battery`, the daily
+counters, the inverter-side values), stays at zero on these inverters (grid export), is electrical detail that
+writes a state on most polls (currents, frequencies, other voltages, temperatures), or is another setting. `core/canon.py` decides the default-enabled flag for
 every profile; a document cannot change it. Golden-tested for every profile. `has_pv` is asked in the confirm step; it
 also sets the initial muted warnings. Control entities and `setting_change` appear only after a consented level raise.
 

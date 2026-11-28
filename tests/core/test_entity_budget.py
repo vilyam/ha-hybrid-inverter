@@ -1,4 +1,4 @@
-"""The default-enabled entity set of a fresh install (DEVELOPING §5.3): 18 entities, 20 with PV, for a profile that maps
+"""The default-enabled entity set of a fresh install (DEVELOPING §5.3): 22 entities, 24 with PV, for a profile that maps
 every source of the set (every shipped one); a profile that lacks a source enables the rest."""
 from __future__ import annotations
 
@@ -16,14 +16,16 @@ from custom_components.hybrid_inverter.shell import catalogue_files
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
 STATUS = {("sensor", "mode"), ("binary_sensor", "grid"), ("binary_sensor", "link"), ("binary_sensor", "fault"),
-          ("binary_sensor", "warning"), ("sensor", "battery_soc"), ("sensor", "battery_charge_power"),
+          ("binary_sensor", "warning"), ("sensor", "battery_soc"), ("sensor", "battery_voltage"),
+          ("sensor", "battery_charge_power"),
           ("sensor", "battery_discharge_power"), ("sensor", "output_power"), ("sensor", "grid_power"),
           ("sensor", "grid_since")}
 ENERGY = {("sensor", "grid_import_energy"), ("sensor", "output_energy"), ("sensor", "battery_charge_energy"),
           ("sensor", "battery_discharge_energy")}
-EVENTS_AND_SUMMARIES = {("event", "grid_event"), ("sensor", "faults"), ("sensor", "warnings")}
+EVENTS_AND_SUMMARIES = {("event", "grid_event"), ("event", "fault_event"), ("sensor", "faults"), ("sensor", "warnings")}
+SETTINGS = {("sensor", "output_source_priority"), ("sensor", "charger_source_priority")}
 PV = {("sensor", "pv_power"), ("sensor", "pv_energy")}
-FRESH_INSTALL = STATUS | ENERGY | EVENTS_AND_SUMMARIES
+FRESH_INSTALL = STATUS | ENERGY | EVENTS_AND_SUMMARIES | SETTINGS
 
 
 def shipped() -> list[Profile]:
@@ -44,9 +46,9 @@ def enabled(profile: Profile, level: ControlLevel, has_pv: bool) -> set[tuple[st
 
 
 def test_the_sets_are_those_of_developing_5_3() -> None:
-    """11 status, 4 energy, 3 events and summaries, 2 PV entities."""
-    assert (len(STATUS), len(ENERGY), len(EVENTS_AND_SUMMARIES), len(PV)) == (11, 4, 3, 2)
-    assert len(FRESH_INSTALL) == 18 and len(FRESH_INSTALL | PV) == 20
+    """12 status, 4 energy, 4 events and summaries, 2 settings, 2 PV entities."""
+    assert (len(STATUS), len(ENERGY), len(EVENTS_AND_SUMMARIES), len(SETTINGS), len(PV)) == (12, 4, 4, 2, 2)
+    assert len(FRESH_INSTALL) == 22 and len(FRESH_INSTALL | PV) == 24
 
 
 def provided(profile: Profile) -> set[tuple[str, str]]:
