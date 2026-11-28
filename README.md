@@ -141,6 +141,28 @@ vendor's Wi-Fi dongle or stick from the port you use.
   This pad order comes from the vendor's drawings; this project has not checked it on a unit. Such a unit reports
   its own model code and map variant, and the setup shows them with the support level they give.
 
+#### The cable (verified on the ANL-4200T-24L-W)
+
+Make it from a standard Cat5e or Cat6 patch cord (T568B colours): keep the RJ45 plug for the inverter's «RS232» port
+and wire the cut end to a DB9 **female** connector (a solder one, or a DB9-to-screw-terminal adapter). A PC's COM
+port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
+
+| Inverter RJ45 pin | T568B colour | DB9 female pin |
+|---|---|---|
+| 1 | white-orange | 2 (RX) |
+| 2 | orange | 3 (TX) |
+| 8 | brown | 5 (GND) |
+| 4 | blue | **cut and insulate: +12 V** |
+| 3, 5, 6, 7 | white-green, white-blue, green, white-brown | cut and insulate |
+
+- Before you plug it into the computer, measure on the DB9 end with the inverter on: pin 2 to pin 5 is about −13 V.
+  If you see about +13 V anywhere, the blue wire (pin 4) is connected: fix that first.
+- The DB9–RJ45 cable that comes with the vendor's Wi-Fi dongle did not work on this inverter in our tests; use the
+  three-wire cable above.
+- To check the computer side alone, bridge pins 2 and 3 of the DB9 female (without the inverter): a serial terminal
+  at 9600 baud then echoes what you type.
+- RS232 at 9600 baud is comfortable up to about 15 m.
+
 ### CVTE 3KU family (experimental)
 
 - The USB-A shaped socket marked «WiFi» carries **RS232, not USB**. Remove the Wi-Fi stick first; a USB cable to a
