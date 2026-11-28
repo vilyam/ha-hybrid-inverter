@@ -134,6 +134,7 @@ def reset_energy(state: DeviceState, counters: frozenset[str], now: Instant,
         effects += out
     save = any(isinstance(effect, Persist) for effect in effects)
     new = replace(state, seq=state.seq + 1, energy=MappingProxyType(energy),
-                  saved_mono=now.mono if save else state.saved_mono)
+                  saved_mono=now.mono if save else state.saved_mono,
+                  shown_energy=MappingProxyType(energy) if save else state.shown_energy)
     result = ActionResult(ActionKind.RESET_ENERGY, Outcome.OK, MappingProxyType({"count": str(len(chosen))}))
     return Snapshot(new, (), now, day), (Persist(),) if save else (), result

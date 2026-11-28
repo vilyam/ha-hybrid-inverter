@@ -59,6 +59,41 @@ def confirmed(**over: Any) -> DeviceState:
     return make_state(MINI_PROFILE, **{"link": UP, "identity": CONFIRMED, **over})
 
 
+# --------------------------------------------------------------------- temperatures as shown (step 4)
+
+def _shown_temperatures(readings: list[tuple[float, int]]) -> list[Any]:
+    """The inverter temperature its entity shows after each (seconds, °C) reading of the live block."""
+    state, shown = confirmed(), []
+    for seconds, celsius in readings:
+        snapshot, _ = reduce(state, reply("live", seconds, {**MINI_REGISTERS, 110: celsius}), seconds=seconds)
+        state = snapshot.state
+        shown.append(state.held["inverter_temperature"].shown)
+    return shown
+
+
+def test_a_temperature_toggling_between_two_degrees_shows_the_first() -> None:
+    assert _shown_temperatures([(5 * i, 19 + i % 2) for i in range(30)]) == [19] * 30
+
+
+def test_a_new_temperature_shows_once_it_held_a_minute() -> None:
+    readings = [(0, 19), *((5 * i, 20) for i in range(1, 15))]          # 20 °C from 5 s on
+    assert _shown_temperatures(readings) == [19] * 13 + [20, 20]        # shown at 65 s
+
+
+def test_a_temperature_two_degrees_away_shows_at_once() -> None:
+    assert _shown_temperatures([(0, 19), (5, 21), (10, 20)]) == [19, 21, 21]
+
+
+def test_a_new_session_shows_its_first_temperature_at_once() -> None:
+    snapshot, _ = reduce(confirmed(), reply("live", 0, {**MINI_REGISTERS, 110: 19}), seconds=0)
+    assert snapshot.state.held["inverter_temperature"].shown == 19
+    snapshot, _ = reduce(snapshot.state, reply("live", 5), seconds=5, epoch=1)
+    assert dict(snapshot.state.held) == {}
+    snapshot, _ = reduce(snapshot.state, reply("id_serial"), reply("id_info"),
+                         reply("live", 10, {**MINI_REGISTERS, 110: 20}), seconds=10, epoch=1)
+    assert snapshot.state.held["inverter_temperature"].shown == 20
+
+
 # --------------------------------------------------------------------- one cycle on the shipped fixtures
 
 @pytest.mark.parametrize("profile_id, fixture", [("anl_4200t_24l_w", "smg_m1"), ("cvte_3ku_6k5", "cvte_6k5")])

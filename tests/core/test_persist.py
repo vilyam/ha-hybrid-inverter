@@ -168,6 +168,7 @@ def test_energy_totals_and_today_on_the_same_day_only() -> None:
     """The totals always come back; today's value only when the stored day is the current local day."""
     same = boot(stored())
     assert (same.energy["grid_import_energy"].total_kwh, same.energy["grid_import_energy"].today_kwh) == (10.0, 1.0)
+    assert same.shown_energy == same.energy                    # the restored totals show at once
     later = boot(stored(), day=LocalDay("2026-11-28"))
     assert (later.energy["grid_import_energy"].total_kwh, later.energy["grid_import_energy"].today_kwh) == (10.0, 0.0)
     assert later.energy["grid_import_energy"].day_key == "2026-11-28"

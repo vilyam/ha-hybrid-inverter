@@ -235,15 +235,16 @@ def bootstrap(loaded: Persisted | None, ctx: Ctx, expected: Identity, now: Insta
     """The first state of a runtime: every machine initial, with the Store's energy, grid record, locks and budget."""
     profile, stored = ctx.profile, cast(Mapping[str, Any], loaded or {})
     energy, grid, locks = stored.get(STORE_ENERGY, {}), stored.get(STORE_GRID, {}), stored.get(STORE_LOCKS, {})
+    counters = MappingProxyType({c.key: _counter(energy.get(c.key), day) for c in profile.energy.counters})
     return DeviceState(
         seq=0, link=LinkState(LinkKind.IDLE), identity=IdentityState(IdentityKind.UNVERIFIED, expected),
         blocks=MappingProxyType({block.key: BlockState(BlockKind.DUE) for block in profile.blocks}),
         values=_EMPTY, settings=_EMPTY, status=_EMPTY, status_baseline=False, identity_values=_EMPTY,
         grid=GridState(GridPhase.UNKNOWN, stored_phase=grid.get("phase"), stored_since=grid.get("since")),
-        energy=MappingProxyType({c.key: _counter(energy.get(c.key), day) for c in profile.energy.counters}),
+        energy=counters,
         # one LOCK per setting with a write policy, whatever the control level; a stored lock of another key is gone
         locks=MappingProxyType({key: _lock(locks.get(key)) for key, spec in profile.settings.items()
                                 if spec.write is not None}),
         budget=_budget_state(stored.get(STORE_BUDGET), now),
         write_log=tuple(_write_record(r) for r in stored.get(STORE_WRITE_LOG, [])[-WRITE_LOG_CAP:]),
-        writing=frozenset(), requests=(), epoch_seen=0, saved_mono=now.mono)
+        writing=frozenset(), requests=(), epoch_seen=0, saved_mono=now.mono, shown_energy=counters, held=_EMPTY)

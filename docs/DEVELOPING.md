@@ -585,6 +585,13 @@ Energy and grid entities carry none. Each platform class declares `_unrecorded_a
 as a class attribute (HA combines it once per class, HA:helpers/entity.py L593-600); a test checks that the set
 covers every spec of the platform. Attributes carry values and slugs, never prose.
 
+A state the recorder would write on every poll for nothing is not published. The energy entities show each
+counter as of the last save (`DeviceState.shown_energy`, at most once a minute, §9.6), rounded to its precision:
+what Home Assistant shows is what a restart restores, and the Store keeps the full value. A temperature shows a
+new reading once it has held for a minute, or at once when it is 2 °C away (`DeviceState.held`, step 4 of §6.5);
+a new link session shows its first reading at once. Measured on an ANL-4200T-24L-W polled every 5 s: a counter
+wrote 633-705 states an hour before, at most 60 after; a temperature toggling 19/20 °C wrote about 390.
+
 ### 5.7 Device
 
 `DeviceInfo(identifiers={(DOMAIN, serial)}, manufacturer, model, model_id, serial_number, sw_version,

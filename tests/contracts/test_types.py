@@ -218,7 +218,7 @@ def _state(ok: dict[str, float], identity: IdentityKind = IdentityKind.CONFIRMED
         values=MappingProxyType({}), settings=MappingProxyType({}), status=MappingProxyType({}), status_baseline=False,
         identity_values=MappingProxyType({}), grid=GridState(GridPhase.UNKNOWN), energy=MappingProxyType({}),
         locks=MappingProxyType({}), budget=Budget(), write_log=(), writing=frozenset(), requests=(), epoch_seen=0,
-        saved_mono=None)
+        saved_mono=None, shown_energy=MappingProxyType({}), held=MappingProxyType({}))
 
 
 READ = {"live": 1000.0, "status": 1000.0, "config": 1000.0}

@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .effects import Effect, Persist, PlannedRequest, ReadRegisters, TxFailed, TxOk, TxResult
+from .canon import CANON
 from .energy import energy_step, source_channels, source_power
 from .grid import grid_step, presence
 from .identity import classify, compare, identity_step, rated_power
@@ -14,12 +15,14 @@ from .link import link_step
 from .profile import Counter, Profile, StatusWord
 from .schedule import step_blocks
 from .state import (REQUEST_LOG_CAP, ActionResult, BlockEvent, CounterKind, CounterState, Ctx, DeviceState,
-                    DomainEvent, EndpointView, EnergyEvent, GridEvent, IdentityEvent, IdentityKind, LinkEvent,
+                    DomainEvent, EndpointView, EnergyEvent, GridEvent, Held, IdentityEvent, IdentityKind, LinkEvent,
                     RequestRecord, Snapshot)
-from .types import ABORTS, LINK_FAILS, ActionKind, Cadence, Instant, LinkError, LocalDay, Outcome
+from .types import ABORTS, LINK_FAILS, ActionKind, Cadence, Instant, LinkError, LocalDay, Outcome, Value
 
 _SILENT_S = 300.0          # LINK L9: no request of ours on the endpoint got a reply for this long
 _ENERGY_SAVE_S = 60.0      # energy alone saves at most once a minute (step 9)
+_HELD_S, _HELD_STEP = 60.0, 2.0      # a temperature shows a reading held this long, or this far off at once
+_HELD = frozenset(key for key, c in CANON.items() if c.device_class == "temperature")
 _READS = {"same": "read_same", "different": "read_different", "glitch": "read_glitch"}
 _REPROBED = {"read_same": Outcome.SAME, "read_different": Outcome.SUSPECT}
 _TICK, _FORCE = BlockEvent("tick"), BlockEvent("force")
@@ -140,6 +143,23 @@ def _energy(state: DeviceState, data: Mapping[str, TxOk], now: Instant, day: Loc
     return replace(state, energy=MappingProxyType(energy)), changed
 
 
+def _held(held: Mapping[str, Held], decoded: Mapping[str, Value], now: Instant) -> Mapping[str, Held]:
+    """Step 4: a temperature shows a new reading once it has held for a minute, or at once 2 °C away; a reading
+    that toggles between two degrees changes nothing."""
+    out = dict(held)
+    for key in _HELD & decoded.keys():
+        value, old = decoded[key], held.get(key)
+        if not isinstance(value, int | float) or isinstance(value, bool):
+            out.pop(key, None)
+        elif old is None or value == old.shown or abs(value - old.shown) >= _HELD_STEP:
+            out[key] = Held(value)
+        elif value != old.candidate or old.since_mono is None:
+            out[key] = Held(old.shown, value, now.mono)
+        elif now.mono - old.since_mono >= _HELD_S:
+            out[key] = Held(value)
+    return MappingProxyType(out)
+
+
 def _status_events(state: DeviceState, status: Mapping[str, int], ctx: Ctx) -> tuple[DomainEvent, ...]:
     """Step 8: bit changes after the baseline read; warnings say whether the owner ignores them."""
     if not state.status_baseline:
@@ -182,12 +202,14 @@ def _reduce(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day
     status_events = _status_events(state, decoded.status, ctx)
     state = replace(state, values=_merge(state.values, decoded.values),
                     settings=_merge(state.settings, decoded.settings), status=_merge(state.status, decoded.status),
-                    status_baseline=state.status_baseline or bool(decoded.status))
+                    status_baseline=state.status_baseline or bool(decoded.status),
+                    held=_held(state.held, decoded.values, now))
     state, grid_events, grid_saved = _grid(state, data, ctx)
     saved_mono = state.saved_mono
     state, energy_changed = _energy(state, data, now, day, ctx, ingest)
     save = grid_saved or energy_changed and (saved_mono is None or now.mono - saved_mono >= _ENERGY_SAVE_S)
     state = replace(state, seq=state.seq + 1, saved_mono=now.mono if save else saved_mono,
+                    shown_energy=state.energy if save else state.shown_energy,
                     requests=(*state.requests, *map(_request_record, results))[-REQUEST_LOG_CAP:])
     effects = (*effects, *logs, *((Persist(),) if save else ()))
     return Snapshot(state, (*grid_events, *status_events), now, day), effects, read
@@ -198,13 +220,14 @@ def _session(state: DeviceState, started: bool, now: Instant, ctx: Ctx,
     """Step 2: a new link session (LINK L1/L8, or another endpoint epoch) restarts IDENTITY and GRID's debounce.
 
     IDENTITY takes `session_started`, so nothing is ingested until the identity group reads the expected inverter in
-    the new session; GRID takes `stale`, as after a gap (INV8). `epoch_seen` follows the endpoint.
+    the new session; GRID takes `stale`, as after a gap (INV8). `epoch_seen` follows the endpoint, and the held
+    temperatures start over, so the session's first reading shows at once.
     """
     if not started and endpoint.epoch == state.epoch_seen:
         return state, ()
     identity, logs = identity_step(state.identity, IdentityEvent("session_started"), now, ctx.profile)
     grid, _, _ = grid_step(state.grid, GridEvent("stale", now), ctx)
-    return replace(state, identity=identity, grid=grid, epoch_seen=endpoint.epoch), logs
+    return replace(state, identity=identity, grid=grid, epoch_seen=endpoint.epoch, held=MappingProxyType({})), logs
 
 
 def reduce_cycle(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day: LocalDay, ctx: Ctx,

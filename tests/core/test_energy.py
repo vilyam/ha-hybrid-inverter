@@ -9,12 +9,14 @@ import pytest
 
 from custom_components.hybrid_inverter.core.cycle import reduce_cycle
 from custom_components.hybrid_inverter.core.effects import Persist, ReadRegisters, TxFailed, TxOk
+from custom_components.hybrid_inverter.core.entities import build_specs, value
 from custom_components.hybrid_inverter.core.energy import (ENERGY_EXEC, battery_power_w, energy_step, reset_energy,
                                                            source_power)
 from custom_components.hybrid_inverter.core.profile import BatterySourceSpec, Counter, Profile
 from custom_components.hybrid_inverter.core.state import (CounterKind, CounterState, EndpointView, EnergyEvent,
-                                                          IdentityKind, IdentityState, LinkKind, LinkState)
-from custom_components.hybrid_inverter.core.types import BatterySource, Instant, LinkError, LocalDay
+                                                          IdentityKind, IdentityState, InstallFacts, LinkKind,
+                                                          LinkState, Snapshot)
+from custom_components.hybrid_inverter.core.types import BatterySource, ControlLevel, Instant, LinkError, LocalDay
 from tests.support.builders import START, make_ctx, make_state
 from tests.support.mini_profile import MINI_IDENTITY, MINI_PROFILE, MINI_REGISTERS
 
@@ -260,6 +262,26 @@ def test_energy_alone_saves_once_a_minute() -> None:
     assert [5 * (i + 1) for i, saved in enumerate(saves) if saved] == [60, 120]
 
 
+def test_the_entities_show_the_counters_of_the_last_save() -> None:
+    """Between two saves the shown counters stay; a save shows the live ones, so a restart restores what was shown."""
+    state = dataclasses.replace(primed_state(), saved_mono=at(0).mono)
+    shown = state.shown_energy
+    for i in range(1, 12):                                    # up to 55 s: no save, nothing new shown
+        state, effects = cycle(state, (live_reply(5 * i),), 5 * i)
+        assert Persist() not in effects and state.shown_energy == shown
+    state, effects = cycle(state, (live_reply(60),), 60)
+    assert Persist() in effects and state.shown_energy == state.energy != shown
+
+
+def test_an_energy_entity_shows_the_saved_total_at_its_precision() -> None:
+    ctx = make_ctx(MINI_PROFILE)
+    (spec,) = (s for s in build_specs(MINI_PROFILE, ctx.support, ControlLevel.MONITOR, InstallFacts(has_pv=False))
+               if s.key == "output_energy")
+    saved = CounterState(CounterKind.PRIMED, total_kwh=0.681133652609053, day_key=DAY.key)
+    state = make_state(MINI_PROFILE, shown_energy=MappingProxyType({"output_energy": saved}))
+    assert value(spec, Snapshot(state, (), at(0), DAY), ctx) == 0.681
+
+
 def test_reset_energy_collects_one_persist_and_counts() -> None:
     state = primed_state()
     snapshot, effects, result = reset_energy(state, frozenset({"output_energy", "pv_energy", "unknown"}), at(30), DAY)
@@ -267,6 +289,7 @@ def test_reset_energy_collects_one_persist_and_counts() -> None:
         "reset_energy", "ok", {"count": "2"})
     energy = snapshot.state.energy
     assert (energy["output_energy"].total_kwh, energy["pv_energy"].total_kwh) == (0.0, 0.0)
+    assert snapshot.state.shown_energy == energy                          # a reset shows at once
     assert energy["grid_import_energy"] == state.energy["grid_import_energy"]
     assert (snapshot.state.saved_mono, snapshot.state.seq, snapshot.events) == (at(30).mono, state.seq + 1, ())
     _, effects, result = reset_energy(state, frozenset(), at(30), DAY)

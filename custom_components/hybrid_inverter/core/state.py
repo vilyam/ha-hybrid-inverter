@@ -165,6 +165,16 @@ class CounterState:
     rejected_samples: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class Held:
+    """A temperature as its entity shows it: a new reading replaces it once it has held for a minute, or at once
+    when it is 2 °C away (DEVELOPING §5.6)."""
+
+    shown: float
+    candidate: float | None = None
+    since_mono: float | None = None
+
+
 class LockKind(StrEnum):
     """The LOCK machine's states."""
 
@@ -265,6 +275,8 @@ class DeviceState:
     requests: tuple[RequestRecord, ...]      # diagnostics ring
     epoch_seen: int                          # the endpoint epoch at the end of the last ingested cycle
     saved_mono: float | None                 # when the last Persist was emitted
+    shown_energy: Mapping[str, CounterState]  # the counters as of the last Persist: what the entities show
+    held: Mapping[str, Held]                 # the temperatures as their entities show them
 
 
 @dataclass(frozen=True, slots=True)

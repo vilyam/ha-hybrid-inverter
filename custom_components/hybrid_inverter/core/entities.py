@@ -256,8 +256,9 @@ def _setting(spec: EntitySpec, key: str, state: DeviceState, profile: Profile) -
 
 
 def _energy_value(ref: FromEnergy, snap: Snapshot) -> float | None:
-    """A Store-backed total; a daily value drops to 0 on a later local day, even before a sample (DEVELOPING §9.5)."""
-    counter = snap.state.energy.get(ref.counter)
+    """The counter as of the last save, so at most once a minute and what a restart restores; a daily value drops
+    to 0 on a later local day, even before a sample (DEVELOPING §9.5)."""
+    counter = snap.state.shown_energy.get(ref.counter)
     if counter is None:
         return None
     if not ref.today:
@@ -308,13 +309,15 @@ def _view(spec: EntitySpec, snap: Snapshot, ctx: Ctx) -> _View:
     """(state, the attributes its source gives) of one spec."""
     ref, state = spec.value, snap.state
     if isinstance(ref, FromChannel):
-        return state.values.get(ref.key), _NOTHING
+        held = state.held.get(ref.key)
+        return (state.values.get(ref.key) if held is None else held.shown), _NOTHING
     if isinstance(ref, FromSetting):
         return _setting(spec, ref.key, state, ctx.profile)
     if isinstance(ref, FromStatus):
         return _status(ref, snap, ctx)
     if isinstance(ref, FromEnergy):
-        return _energy_value(ref, snap), _NOTHING
+        total = _energy_value(ref, snap)
+        return (total if total is None or spec.precision is None else round(total, spec.precision)), _NOTHING
     if isinstance(ref, FromFlag):
         return _flag_on(ctx.profile, ref.key, state), _NOTHING
     if isinstance(ref, FromBuiltin):

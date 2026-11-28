@@ -333,7 +333,7 @@ you build automations if you prefer other ids.
 
 ## Energy dashboard
 
-The counters are kWh, «total increasing», three decimals, integrated from the inverter's power readings on the real
+The counters are kWh, «total increasing», three decimals, shown at most once a minute, integrated from the inverter's power readings on the real
 time between readings. They live in Home Assistant's storage, survive restarts and reloads, and never go down
 except by the reset action. Each also has a daily counter (`…_today`, disabled by default).
 

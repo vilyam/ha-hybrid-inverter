@@ -69,7 +69,11 @@ def make_state(profile: Profile, **over: Any) -> DeviceState:
         energy=MappingProxyType({c.key: CounterState(CounterKind.EMPTY) for c in profile.energy.counters}),
         locks=MappingProxyType({key: LockState(LockKind.UNLOCKED)
                                 for key, spec in profile.settings.items() if spec.write is not None}),
-        budget=Budget(), write_log=(), writing=frozenset(), requests=(), epoch_seen=0, saved_mono=None)
+        budget=Budget(), write_log=(), writing=frozenset(), requests=(), epoch_seen=0, saved_mono=None,
+        shown_energy=_EMPTY, held=_EMPTY)
+    initial = replace(initial, shown_energy=initial.energy)
+    if "energy" in over and "shown_energy" not in over:      # the entities show what the test set
+        over = {**over, "shown_energy": over["energy"]}
     return replace(initial, **{name: _freeze(value) for name, value in over.items()})
 
 
