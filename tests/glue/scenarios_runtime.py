@@ -416,14 +416,16 @@ async def stop_during_a_write(h: Harness) -> None:
 
 
 async def stop_with_the_job_blocked(h: Harness) -> None:
-    """Stage 1 times out mid-write: stage 2 cancels it, UNCONFIRMED + lock, written at HA's final write."""
+    """Stage 1 times out mid-write: stage 2 cancels it, UNCONFIRMED + lock, written at HA's final write. The
+    service call hears that verdict, unless HA's close stage cancels the call first (HA:core.py L1278-1297)."""
     entry, _ = await ready(h, level=ControlLevel.OWNER)
     call = await _write_in_flight(h, entry)
     await h.async_stop(stage_1_timeout=0.05)       # the fake clock stands still: the read-back never comes
     await settle(h)
     assert call.done()
-    error = call.exception()                       # the caller hears the verdict
-    assert (error.translation_domain, error.translation_key) == (DOMAIN, "write_unconfirmed")
+    if not call.cancelled():                       # HA cancels a service call still running at its close stage
+        error = call.exception()
+        assert (error.translation_domain, error.translation_key) == (DOMAIN, "write_unconfirmed")
     stored = h.stored(entry.entry_id)
     assert stored["locks"][PRIORITY]["reason"] == "unconfirmed"
     assert [r["verdict"] for r in stored["write_log"]] == ["unconfirmed"]
