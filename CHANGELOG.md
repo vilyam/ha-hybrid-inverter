@@ -20,12 +20,15 @@ has not met hardware yet. What feedback helps most is in the README, section
   caps in the options; a new model needs no Python.
 - **Entities from the profile.** Live values, every setting as a read-only diagnostic sensor, translated fault and
   warning summaries, grid presence and a link sensor; 22 entities are enabled on a fresh install, 24 with solar
-  panels.
+  panels. A temperature shows a new reading once it has held for a minute, or at once 2 °C away, so a reading that
+  toggles between two degrees does not fill the recorder.
 - **Energy.** Grid import and export, output, charger, PV, battery charge and discharge counters with daily
   counterparts, kept in Home Assistant's storage, integrated over the real time between readings, with a gap rule
-  and a spike guard; directional power sensors for the Energy dashboard; a reset action.
+  and a spike guard; directional power sensors for the Energy dashboard; a reset action. The entities show each
+  counter as of its last save, at most once a minute, so what Home Assistant shows is what a restart restores.
 - **Grid and outages.** Grid presence from the inverter's AC input range (UPS, APL and GEN windows, or a custom one),
   with a debounce that never spans a gap in the readings; `lost` and `restored` events with the outage duration.
+  The SMG-II warning «No grid» (bit 0, seen on every outage) can be muted, since the Grid sensor already says it.
 - **Writes behind consent.** Control levels Monitor only, Owner (the main settings verified on the model) and Expert
   (every writable setting), and «Allow automations» for the verified main settings; the Control page says how many
   settings each level gives on your model. Each write is checked against the ranges, your caps, the model's rules,
