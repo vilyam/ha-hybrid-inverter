@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import RegisterBlock
 from custom_components.hybrid_inverter.core.effects import Log
 from custom_components.hybrid_inverter.core.profile import Block
 from custom_components.hybrid_inverter.core.schedule import BLOCK_EXEC, BlockCtx, block_step, plan_cycle
@@ -39,7 +40,7 @@ def expect(before: BlockState, event: BlockEvent, edge: str, *, live: int = 5, b
            **after: Any) -> tuple[object, ...]:
     """block_step takes `edge` and changes exactly the fields in `after`; returns the effects."""
     ctx = make_ctx(MINI_PROFILE, live_interval_s=live)
-    inner = BlockCtx(T, period_of(block, ctx), live, block.optional, block.key)
+    inner = BlockCtx(T, period_of(block, ctx), live, block.optional, block.key, ctx.engine.absent)
     assert BLOCK_EXEC.step(before, event, inner).edge == edge
     new, effects = block_step(before, event, T, block, ctx)
     assert {name: getattr(new, name) for name in FIELDS if getattr(new, name) != getattr(before, name)} == after
@@ -145,8 +146,8 @@ def test_b5_counts_until_another_request_answers() -> None:
 
 CONFIRMED = IdentityState(IdentityKind.CONFIRMED, MINI_IDENTITY, next_read_mono=START.mono + 3600)
 UP = LinkState(LinkKind.UP, session=1)
-SECOND = Block("config2", 220, 2, Cadence.SETTINGS)
-THIRD = Block("status2", 140, 1, Cadence.STATUS)
+SECOND = RegisterBlock("config2", Cadence.SETTINGS, start=220, count=2)
+THIRD = RegisterBlock("status2", Cadence.STATUS, start=140, count=1)
 WIDE = dataclasses.replace(MINI_PROFILE, blocks=(*MINI_PROFILE.blocks, SECOND, THIRD))
 
 

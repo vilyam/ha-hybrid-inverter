@@ -22,13 +22,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from types import MappingProxyType
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
-from custom_components.hybrid_inverter.core.engine import ascii_words
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
 from custom_components.hybrid_inverter.core.state import Identity
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 
 MINI_DOCUMENTS = read_profile_documents(Path(__file__).resolve().parents[1] / "fixtures" / "profiles")
-MINI_PROFILE = build_catalogue(MINI_DOCUMENTS).models["mini_3000"]
+MINI_PROFILE = build_catalogue(MINI_DOCUMENTS, EXTENSIONS).models["mini_3000"]
 MINI_SERIAL = "MINI000001"
 MINI_IDENTITY = Identity(MINI_SERIAL, MappingProxyType({"model_code": 42, "rated_power_w": 3000}))
 

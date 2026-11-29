@@ -7,8 +7,8 @@ import random
 import pytest
 from modbus_connection._pacing import Pacer   # the real FIFO pacer every unit of a connection goes through
 
-from custom_components.hybrid_inverter.core.effects import (PlannedRequest, PortError, ReadRegisters, Request,
-                                                             Response, TxFailed, TxOk)
+from custom_components.hybrid_inverter.core.effects import PlannedRequest, PortError, Request, Response, TxFailed, TxOk
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.types import ABORTS, QUIETS, LinkError
 from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence
 from tests.shell.fakes import FakeOps, harness, settle

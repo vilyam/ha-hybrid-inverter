@@ -9,19 +9,25 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
+from tests.support.transports import MODBUS_TCP as MODBUS_TCP_TRANSPORT, RTU_OVER_TCP, SERIAL
+from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
-from custom_components.hybrid_inverter.core import engine, entry
+from custom_components.hybrid_inverter.core import entry
 from custom_components.hybrid_inverter.core.options import effective
 from custom_components.hybrid_inverter.core.profile import Profile
-from custom_components.hybrid_inverter.core.state import EntryView, Identity, InstallFacts, LinkSpec
-from custom_components.hybrid_inverter.core.types import SupportLevel, TransportKind
+from custom_components.hybrid_inverter.core.state import EntryView, Identity, InstallFacts
+from custom_components.hybrid_inverter.core.types import SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
-SERIAL_LINK = LinkSpec(TransportKind.SERIAL, 1, port="/dev/serial/by-id/usb-adapter-if00", baudrate=9600,
+SERIAL_LINK = SerialLink(1, port="/dev/serial/by-id/usb-adapter-if00", baudrate=9600,
                        parity="E", stopbits=1)
-GATEWAY = LinkSpec(TransportKind.RTU_OVER_TCP, 3, host="gateway.local", tcp_port=8899)
-MODBUS_TCP = LinkSpec(TransportKind.MODBUS_TCP, 255, host="10.0.0.9", tcp_port=502)
+GATEWAY = RtuOverTcpLink(3, host="gateway.local", tcp_port=8899)
+MODBUS_TCP = ModbusTcpLink(255, host="10.0.0.9", tcp_port=502)
 IDENTITY = Identity("SN00000001", MappingProxyType({"model_code": 13569, "variant": 1, "rated_power_w": 4200}))
 KYIV = timezone(timedelta(hours=2))
 
@@ -29,21 +35,22 @@ KYIV = timezone(timedelta(hours=2))
 @pytest.fixture(scope="module")
 def shipped() -> dict[str, Profile]:
     """Every shipped model and family view, by id."""
-    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES))
+    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES), EXTENSIONS)
     return {**catalogue.families, **catalogue.models}
 
 
-def data_of(link: LinkSpec = SERIAL_LINK, **over: Any) -> dict[str, Any]:
+def data_of(link: Link = SERIAL_LINK, **over: Any) -> dict[str, Any]:
     """Entry data of a Model 2 entry on `link`, with some keys replaced (None deletes)."""
-    found = entry.entry_data(link, IDENTITY, "smg_classic_v1", "anj_4000w_24v_p1", InstallFacts(has_pv=True))
+    found = entry.entry_data(link, TRANSPORTS[link.transport], IDENTITY, "smg_classic_v1", "anj_4000w_24v_p1",
+                             InstallFacts(has_pv=True))
     found.update(over)
     return {key: value for key, value in found.items() if value is not None or key == "profile_id"}
 
 
 @pytest.mark.parametrize("link", [SERIAL_LINK, GATEWAY, MODBUS_TCP], ids=lambda link: str(link.transport))
-def test_entry_data_round_trips(link: LinkSpec) -> None:
+def test_entry_data_round_trips(link: Link) -> None:
     """entry_data and parse_entry are inverse for every transport."""
-    view = entry.parse_entry(data_of(link), IDENTITY.serial)
+    view = entry.parse_entry(data_of(link), IDENTITY.serial, TRANSPORTS)
     assert view == EntryView(IDENTITY.serial, link, "smg_classic_v1", "anj_4000w_24v_p1", IDENTITY,
                              InstallFacts(has_pv=True))
 
@@ -62,19 +69,20 @@ def test_the_identity_is_stored_whole_and_split_back() -> None:
     """data["identity"] holds every field with the family's names, the serial included; fields never repeat it."""
     stored = data_of()["identity"]
     assert stored == {"serial": "SN00000001", "model_code": 13569, "variant": 1, "rated_power_w": 4200}
-    view = entry.parse_entry(data_of(), "SN00000001")
+    view = entry.parse_entry(data_of(), "SN00000001", TRANSPORTS)
     assert view.identity.serial == "SN00000001" and "serial" not in view.identity.fields
     assert dict(view.identity.fields) == {"model_code": 13569, "variant": 1, "rated_power_w": 4200}
-    cvte = entry.entry_data(GATEWAY, Identity("Z0000Z0001", MappingProxyType({"model_code": 0, "variant": 0})),
+    cvte = entry.entry_data(GATEWAY, RTU_OVER_TCP, Identity("Z0000Z0001", MappingProxyType({"model_code": 0,
+                                                                                         "variant": 0})),
                             "cvte_3ku_v1", "cvte_3ku_6k5", InstallFacts(has_pv=False))
     assert cvte["identity"] == {"serial": "Z0000Z0001", "model_code": 0, "variant": 0}
 
 
 def test_unknown_keys_are_ignored_and_a_diagnostics_entry_has_no_profile() -> None:
     """Extra keys change nothing; a null profile_id is an entry added for diagnostics."""
-    assert entry.parse_entry(data_of(extra="x", another=1), "SN00000001") == entry.parse_entry(data_of(),
-                                                                                                "SN00000001")
-    assert entry.parse_entry(data_of(profile_id=None), "SN00000001").profile_id is None
+    assert entry.parse_entry(data_of(extra="x", another=1), "SN00000001", TRANSPORTS) == entry.parse_entry(data_of(),
+                                                                                                "SN00000001", TRANSPORTS)
+    assert entry.parse_entry(data_of(profile_id=None), "SN00000001", TRANSPORTS).profile_id is None
 
 
 @pytest.mark.parametrize("missing", ["transport", "device_id", "family_id", "profile_id", "identity", "has_pv",
@@ -84,7 +92,7 @@ def test_a_missing_required_key_raises(missing: str) -> None:
     data = data_of()
     del data[missing]
     with pytest.raises(entry.EntryError):
-        entry.parse_entry(data, "SN00000001")
+        entry.parse_entry(data, "SN00000001", TRANSPORTS)
 
 
 @pytest.mark.parametrize("missing", ["host", "tcp_port"])
@@ -93,7 +101,7 @@ def test_a_tcp_entry_needs_its_host_and_port(missing: str) -> None:
     data = data_of(GATEWAY)
     del data[missing]
     with pytest.raises(entry.EntryError):
-        entry.parse_entry(data, "SN00000001")
+        entry.parse_entry(data, "SN00000001", TRANSPORTS)
 
 
 @pytest.mark.parametrize("bad", [
@@ -105,31 +113,30 @@ def test_a_tcp_entry_needs_its_host_and_port(missing: str) -> None:
 def test_bad_values_raise(bad: dict[str, Any]) -> None:
     """Wrong types and ranges are refused: unit id 0 (broadcast), an RTU unit above 247, a bool as an int."""
     with pytest.raises(entry.EntryError):
-        entry.parse_entry(data_of(**bad), "SN00000001")
+        entry.parse_entry(data_of(**bad), "SN00000001", TRANSPORTS)
 
 
 def test_link_defaults_are_the_fields_the_families_agree_on(shipped: dict[str, Profile]) -> None:
     """The transport forms prefill what every family offering the transport declares; a field they differ on is
     left for the owner to type."""
     families = [shipped["smg_classic_v1"], shipped["cvte_3ku_v1"]]
-    assert entry.link_defaults(families, TransportKind.SERIAL) == {
-        "baudrate": 9600, "bytesize": 8, "parity": "N", "stopbits": 1, "device_id": 1}
-    assert entry.link_defaults(families, TransportKind.RTU_OVER_TCP) == {"tcp_port": 8899, "device_id": 1}
-    assert entry.link_defaults(families, TransportKind.MODBUS_TCP) == {"tcp_port": 502, "device_id": 1}
-    faster = replace(families[1], link=replace(families[1].link, baudrate=19_200))
-    assert entry.link_defaults([families[0], faster], TransportKind.SERIAL) == {
-        "bytesize": 8, "parity": "N", "stopbits": 1, "device_id": 1}
-    serial_only = replace(families[1], transports=(TransportKind.SERIAL,), link=replace(families[1].link, tcp_ports={}))
-    assert entry.link_defaults([serial_only], TransportKind.MODBUS_TCP) == {}
+    assert SERIAL.defaults(families) == {"baudrate": 9600, "bytesize": 8, "parity": "none", "stopbits": 1,
+                                         "device_id": 1}
+    assert RTU_OVER_TCP.defaults(families) == {"tcp_port": 8899, "device_id": 1}
+    assert MODBUS_TCP_TRANSPORT.defaults(families) == {"tcp_port": 502, "device_id": 1}
+    faster = replace(families[1], link=replace(families[1].link, values={**families[1].link.values, "baudrate": 19_200}))
+    assert SERIAL.defaults([families[0], faster]) == {"bytesize": 8, "parity": "none", "stopbits": 1, "device_id": 1}
+    serial_only = replace(families[1], transports=frozenset({SERIAL.kind}), link=replace(families[1].link, ports={}))
+    assert MODBUS_TCP_TRANSPORT.defaults([serial_only]) == {}
 
 
 def test_unit_ids_per_transport() -> None:
     """Modbus TCP takes unit ids up to 255, RTU links up to 247; 0 never."""
-    assert entry.parse_entry(data_of(MODBUS_TCP), "SN00000001").link.device_id == 255
+    assert entry.parse_entry(data_of(MODBUS_TCP), "SN00000001", TRANSPORTS).link.device_id == 255
     with pytest.raises(entry.EntryError):
-        entry.parse_entry(data_of(GATEWAY, device_id=255), "SN00000001")
+        entry.parse_entry(data_of(GATEWAY, device_id=255), "SN00000001", TRANSPORTS)
     with pytest.raises(entry.EntryError):
-        entry.parse_entry(data_of(MODBUS_TCP, device_id=0), "SN00000001")
+        entry.parse_entry(data_of(MODBUS_TCP, device_id=0), "SN00000001", TRANSPORTS)
 
 
 # ---------------------------------------------------------------- timing (DEVELOPING §7.3, §9.3)
@@ -139,26 +146,27 @@ def test_unit_ids_per_transport() -> None:
 # live block its fault-mode rule judges, then its own), so its write budget holds three link timeouts. On Modbus TCP
 # both budgets also hold the 10 s the connection may take to open the socket.
 TIMING = {
-    "anj_4000w_24v_p1": {TransportKind.SERIAL: (1.5, 4.0, 9.5, 20.0), TransportKind.RTU_OVER_TCP: (2.5, 5.0, 12.5, 24.0),
-                         TransportKind.MODBUS_TCP: (2.5, 15.0, 22.5, 44.0)},
-    "cvte_3ku_6k5": {TransportKind.SERIAL: (2.0, 5.0, 10.0, 21.5), TransportKind.RTU_OVER_TCP: (3.0, 6.0, 12.0, 24.5),
-                     TransportKind.MODBUS_TCP: (3.0, 16.0, 22.0, 44.5)},
+    "anj_4000w_24v_p1": {SERIAL.kind: (1.5, 4.0, 9.5, 20.0), RTU_OVER_TCP.kind: (2.5, 5.0, 12.5, 24.0),
+                         MODBUS_TCP_TRANSPORT.kind: (2.5, 15.0, 22.5, 44.0)},
+    "cvte_3ku_6k5": {SERIAL.kind: (2.0, 5.0, 10.0, 21.5), RTU_OVER_TCP.kind: (3.0, 6.0, 12.0, 24.5),
+                     MODBUS_TCP_TRANSPORT.kind: (3.0, 16.0, 22.0, 44.5)},
 }
 GAPS = {"anj_4000w_24v_p1": {30: 45.0, 60: 75.0}, "cvte_3ku_6k5": {30: 46.5, 60: 76.5}}   # serial, DEVELOPING §9.3
 
 
-def _ctx(profile: Profile, link: LinkSpec, *, live_s: int = 5, timing: tuple[float, float] | None = None):
+def _ctx(profile: Profile, link: Link, *, live_s: int = 5, timing: tuple[float, float] | None = None):
     view = EntryView("SN00000001", link, profile.family_id, profile.id, IDENTITY, InstallFacts(has_pv=True))
     stored = {"live_interval_s": live_s}
-    return entry.make_ctx(profile, engine.ENGINES[profile.engine], SupportLevel.FULL, view,
-                          effective(stored, profile), timing or entry.link_timing(profile, link.transport), KYIV)
+    return entry.make_ctx(profile, ENGINES[profile.engine], SupportLevel.FULL, view,
+                          effective(stored, profile), timing or entry.link_timing(profile, link.transport), KYIV,
+                          TRANSPORTS[link.transport])
 
 
 @pytest.mark.parametrize("profile_id", sorted(TIMING))
 def test_make_ctx_gives_the_timing_table(shipped: dict[str, Profile], profile_id: str) -> None:
     """The link timeout, quiet gap, poll and write budgets and the integration gap of DEVELOPING §7.3 and §9.3."""
     profile = shipped[profile_id]
-    links = {TransportKind.SERIAL: SERIAL_LINK, TransportKind.RTU_OVER_TCP: GATEWAY, TransportKind.MODBUS_TCP: MODBUS_TCP}
+    links = {SERIAL.kind: SERIAL_LINK, RTU_OVER_TCP.kind: GATEWAY, MODBUS_TCP_TRANSPORT.kind: MODBUS_TCP}
     for transport, (timeout, poll, write, gap) in TIMING[profile_id].items():
         ctx = _ctx(profile, links[transport])
         assert (ctx.link_timeout_s, ctx.quiet_s, ctx.poll_budget_s, ctx.write_budget_s, ctx.max_gap_s) == \
@@ -173,7 +181,7 @@ def test_make_ctx_carries_the_entry_the_tz_and_the_endpoint_timing(shipped: dict
     profile = shipped["anj_4000w_24v_p1"]
     ctx = _ctx(profile, GATEWAY)
     assert (ctx.serial, ctx.tz, ctx.support) == ("SN00000001", KYIV, SupportLevel.FULL)
-    assert ctx.engine is engine.ENGINES["modbus_blocks"]
+    assert ctx.engine is ENGINES["modbus_blocks"]
     shared = _ctx(profile, SERIAL_LINK, timing=(2.0, 0.25))           # another family holds the endpoint
     assert (shared.link_timeout_s, shared.quiet_s, shared.poll_budget_s, shared.write_budget_s) == pytest.approx(
         (2.0, 2.0, 4.5, 11.0))
@@ -182,16 +190,16 @@ def test_make_ctx_carries_the_entry_the_tz_and_the_endpoint_timing(shipped: dict
 def test_link_timing_is_the_family_s(shipped: dict[str, Profile]) -> None:
     """(response timeout + the transport's allowance, the message spacing)."""
     smg, cvte = shipped["anl_4200t_24l_w"], shipped["cvte_3ku_v1"]
-    assert entry.link_timing(smg, TransportKind.SERIAL) == (1.5, 0.15)
-    assert entry.link_timing(smg, TransportKind.MODBUS_TCP) == (2.5, 0.15)
-    assert entry.link_timing(cvte, TransportKind.RTU_OVER_TCP) == (3.0, 0.25)
+    assert entry.link_timing(smg, SERIAL.kind) == (1.5, 0.15)
+    assert entry.link_timing(smg, MODBUS_TCP_TRANSPORT.kind) == (2.5, 0.15)
+    assert entry.link_timing(cvte, RTU_OVER_TCP.kind) == (3.0, 0.25)
 
 
 def test_prefill_gives_the_line_settings_of_a_shared_bus() -> None:
-    """The link of an entry on the same serial port; nothing for another port or a gateway."""
-    views = [EntryView(f"SN{n}", link, "smg_classic_v1", None, IDENTITY, InstallFacts(has_pv=False))
-             for n, link in enumerate((GATEWAY, SERIAL_LINK))]
-    assert entry.prefill(views, SERIAL_LINK.port) == SERIAL_LINK
-    assert entry.prefill(views, "/dev/ttyUSB1") is None
-    assert entry.prefill(views, "gateway.local") is None
-    assert entry.prefill([], SERIAL_LINK.port) is None
+    """A serial link on a port another entry uses takes that entry's line settings, its own port and unit id kept;
+    nothing for another port or a gateway."""
+    others = (GATEWAY, SERIAL_LINK)
+    assert SERIAL.prefill(replace(SERIAL_LINK, baudrate=19_200, device_id=4), others) == replace(SERIAL_LINK,
+                                                                                                device_id=4)
+    assert SERIAL.prefill(replace(SERIAL_LINK, port="/dev/ttyUSB1"), others) is None
+    assert RTU_OVER_TCP.prefill(GATEWAY, others) is None

@@ -16,8 +16,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Context, HomeAssistant
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit
 
+from custom_components.hybrid_inverter.core.transport import Link
 from custom_components.hybrid_inverter.const import STORE_KEY
-from custom_components.hybrid_inverter.core.state import LinkSpec
 from tests.glue import scenarios_runtime as sc
 from tests.support.fake_clock import FakeClock
 
@@ -31,7 +31,7 @@ class HAHarness:
         self.hass, self.clock = hass, clock
         self._connection, self._entry_factory, self._storage = connection, entry_factory, storage
 
-    def unit(self, link: LinkSpec) -> MockModbusUnit:
+    def unit(self, link: Link) -> MockModbusUnit:
         """The device behind a link: the shared mock connection's unit."""
         return self._connection.for_unit(link.device_id)
 

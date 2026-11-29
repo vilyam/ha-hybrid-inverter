@@ -24,7 +24,6 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, PLATFORMS
 from .coordinator import InverterCoordinator
 from .core.catalogue import profile_of
-from .core.engine import ENGINES
 from .core.entities import build_specs, wanted_registry
 from .core.entry import EntryError, link_timing, make_ctx
 from .core.identity import resolve_pinned
@@ -34,12 +33,12 @@ from .core.persist import Persisted, bootstrap, from_json
 from .core.profile import Catalogue, CatalogueError, Profile
 from .core.state import EntryView
 from .core.types import SupportLevel
-from .ha_port import async_acquire, hold_endpoint
+from .extensions import EXTENSIONS
+from .ha_port import async_open_port, hold_endpoint, transport_of
 from .registry import async_reconcile_entities
 from .runtime import InverterConfigEntry, InverterRuntime, async_catalogue, export_folder, ha_error, read_entry
 from .shell.clock import SystemClock
 from .shell.device import DeviceShell
-from .shell.port import UnitPort
 from .store import StatePersistence
 
 _DEVICE_KEY = "inverter"            # the device's translation key: device.inverter.name
@@ -52,8 +51,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: InverterConfigEntry) -> 
     profile, support = _profile(catalogue, view)
     options = effective(entry.options, profile)
     endpoint, timing = hold_endpoint(hass, entry, view.link, link_timing(profile, view.link.transport))
-    ctx = make_ctx(profile, ENGINES[profile.engine], support, view, options, timing, dt_util.get_default_time_zone())
-    port = UnitPort(async_acquire(hass, entry, view.link), timeout_s=timing[0], spacing_s=timing[1])
+    engine = EXTENSIONS.engines[profile.engine]
+    ctx = make_ctx(profile, engine, support, view, options, timing, dt_util.get_default_time_zone(),
+                   transport_of(view.link))
+    port = await async_open_port(hass, entry, view.link, engine, timing)
     clock = SystemClock(ctx.tz)
     persistence = StatePersistence(hass, entry.entry_id)
     now = clock.now()

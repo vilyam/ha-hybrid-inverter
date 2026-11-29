@@ -22,15 +22,6 @@ class LocalDay:
     key: str
 
 
-class TransportKind(StrEnum):
-    """How the inverter is reached."""
-
-    SERIAL = "serial"
-    RTU_OVER_TCP = "rtu_over_tcp"
-    MODBUS_TCP = "modbus_tcp"
-    COLLECTOR = "collector"          # the vendor's Wi-Fi collector, which dials us (DEVELOPING §7.8)
-
-
 class SupportLevel(StrEnum):
     """What a resolved profile allows."""
 
@@ -104,15 +95,6 @@ class Kind(StrEnum):
     NUMBER = "number"
     ENUM = "enum"
     BOOL = "bool"
-
-
-class Codec(StrEnum):
-    """How a location's registers decode."""
-
-    U16 = "u16"
-    S16 = "s16"
-    U32 = "u32"
-    ASCII = "ascii"
 
 
 class Cadence(StrEnum):
@@ -247,25 +229,10 @@ class RefusalReason(StrEnum):
 
 
 class FlowError(StrEnum):
-    """A flow error key (`config.error.<value>` or `options.error.<value>`)."""
+    """A flow error key every transport shares (`config.error.<value>` or `options.error.<value>`); a transport
+    names its own (Transport.errors)."""
 
-    PORT_MISSING = "port_missing"
-    PORT_BUSY = "port_busy"
-    PORT_ACCESS = "port_access"
     LINK_SETTINGS_CONFLICT = "link_settings_conflict"
-    CANNOT_CONNECT_SERIAL = "cannot_connect_serial"
-    CANNOT_CONNECT_TCP = "cannot_connect_tcp"
-    NO_ANSWER_SERIAL = "no_answer_serial"
-    NO_ANSWER_TCP = "no_answer_tcp"
-    NO_MODBUS_SERIAL = "no_modbus_serial"
-    NO_MODBUS_TCP = "no_modbus_tcp"
-    GARBLED_SERIAL = "garbled_serial"
-    GARBLED_TCP = "garbled_tcp"
-    CANNOT_CONNECT_COLLECTOR = "cannot_connect_collector"
-    NO_ANSWER_COLLECTOR = "no_answer_collector"
-    NO_MODBUS_COLLECTOR = "no_modbus_collector"
-    GARBLED_COLLECTOR = "garbled_collector"
-    COLLECTOR_PORT_BUSY = "collector_port_busy"
     DEVICE_EXCEPTION = "device_exception"
     IDENTITY_EMPTY = "identity_empty"
     INVALID_ADDRESS = "invalid_address"

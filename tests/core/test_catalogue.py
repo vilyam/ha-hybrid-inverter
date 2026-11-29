@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import profile
 from custom_components.hybrid_inverter.core.catalogue import (FLOAT_ANNOTATIONS, SCHEMA, build_catalogue, merge_overlay,
                                                               problems, profile_of)
@@ -42,7 +43,7 @@ def _entry(items: list[dict[str, Any]], key: str) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------------------ merge rules
 # the schema objects that `_make` fills a dataclass from, with the fields a class derives instead of reading
 _BUILT = {"source": profile.Source, "naming": profile.Naming, "hardware": profile.Hardware,
-          "port_note": profile.PortNote, "link": profile.LinkDefaults, "timing": profile.Timing,
+          "port_note": profile.PortNote, "timing": profile.Timing,
           "flag": profile.FlagSpec, "grid": profile.GridPolicy, "energy": profile.EnergyPolicy,
           "counter": profile.Counter, "battery_source": profile.BatterySourceSpec, "block": profile.Block,
           "range": profile.Range, "write": profile.WritePolicy, "identity_plan": profile.IdentityPlan,
@@ -116,25 +117,25 @@ def test_merge_never_inherits_metadata() -> None:
 def test_a_model_removes_an_inherited_channel(docs: Docs) -> None:
     """A model may drop a family channel with a remove marker, and a typo in one is an unknown field."""
     docs[M2]["channels"] = [{"key": "pv_charging_current", "remove": True}]
-    catalogue = build_catalogue(docs)
+    catalogue = build_catalogue(docs, EXTENSIONS)
     assert "pv_charging_current" not in catalogue.models["anj_4000w_24v_p1"].channels
     assert "pv_charging_current" in catalogue.families["smg_classic_v1"].channels
     docs[M2]["channels"] = [{"key": "pv_charging_curent", "remove": True}]
-    assert any("V1 document.channels.pv_charging_curent.remove: unknown field" in p for p in problems(docs))
+    assert any("V1 document.channels.pv_charging_curent.remove: unknown field" in p for p in problems(docs, EXTENSIONS))
 
 
 # ------------------------------------------------------------------------------------------------ the shipped data
 def test_the_shipped_documents_build(shipped: Docs) -> None:
     """The shipped documents have no problem; the catalogue holds a view of every family and every model."""
-    assert problems(shipped) == ()
-    catalogue = build_catalogue(shipped)
+    assert problems(shipped, EXTENSIONS) == ()
+    catalogue = build_catalogue(shipped, EXTENSIONS)
     assert set(catalogue.families) == {doc["id"] for doc in shipped.values() if doc["kind"] == "family"}
     assert set(catalogue.models) == {doc["id"] for doc in shipped.values() if doc["kind"] == "model"}
 
 
 def test_profile_of_finds_models_and_family_views(shipped: Docs) -> None:
     """profile_of gives a model with its declared support, a family read view without one, or None."""
-    catalogue = build_catalogue(shipped)
+    catalogue = build_catalogue(shipped, EXTENSIONS)
     model, view = profile_of(catalogue, "anj_4000w_24v_p1"), profile_of(catalogue, "smg_classic_v1")
     assert model is not None and model.support == SupportLevel.FULL and model.family_id == "smg_classic_v1"
     assert model.model_id == "anj_4000w_24v_p1" and model.match["model_code"] == frozenset({13569})
@@ -145,18 +146,18 @@ def test_profile_of_finds_models_and_family_views(shipped: Docs) -> None:
 
 def test_a_model_view_carries_its_overlays(shipped: Docs) -> None:
     """The merged Model 2: enum overlays on 320/321, added 330/338/339, its rules and its mode rule."""
-    model = build_catalogue(shipped).models["anj_4000w_24v_p1"]
+    model = build_catalogue(shipped, EXTENSIONS).models["anj_4000w_24v_p1"]
     assert model.settings["rated_output_voltage"].enum == "rated_output_voltage"
     assert model.settings["rated_output_voltage"].scale == 1.0
     assert {"cv_stage_time", "auto_bypass", "lithium_auto_activation"} <= model.settings.keys()
     assert model.settings["max_discharge_current"].special == {0: "off"}
     assert [rule.id for rule in model.mode_rules] == ["fault_mode", "standby_only"]
-    assert model.never_write[0] == (100, 109) and (344, 350) in model.never_write
+    assert model.specifics.never_write[0] == (100, 109) and (344, 350) in model.specifics.never_write
 
 
 def test_locations_know_their_block(shipped: Docs) -> None:
     """Every channel, setting and status word carries the key of the block that holds it."""
-    model = build_catalogue(shipped).models["cvte_3ku_6k5"]
+    model = build_catalogue(shipped, EXTENSIONS).models["cvte_3ku_6k5"]
     assert model.channels["pv_power"].block == "pv_total"
     assert model.settings["battery_type"].block == "battery_info"
     assert {word.key: word.block for word in model.status} == {"fault": "status_grid", "warning": "status_grid"}
@@ -174,12 +175,12 @@ def _reordered(value: Any) -> Any:
 
 def test_the_digest_is_stable_under_key_order(shipped: Docs) -> None:
     """Reordering the keys of every object changes no digest; a changed value changes the profile's digest."""
-    first, again = build_catalogue(shipped), build_catalogue({name: _reordered(doc) for name, doc in shipped.items()})
+    first, again = build_catalogue(shipped, EXTENSIONS), build_catalogue({name: _reordered(doc) for name, doc in shipped.items()}, EXTENSIONS)
     assert {k: p.digest for k, p in first.models.items()} == {k: p.digest for k, p in again.models.items()}
     assert all(len(p.digest) == 64 for p in (*first.families.values(), *first.models.values()))
     changed = copy.deepcopy(shipped)
     changed[M1]["naming"]["model"] = "ANL-4200T-24L-W · B"
-    other = build_catalogue(changed)
+    other = build_catalogue(changed, EXTENSIONS)
     assert other.models["anl_4200t_24l_w"].digest != first.models["anl_4200t_24l_w"].digest
     assert other.models["anj_4000w_24v_p1"].digest == first.models["anj_4000w_24v_p1"].digest
 
@@ -210,7 +211,7 @@ CASES: list[tuple[str, Callable[[Docs], None], str]] = [
     ("unknown nested field", _set(f"{CVTE}:grid.colour", 1), "cvte_3ku_v1: V1 document.grid.colour: unknown field"),
     ("wrong type", _set(f"{CVTE}:timing.status_s", "15"),
      "cvte_3ku_v1: V1 document.timing.status_s: must be of type num"),
-    ("missing field", _set(f"{CVTE}:link", {"baudrate": 9600}), "cvte_3ku_v1: V1 document.link.bytesize: missing"),
+    ("missing field", _set(f"{CVTE}:link", {"baudrate": 9600}), "cvte_3ku_v1: V1 link: needs a known parity"),
     ("link stop bits", _set(f"{CVTE}:link.stopbits", 3), "cvte_3ku_v1: V1 link: needs a known parity"),
     ("link unit id", _set(f"{SMG}:link.device_id", 248), "smg_classic_v1: V1 link: needs a known parity"),
     ("link parity", _set(f"{SMG}:link.parity", "n"), "smg_classic_v1: V1 link: needs a known parity"),
@@ -313,7 +314,7 @@ CASES: list[tuple[str, Callable[[Docs], None], str]] = [
     ("full fallback", _set(f"{CVTE}:identity.fallbacks", [{"support": "full", "reason": "unverified_family"}]),
      "cvte_3ku_v1: V10 identity.fallbacks"),
     ("serial field", _set(f"{CVTE}:identity.fields.serial", {"u16": 0}),
-     "V10 identity.fields.serial: the serial is an ascii identity field"),
+     "V10 identity.fields.serial: the serial is a text identity field"),
     ("identity vocabulary", _set(f"{CVTE}:identity.fields.hw_rev", {"u16": 57}),
      "V10 identity.fields.hw_rev: is no identity field name: serial, model_code, variant, rated_power_w"),
     ("match fields", _set(f"{CVTE_MODEL}:match", {"model_code": [0]}),
@@ -350,10 +351,10 @@ CASES: list[tuple[str, Callable[[Docs], None], str]] = [
 def test_each_rule_reports_its_problem(docs: Docs, mutate: Callable[[Docs], None], expected: str) -> None:
     """Every rule of DEVELOPING §4.5 fires on a document that breaks it, and build_catalogue refuses the catalogue."""
     mutate(docs)
-    found = problems(docs)
+    found = problems(docs, EXTENSIONS)
     assert any(expected in problem for problem in found), "\n".join(found)
     with pytest.raises(CatalogueError) as info:
-        build_catalogue(docs)
+        build_catalogue(docs, EXTENSIONS)
     assert info.value.problems == found
 
 
@@ -363,14 +364,14 @@ def test_every_problem_is_reported_at_once(docs: Docs) -> None:
     _set(f"{M1}:timing", {"response_timeout_s": 3.0})(docs)                           # V11, Model 1
     _set(f"{M2}:settings.soc_cutoff.write.verified", "nobody")(docs)                  # V6, Model 2
     _set(f"{SMG}:timing.verify_deadline_s", 4.9)(docs)                                # V12, SMG family
-    found = problems(docs)
+    found = problems(docs, EXTENSIONS)
     for expected in ("cvte_3ku_v1: V1 document.timing.status_s", "smg_classic_v1: V12 timing.verify_deadline_s",
                      "anl_4200t_24l_w: V11 timing.response_timeout_s", "anj_4000w_24v_p1: V6 settings.soc_cutoff"):
         assert sum(problem.startswith(expected) for problem in found) >= 1, (expected, found)
     assert not any(p.startswith(("cvte_3ku_6k5:", "anj_4000w_24v_p1: V12")) for p in found), found
     assert len(found) == len(set(found))
     with pytest.raises(CatalogueError) as info:
-        build_catalogue(docs)
+        build_catalogue(docs, EXTENSIONS)
     assert info.value.problems == found and str(info.value) == "; ".join(found)
 
 
@@ -378,5 +379,5 @@ def test_a_broken_document_is_refused_without_breaking_the_others(docs: Docs) ->
     """A document that is no object, or lacks its kind and id, is one problem; problems() never raises."""
     docs["models/broken.json"] = {"kind": "model"}
     docs["models/list.json"] = ["not", "an", "object"]               # type: ignore[assignment]
-    assert problems(docs) == ("models/broken.json: V1 document: needs the kind family or model, and an id",
+    assert problems(docs, EXTENSIONS) == ("models/broken.json: V1 document: needs the kind family or model, and an id",
                               "models/list.json: V1 document: needs the kind family or model, and an id")

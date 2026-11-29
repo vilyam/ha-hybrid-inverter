@@ -27,18 +27,24 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.canon import CANON
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, problems
-from custom_components.hybrid_inverter.core.effects import PlannedRequest, ReadRegisters
-from custom_components.hybrid_inverter.core.engine import ENGINES, channel_value, location_raw
+from custom_components.hybrid_inverter.core.effects import PlannedRequest
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
+from custom_components.hybrid_inverter.core.engine import channel_value
+from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import location_raw
 from custom_components.hybrid_inverter.core.entities import build_specs, value, wanted_registry
 from custom_components.hybrid_inverter.core.guard import decode_setting, encode
 from custom_components.hybrid_inverter.core.expr import evaluate
-from custom_components.hybrid_inverter.core.profile import Profile, Reg, SettingSpec
+from custom_components.hybrid_inverter.core.profile import Profile, SettingSpec
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.core.specs import EntitySpec, FromChannel, FromSetting, FromStatus
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, IdentityKind, InstallFacts, LinkKind,
                                                           LinkState, Snapshot)
-from custom_components.hybrid_inverter.core.types import Codec, ControlLevel, Numbering, Platform, SupportLevel, Value
+from custom_components.hybrid_inverter.core.types import ControlLevel, Numbering, Platform, SupportLevel, Value
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import fixtures_of, responses
@@ -48,7 +54,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "custom_components" / "hybrid_inverter"
 FIXTURES = ROOT / "tests" / "fixtures"
 DOCUMENTS = read_profile_documents(PACKAGE / "profiles")
-CATALOGUE = build_catalogue(DOCUMENTS)
+CATALOGUE = build_catalogue(DOCUMENTS, EXTENSIONS)
 PROFILES: Mapping[str, Profile] = MappingProxyType({**CATALOGUE.families, **CATALOGUE.models})
 PROFILE_IDS = sorted(PROFILES)
 TEXTS = {lang: json.loads((PACKAGE / "translations" / f"{lang}.json").read_text(encoding="utf-8"))
@@ -94,7 +100,7 @@ def test_it_validates_with_its_familys_document_alone(profile_id: str) -> None:
     profile = PROFILES[profile_id]
     own = {path: doc for path, doc in DOCUMENTS.items() if doc["id"] in {profile.family_id, profile.id}}
     assert len(own) == (1 if profile.id == profile.family_id else 2)
-    assert problems(own) == ()
+    assert problems(own, EXTENSIONS) == ()
 
 
 @pytest.mark.parametrize("profile_id", PROFILE_IDS)

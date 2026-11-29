@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.hybrid_inverter.core.canon import SERIAL
-from custom_components.hybrid_inverter.core.engine import ascii_words
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
 from tests.support.fixtures import shipped_catalogue
 
 from . import ROOT, SKIP_DIRS, walk

@@ -24,15 +24,17 @@ from homeassistant.helpers import issue_registry as ir
 from modbus_connection.mock import MockModbusUnit
 
 import custom_components.hybrid_inverter as package
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import SerialLink
 from custom_components.hybrid_inverter import ha_port
 from custom_components.hybrid_inverter.const import DOMAIN, STORE_KEY
 from custom_components.hybrid_inverter.core.canon import UNRECORDED
-from custom_components.hybrid_inverter.core.state import LinkSpec, Refusal, WriteResult
-from custom_components.hybrid_inverter.core.types import (ActionKind, Actor, ControlLevel, Platform,
-                                                          RefusalReason, RejectMeaning, TransportKind, Verdict)
+from custom_components.hybrid_inverter.core.state import Refusal, WriteResult
+from custom_components.hybrid_inverter.core.types import (ActionKind, Actor, ControlLevel, Platform, RefusalReason,
+                                                          RejectMeaning, Verdict)
 from custom_components.hybrid_inverter.runtime import (export_folder, live_runtime, raise_for,
                                                        resolve_actor)
-from custom_components.hybrid_inverter.shell.port import link_params
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from tests.glue import scenarios_runtime as sc
 from tests.glue import stubs_runtime as stubs
 from tests.glue import stubs_kernel
@@ -48,9 +50,9 @@ class StubHarness:
         """Bind the instance and the clock the runtime is patched to use."""
         self.hass, self.clock = hass, clock
 
-    def unit(self, link: LinkSpec) -> MockModbusUnit:
+    def unit(self, link: Link) -> MockModbusUnit:
         """The device behind a link: the stub modbus connection of its endpoint, its unit id."""
-        return stubs.mock_connection(self.hass, link_params(link)).for_unit(link.device_id)
+        return stubs.mock_connection(self.hass, TRANSPORTS[link.transport].params(link)).for_unit(link.device_id)
 
     def _store_path(self, entry_id: str) -> Path:
         return Path(self.hass.config.path(stubs.STORAGE_DIR, STORE_KEY.format(entry_id=entry_id)))
@@ -185,7 +187,7 @@ async def test_a_damaged_catalogue_fails_setup_translated(h: StubHarness, monkey
 async def test_other_line_settings_on_a_held_port_conflict(h: StubHarness) -> None:
     """A second entry on a held port with another speed: link_settings_conflict (HA's device_in_use)."""
     await sc.add(h, "smg_m1")
-    other = sc.plan("smg_m2", link=LinkSpec(TransportKind.SERIAL, 2, port=sc.PORT, baudrate=19200))
+    other = sc.plan("smg_m2", link=SerialLink(2, port=sc.PORT, baudrate=19200))
     entry = await h.async_add(other.data, other.options, unique_id=other.unique_id, title=other.title)
     assert entry.error_reason_translation_key == "link_settings_conflict"
     record = ha_port.endpoint_record(h.hass, other.link)
@@ -201,7 +203,8 @@ async def test_endpoint_holders_and_probe_timing(h: StubHarness) -> None:
     await h.hass.config_entries.async_unload(entry.entry_id)
     assert not record.holders and record.timing is None
     assert ha_port.probe_timing(record, (2.0, 0.25)) == (2.0, 0.25)
-    async with ha_port.temporary_unit(h.hass, found.link) as unit:
+    async with ha_port.probe_host(h.hass).modbus_unit(TRANSPORTS[found.link.transport].params(found.link),
+                                                      found.link.device_id) as unit:
         assert unit is h.unit(found.link)
 
 

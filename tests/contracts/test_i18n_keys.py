@@ -9,12 +9,17 @@ from types import MappingProxyType
 import pytest
 
 from custom_components.hybrid_inverter.core import i18n, keys, tables
-from custom_components.hybrid_inverter.core.i18n import STATIC_KEYS
-from custom_components.hybrid_inverter.core.profile import EnumMap, Reg, SettingSpec
+from custom_components.hybrid_inverter.core.i18n import STATIC_KEYS as NEUTRAL_KEYS, extension_keys
+from custom_components.hybrid_inverter.core.profile import EnumMap, SettingSpec
 from custom_components.hybrid_inverter.core.state import ActionResult, Refusal, WriteResult
 from custom_components.hybrid_inverter.core.types import (ActionKind, ControlLevel, FlowError, Instant, IssueKind,
                                                           Kind, LinkDownCause, LockReason, Platform, RefusalReason,
                                                           RejectMeaning, SupportLevel, Verdict)
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
+from custom_components.hybrid_inverter.extensions import TRANSPORTS as SHIPPED
+
+# the keys the shipped integration renders: the engine- and transport-neutral ones and each transport's own
+STATIC_KEYS = NEUTRAL_KEYS | extension_keys(SHIPPED.values())
 
 # hassfest's translation-key pattern (script/hassfest/translations.py)
 RE_TRANSLATION_KEY = re.compile(r"^(?!.+[_-]{2})(?![_-])[a-z0-9-_]+(?<![_-])$")
@@ -267,7 +272,9 @@ def test_static_keys_cover_every_rendered_flow_step(name: str) -> None:
 def test_static_keys_cover_errors_issues_selectors_and_exceptions() -> None:
     options_errors = {FlowError.CONSENT_REQUIRED, FlowError.NO_COUNTERS, FlowError.INVALID_WINDOW}
     assert {k for k in STATIC_KEYS if k.startswith("config.error.")} == {
-        f"config.error.{e}" for e in FlowError if e not in options_errors}
+        f"config.error.{e}" for e in FlowError if e not in options_errors} | {
+        f"config.error.{e}" for transport in SHIPPED.values() for e in transport.errors}
+    assert not {k for k in NEUTRAL_KEYS if k.startswith(("config.step.user.menu_options", "selector.parity"))}
     assert {k for k in STATIC_KEYS if k.startswith("options.error.")} == {f"options.error.{e}" for e in options_errors}
     assert {"config.abort.already_configured", "device.inverter.name", "title"} <= STATIC_KEYS
     assert "config.abort.already_in_progress" not in STATIC_KEYS       # Home Assistant's own text

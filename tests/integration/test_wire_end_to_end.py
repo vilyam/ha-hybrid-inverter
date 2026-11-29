@@ -22,17 +22,20 @@ import pytest
 from modbus_connection import ModbusUnit
 from modbus_connection.tmodbus import ModbusConnection
 
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.entities import build_specs
 from custom_components.hybrid_inverter.core.profile import Catalogue
-from custom_components.hybrid_inverter.core.state import (BlockKind, IdentityKind, LinkKind, LinkSpec, LockKind,
-                                                          RequestRecord, Snapshot)
-from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, FlowError, LinkError, Platform,
-                                                          RefusalReason, RejectMeaning, SupportLevel, TransportKind,
-                                                          Verdict)
+from custom_components.hybrid_inverter.core.state import (BlockKind, IdentityKind, LinkKind, LockKind, RequestRecord,
+                                                          Snapshot)
+from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, LinkError, Platform,
+                                                          RefusalReason, RejectMeaning, SupportLevel, Verdict)
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from custom_components.hybrid_inverter.shell.clock import SystemClock
-from custom_components.hybrid_inverter.shell.port import EndpointRecord, link_params
+from custom_components.hybrid_inverter.shell.port import EndpointRecord
 from tests.integration.test_end_to_end import (CATALOGUE, PRIORITY, UNITS, Inverter, compose, decoded, new_entry,
                                                probe, rendered, write_request)
 from tests.support.simulator import Simulator
@@ -116,16 +119,16 @@ class Cable:
             sink.close()
 
 
-def link_to(port: int) -> LinkSpec:
+def link_to(port: int) -> Link:
     """RTU over TCP to a loopback port."""
-    return LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="127.0.0.1", tcp_port=port)
+    return RtuOverTcpLink(1, host="127.0.0.1", tcp_port=port)
 
 
 @contextlib.asynccontextmanager
 async def wired(fixture: str) -> AsyncIterator[tuple[Simulator, Cable, ModbusUnit]]:
     """The fixture's simulator, a cable to it, and our unit on a shared connection through the cable."""
     async with Simulator(fixture) as sim, Cable(int(sim.url.rsplit(":", 1)[1])) as cable:
-        connection = ModbusConnection(link_params(link_to(cable.port)))
+        connection = ModbusConnection(TRANSPORTS["rtu_over_tcp"].params(link_to(cable.port)))
         try:
             yield sim, cable, connection.for_unit(1)
         finally:
@@ -198,7 +201,7 @@ async def test_a_silent_port_is_reported_as_no_modbus_answer() -> None:
     async with wired("smg_m1") as (sim, cable, unit):
         cable.muted = True
         outcome = await probe(unit, link_to(cable.port), CLOCK, EndpointRecord(), timing=FAST)
-    assert (outcome.kind, outcome.error) == ("failed", FlowError.NO_MODBUS_TCP)
+    assert (outcome.kind, outcome.error) == ("failed", "no_modbus_tcp")
 
 
 async def test_a_unit_that_falls_silent_shows_unavailable_and_returns() -> None:
@@ -253,7 +256,7 @@ def _permissive() -> Catalogue:
     model = next(doc for doc in documents.values() if doc["id"] == "anj_4000w_24v_p1")
     setting = next(s for s in model["settings"] if s["key"] == "max_discharge_current")
     setting["write"]["range"]["max"] = 900
-    return build_catalogue(documents)
+    return build_catalogue(documents, EXTENSIONS)
 
 
 async def test_a_write_the_profile_allows_and_the_inverter_refuses_is_rejected() -> None:
@@ -315,7 +318,7 @@ async def test_an_smg_unit_of_another_map_runs_for_diagnostics_only() -> None:
     specs = build_specs(profile, inverter.ctx.support, ControlLevel.MONITOR, inverter.facts)
     assert [(s.platform, s.key) for s in specs] == [(Platform.BINARY_SENSOR, "link")]
     identity = {block.start for block in profile.identity.blocks}
-    assert {record.address for record in made(snap, start)} == identity
+    assert {record.request["address"] for record in made(snap, start)} == identity
     assert snap.state.identity.kind == IdentityKind.CONFIRMED
     assert set(dump) == {b.key for b in (*profile.identity.blocks, *profile.blocks, *profile.probe_blocks)}
 
@@ -348,7 +351,7 @@ async def test_a_link_cut_in_the_middle_of_a_poll_comes_back_as_a_new_session() 
     assert (confirmed.state.identity.kind, confirmed.state.link.kind) == (IdentityKind.CONFIRMED, LinkKind.UP)
     assert confirmed.state.values[key] == pytest.approx(old + 10 * channel.scale)
     identity = {block.start for block in inverter.ctx.profile.identity.blocks}
-    assert identity <= {record.address for record in made(confirmed, reconnected)}
+    assert identity <= {record.request["address"] for record in made(confirmed, reconnected)}
 
 
 async def _until(done: Callable[[], object]) -> None:

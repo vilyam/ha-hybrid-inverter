@@ -6,10 +6,16 @@ from types import MappingProxyType
 
 import pytest
 
-from custom_components.hybrid_inverter.core.effects import PlannedRequest, ReadRegisters, WriteRegisters
-from custom_components.hybrid_inverter.core.engine import ENGINES, MODBUS_BLOCKS, ascii_text, ascii_words, scaled
-from custom_components.hybrid_inverter.core.profile import Profile, Reg, SettingSpec
-from custom_components.hybrid_inverter.core.types import Codec, Kind
+from custom_components.hybrid_inverter.core.effects import PlannedRequest
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
+from custom_components.hybrid_inverter.core.engine import scaled
+from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_text, ascii_words
+from custom_components.hybrid_inverter.core.profile import Profile, SettingSpec
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
+from custom_components.hybrid_inverter.core.types import Kind
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from tests.support.builders import fixture_regs
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.fixtures import shipped_profile

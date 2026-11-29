@@ -1,10 +1,12 @@
-"""INV1: the per-directory import allow-list and the purity of core/, checked on the AST.
+"""INV1: the per-directory import allow-list and the purity of core/ and engines/, checked on the AST.
 
 - core/ imports only PURE (standard-library modules without I/O, clock, entropy or process access) and core.*;
   it calls no I/O, clock or code-loading builtin, never awaits, keeps no global state, and declares coroutines
   only in Protocol classes (the protocols the shell implements).
-- shell/ adds SHELL_ADDS (the event loop, logging, files, the clock, ids and the Modbus library), never
-  homeassistant, and loads no code dynamically.
+- engines/ (the device protocols) follow core/'s rules and import core.* and engines.* only.
+- shell/ adds SHELL_ADDS (the event loop, logging, files, the clock, ids, introspection for the log decorators and
+  the Modbus library), never homeassistant, and loads no code dynamically; it imports core.* and shell.* only.
+- transports/ follow shell/'s rules and import core.*, shell.*, engines.* (the requests they map) and transports.*.
 - the glue may import everything. Relative imports resolve to their ring.
 - nothing in the package imports the simulator or test tooling, and no test or tool needs hypothesis, PIL or PyYAML.
 """
@@ -22,7 +24,12 @@ PURE = frozenset({"__future__", "abc", "base64", "binascii", "bisect", "collecti
                   "hashlib", "heapq", "ipaddress", "itertools", "json", "math", "numbers", "operator", "re",
                   "statistics", "string", "struct", "textwrap", "types", "typing", "unicodedata", "urllib.parse",
                   "zlib"})
-SHELL_ADDS = frozenset({"asyncio", "logging", "pathlib", "time", "uuid", "modbus_connection"})
+SHELL_ADDS = frozenset({"asyncio", "inspect", "logging", "pathlib", "time", "uuid", "modbus_connection"})
+# what each ring's modules may import of the package, and which rings are pure (core/'s rules)
+LANDS: dict[str, frozenset[str]] = {"core": frozenset({"core"}), "engines": frozenset({"core", "engines"}),
+                                    "shell": frozenset({"core", "shell"}),
+                                    "transports": frozenset({"core", "shell", "engines", "transports"})}
+PURE_RINGS = frozenset({"core", "engines"})
 CODE_LOADING = frozenset({"exec", "eval", "compile", "__import__", "breakpoint", "input", "print"})
 CORE_BUILTINS = CODE_LOADING | {"open"}
 CLOCK_CALLS = frozenset({"now", "utcnow", "today"})
@@ -76,15 +83,14 @@ def import_problem(ring: list[str], module: str, names: tuple[str, ...]) -> str 
     landed = ring_of(module)
     if module.split(".")[0] in NEVER_IN_PACKAGE:
         return "never imported by the package"
-    if not ring or ring[0] not in ("core", "shell"):
+    if not ring or ring[0] not in LANDS:
         return None
+    own = ring[0]
     if landed is not None:
-        if ring[0] == "core":
-            return None if landed == "core" else "core imports only core.*"
-        return None if landed in ("core", "shell") else "shell never imports the glue"
-    if ring[0] == "core":
-        return None if permitted(module, names, PURE) else "core imports only PURE"
-    return None if permitted(module, names, PURE | SHELL_ADDS) else "shell imports only PURE and SHELL_ADDS"
+        return None if landed in LANDS[own] else f"{own} imports only " + ", ".join(sorted(LANDS[own]))
+    if own in PURE_RINGS:
+        return None if permitted(module, names, PURE) else f"{own} imports only PURE"
+    return None if permitted(module, names, PURE | SHELL_ADDS) else f"{own} imports only PURE and SHELL_ADDS"
 
 
 def _protocol_coroutines(tree: ast.Module) -> set[ast.AST]:
@@ -107,10 +113,11 @@ def _call_problem(node: ast.Call, builtins: frozenset[str], core: bool) -> str |
 
 
 def code_problems(ring: list[str], tree: ast.Module) -> list[tuple[int, str]]:
-    """(line, why) for every call or statement the ring may not use (core: purity; shell: no code loading)."""
-    if not ring or ring[0] not in ("core", "shell"):
+    """(line, why) for every call or statement the ring may not use (core, engines: purity; shell, transports: no
+    code loading)."""
+    if not ring or ring[0] not in LANDS:
         return []
-    core = ring[0] == "core"
+    core = ring[0] in PURE_RINGS
     builtins = CORE_BUILTINS if core else CODE_LOADING
     protocol = _protocol_coroutines(tree) if core else set()
     found: list[tuple[int, str]] = []
@@ -152,8 +159,11 @@ def test_package_layering() -> None:
     ("core", "async def f():\n    pass"), ("core", "def f(x):\n    return eval(x)"),
     ("shell", "import socket"), ("shell", "import subprocess"), ("shell", "import threading"),
     ("shell", "import importlib"), ("shell", "import homeassistant"), ("shell", "m = __import__('homeassistant')"),
-    ("shell", "from .. import sensor"), ("shell", "import pymodbus"),
-], ids=lambda value: value if value in ("core", "shell") else value.splitlines()[-1].strip()[:40])
+    ("shell", "from .. import sensor"), ("shell", "import pymodbus"), ("shell", "from ..engines import modbus_blocks"),
+    ("shell", "from ..transports import ha_modbus"), ("engines", "import asyncio"), ("engines", "from ..shell import port"),
+    ("engines", "from ..transports import collector"), ("engines", "async def f():\n    pass"),
+    ("transports", "import homeassistant"), ("transports", "from .. import sensor"), ("transports", "import socket"),
+], ids=lambda value: value if value in LANDS else value.splitlines()[-1].strip()[:40])
 def test_the_rules_catch_each_kind_of_violation(ring: str, source: str) -> None:
     """Each forbidden import, call or statement is reported (a self-test of the rules above)."""
     tree = ast.parse(source)
@@ -169,7 +179,10 @@ def test_the_rules_catch_each_kind_of_violation(ring: str, source: str) -> None:
     ("core", "def f(ctx):\n    return ctx.now"),
     ("shell", "import asyncio, logging, time, uuid, json, errno\nfrom pathlib import Path\nimport modbus_connection"),
     ("shell", "from ..core.effects import Port\nwith open('profiles.json') as f:\n    pass"),
-], ids=["core-pure", "core-tz-aware", "core-protocol", "core-field-now", "shell-adds", "shell-core-and-files"])
+    ("engines", "from ..core.engine import Engine\nfrom . import rtu"),
+    ("transports", "import asyncio, inspect\nfrom ..engines.modbus_blocks import registers\nfrom ..shell.carrier import Carrier"),
+], ids=["core-pure", "core-tz-aware", "core-protocol", "core-field-now", "shell-adds", "shell-core-and-files",
+        "engines-core-and-own", "transports-shell-and-engines"])
 def test_the_rules_allow_what_the_ring_may_use(ring: str, source: str) -> None:
     """What a ring may use passes (a self-test of the rules above)."""
     tree = ast.parse(source)

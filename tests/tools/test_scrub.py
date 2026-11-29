@@ -10,14 +10,15 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.canon import SERIAL
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
-from custom_components.hybrid_inverter.core.engine import ascii_text, ascii_words
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_text, ascii_words
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "scrub.py"
-CATALOGUE = build_catalogue(read_profile_documents(ROOT / "custom_components" / "hybrid_inverter" / "profiles"))
+CATALOGUE = build_catalogue(read_profile_documents(ROOT / "custom_components" / "hybrid_inverter" / "profiles"), EXTENSIONS)
 # fixture, its profile, and a made-up serial in the family's real format (never a real unit's)
 CASES = {"smg": ("smg_m1", "anl_4200t_24l_w", "73015624098813"), "cvte": ("cvte_6k5", "cvte_3ku_6k5", "Q1234r56789012")}
 

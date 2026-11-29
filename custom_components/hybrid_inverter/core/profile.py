@@ -1,35 +1,24 @@
-"""The profile schema: a family, or a model merged onto its family, as frozen values."""
+"""The profile schema: a family, or a model merged onto its family, as frozen values.
+
+What a block reads and where a value sits belong to the family's engine (core/engine.py): a block is the engine's
+own `Block` subclass and a location its own `Location`; everything else here is the same for every engine.
+"""
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from .canon import daily_key
 from .expr import Pred
-from .types import (BatterySource, Cadence, Cap, Codec, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
-                    SupportReason, Tier, TransportKind)
+from .types import (BatterySource, Cadence, Cap, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
+                    SupportReason, Tier)
+
+if TYPE_CHECKING:
+    from .engine import Location
 
 _NO_SPECIALS: Mapping[int, str] = MappingProxyType({})
-
-
-@dataclass(frozen=True, slots=True)
-class Reg:
-    """A location: u32 has `address` = high word and `low` = low-word address (its `words` stays 1); ascii has
-    `words` registers."""
-
-    address: int
-    codec: Codec = Codec.U16
-    words: int = 1
-    low: int | None = None
-
-    @property
-    def addresses(self) -> tuple[int, ...]:
-        """Every register the location reads: a u32's high and low word, an ascii text's words, else its one."""
-        if self.codec == Codec.U32 and self.low is not None:
-            return self.address, self.low
-        return tuple(range(self.address, self.address + (self.words if self.codec == Codec.ASCII else 1)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,11 +33,9 @@ class Source:
 
 @dataclass(frozen=True, slots=True)
 class Block:
-    """A block read as one FC03 request."""
+    """A block: what one request reads; what it reads is in the engine's subclass."""
 
     key: str
-    start: int
-    count: int
     cadence: Cadence
     optional: bool = False
     canary: Pred | None = None
@@ -81,7 +68,7 @@ class ChannelSpec:
     """A live value: engineering value = raw x scale."""
 
     key: str
-    at: Reg
+    at: Location
     block: str
     scale: float = 1.0
     enum: str | None = None
@@ -113,10 +100,10 @@ class WritePolicy:
 
 @dataclass(frozen=True, slots=True)
 class SettingSpec:
-    """A setting register; `special` maps raws outside the range to slugs."""
+    """A setting; `special` maps raws outside the range to slugs."""
 
     key: str
-    at: Reg
+    at: Location
     block: str
     kind: Kind
     scale: float = 1.0
@@ -131,7 +118,7 @@ class StatusWord:
     """A fault or warning word; `bits` are in importance order."""
 
     key: Literal["fault", "warning"]
-    at: Reg
+    at: Location
     block: str
     numbering: Numbering
     bits: tuple[tuple[int, str], ...]
@@ -238,7 +225,7 @@ class Timing:
 
     message_spacing_s: float
     response_timeout_s: float
-    transport_allowance_s: Mapping[TransportKind, float]
+    transport_allowance_s: Mapping[str, float]        # by transport kind
     quiet_after_failure_s: float | None          # None: the link timeout
     settle_s: float
     readback_attempts: int
@@ -251,7 +238,7 @@ class Timing:
     max_slow_per_cycle: int
     healthy_cycle_s: float
 
-    def link_timeout(self, transport: TransportKind) -> float:
+    def link_timeout(self, transport: str) -> float:
         """The response timeout plus the transport's allowance: what one request may take (§7.3)."""
         return self.response_timeout_s + self.transport_allowance_s[transport]
 
@@ -265,7 +252,7 @@ class IdField:
     """An identity field and its location."""
 
     name: str
-    at: Reg
+    at: Location
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,14 +279,11 @@ class IdentityPlan:
 
 @dataclass(frozen=True, slots=True)
 class LinkDefaults:
-    """The family's line settings and gateway ports."""
+    """The family's link defaults: the transports' fields (`values`, by field key) and each port-taking
+    transport's default port (`ports`, by transport kind); each transport reads its own (Transport.defaults)."""
 
-    baudrate: int
-    bytesize: int
-    parity: str
-    stopbits: int
-    device_id: int
-    tcp_ports: Mapping[TransportKind, int]
+    values: Mapping[str, int | str]
+    ports: Mapping[str, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,7 +332,7 @@ class Profile:
     support: SupportLevel | None
     engine: str
     probe_order: int
-    transports: frozenset[TransportKind]
+    transports: frozenset[str]                     # the kinds of the transports it may be reached over
     sources: tuple[Source, ...]
     naming: Naming
     hardware: Hardware | None
@@ -368,8 +352,9 @@ class Profile:
     grid: GridPolicy
     energy: EnergyPolicy
     exceptions: Mapping[int, RejectMeaning]
-    never_write: tuple[tuple[int, int], ...]
     warnings_without_pv: frozenset[str]
+    specifics: object = None                       # the engine's own part (Engine.specifics)
+    unwritable: frozenset[str] = frozenset()       # the settings the engine never writes (Engine.unwritable)
 
     @property
     def every_block(self) -> tuple[Block, ...]:

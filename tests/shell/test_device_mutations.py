@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from custom_components.hybrid_inverter.core.effects import (Check, DeviceLocked, Shutdown, TxOk, WriteInput,
-                                                             WriteRegisters)
+from custom_components.hybrid_inverter.core.effects import Check, DeviceLocked, Shutdown, TxOk, WriteInput
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import WriteRegisters
 from custom_components.hybrid_inverter.core.state import WriteCtx, WriteState
 from custom_components.hybrid_inverter.core.types import LinkError, LockReason, RefusalReason, Verdict
 from tests.shell.fakes import BLOCK, LIVE, FakeOps, Harness, bounded, fc16, harness, settle

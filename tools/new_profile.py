@@ -22,10 +22,12 @@ if __name__ == "__main__":
     from _core import bootstrap
     bootstrap()
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue  # noqa: E402
-from custom_components.hybrid_inverter.core.engine import location_raw  # noqa: E402
-from custom_components.hybrid_inverter.core.profile import CatalogueError, Profile, Reg  # noqa: E402
-from custom_components.hybrid_inverter.core.types import Codec  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import location_raw  # noqa: E402
+from custom_components.hybrid_inverter.core.profile import CatalogueError, Profile  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec  # noqa: E402
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
 
 PROFILES = Path(__file__).resolve().parents[1] / "custom_components" / "hybrid_inverter" / "profiles"
@@ -63,14 +65,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     out = args.out or PROFILES / "models" / f"{args.model_id}.json"
     docs = read_profile_documents(PROFILES)
-    family = build_catalogue(docs).families.get(args.family)
+    family = build_catalogue(docs, EXTENSIONS).families.get(args.family)
     holding = json.loads(args.fixture.read_text(encoding="utf-8")).get("holding", {})
     registers = {int(address): int(value) for address, value in holding.items()}
     try:
         if family is None or not MODEL_ID.fullmatch(args.model_id) or out.exists():
             raise ValueError(f"needs a shipped family, a model id of a-z, 0-9 and '_', and a new file ({out})")
         document = stub(family, args.model_id, args.manufacturer, args.model, registers)
-        build_catalogue({**docs, f"models/{args.model_id}.json": document})
+        build_catalogue({**docs, f"models/{args.model_id}.json": document}, EXTENSIONS)
     except KeyError as err:
         print(f"the fixture lacks register {err}")
         return 1

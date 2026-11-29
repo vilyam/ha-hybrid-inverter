@@ -6,7 +6,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
-from .effects import Effect, Persist, PlannedRequest, ReadRegisters, TxFailed, TxOk, TxResult
+from .effects import Effect, Persist, PlannedRequest, TxFailed, TxOk, TxResult
 from .canon import CANON
 from .energy import energy_step, source_channels, source_power
 from .grid import grid_step, presence
@@ -179,12 +179,11 @@ def _merge(old: Mapping[str, Any], new: Mapping[str, Any]) -> Mapping[str, Any]:
     return MappingProxyType({**old, **new}) if new else old
 
 
-def _request_record(r: TxResult) -> RequestRecord:
-    request = r.request
-    count = request.count if isinstance(request, ReadRegisters) else len(request.values)
-    fc = 3 if isinstance(request, ReadRegisters) else 16
+def _request_record(r: TxResult, ctx: Ctx) -> RequestRecord:
+    """One request of the diagnostics ring, as the engine describes it."""
     result, code = ("ok", None) if isinstance(r, TxOk) else (str(r.error), r.code)
-    return RequestRecord(r.at.mono, fc, request.address, count, result, code, round(r.took_s * 1000))
+    return RequestRecord(r.at.mono, MappingProxyType(dict(ctx.engine.describe(r.request))), result, code,
+                         round(r.took_s * 1000))
 
 
 def _reduce(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day: LocalDay, ctx: Ctx,
@@ -210,7 +209,7 @@ def _reduce(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day
     save = grid_saved or energy_changed and (saved_mono is None or now.mono - saved_mono >= _ENERGY_SAVE_S)
     state = replace(state, seq=state.seq + 1, saved_mono=now.mono if save else saved_mono,
                     shown_energy=state.energy if save else state.shown_energy,
-                    requests=(*state.requests, *map(_request_record, results))[-REQUEST_LOG_CAP:])
+                    requests=(*state.requests, *(_request_record(r, ctx) for r in results))[-REQUEST_LOG_CAP:])
     effects = (*effects, *logs, *((Persist(),) if save else ()))
     return Snapshot(state, (*grid_events, *status_events), now, day), effects, read
 

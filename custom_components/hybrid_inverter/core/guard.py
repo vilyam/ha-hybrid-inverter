@@ -19,7 +19,7 @@ from .canon import CANON
 from .engine import scaled
 from .i18n import fmt_local_time, fmt_setting, lcd_program
 from .expr import Pred, derive_bounds, evaluate, keys
-from .profile import ChannelSpec, EnumMap, ModeRule, Profile, Reg, Rule, SettingSpec
+from .profile import ChannelSpec, EnumMap, ModeRule, Profile, Rule, SettingSpec
 from .specs import block_fresh
 from .state import (BlockKind, DeviceState, EffectiveOptions, IdentityKind, LinkKind, LockKind, Refusal, WriteCtx,
                     WriteRequest)
@@ -86,15 +86,11 @@ def decode_setting(spec: SettingSpec, raw: int, enums: Mapping[str, EnumMap]) ->
 
 # ---------------------------------------------------------------- who may write what (DEVELOPING §8.5)
 
-def _in_never_write(at: Reg, profile: Profile) -> bool:
-    """A location inside the family's never-write ranges. V7 keeps every written setting of a loaded catalogue out of
-    them, so this is a deliberate second line of defence on the FC16 path (DEVELOPING §8.2 row 2), not a rule."""
-    return any(first <= word <= last for first, last in profile.never_write for word in at.addresses)
-
-
 def _writable(spec: SettingSpec, profile: Profile) -> bool:
-    """A write policy on a location outside never_write."""
-    return spec.write is not None and not _in_never_write(spec.at, profile)
+    """A write policy on a setting the engine does not refuse (`Profile.unwritable`, the engine's never-write
+    ranges). The engine's rules keep every written setting of a loaded catalogue out of them, so this is a
+    deliberate second line of defence on the write path (DEVELOPING §8.2 row 2), not a rule."""
+    return spec.write is not None and spec.key not in profile.unwritable
 
 
 def automation_writable(spec: SettingSpec) -> bool:

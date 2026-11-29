@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import replace
 from functools import partialmethod
 from typing import Any
 
@@ -23,30 +22,28 @@ from .const import DOMAIN
 from .core.canon import CANON, MODEL_CODE, VARIANT
 from .core.catalogue import profile_of
 from .core.diagnostics import mask_serial
-from .core.entry import entry_data, link_defaults, prefill
+from .core.entry import entry_data
 from .core.flow import ProbeOutcome
 from .core.i18n import NO_VALUE, confirm_variant, flow_error_key, fmt_number
 from .core.identity import rated_power
-from .core.keys import DATA_HAS_PV, DATA_HOST, DATA_PORT
+from .core.keys import DATA_HAS_PV
 from .core.options import defaults
 from .core.profile import CatalogueError, Profile
-from .core.state import EntryView, Identity, InstallFacts, LinkSpec, endpoint_key
-from .core.types import FlowError, TransportKind
-from .flow_forms import async_probe, error_placeholders, form_values, link_from_input, transport_schema
+from .core.state import EntryView, Identity, InstallFacts
+from .core.transport import Link, Transport
+from .core.types import FlowError
+from .extensions import EXTENSIONS
+from .flow_forms import async_probe, error_placeholders, transport_schema
+from .shell.connect import LinkRefused
 from .options_flow import InverterOptionsFlow
 from .runtime import async_catalogue, entry_view
 
 _LOGGER = logging.getLogger(__name__)
-_TRANSPORTS = [str(transport) for transport in TransportKind]
+_TRANSPORTS = list(EXTENSIONS.transports)          # the menu, in the composition root's order
 _UNSUPPORTED_MENU = ["add_for_diagnostics", "finish"]
 _RESULT_STEP = {"probe": "probe_result", "r_probe": "r_result"}
 _HAS_PV = True                         # the confirm step's prefill; an owner without panels unticks it
 _UNKNOWN = ProbeOutcome("failed", FlowError.UNKNOWN, None, None, None, None)
-
-
-def _local(link: LinkSpec) -> bool:
-    """A device path of this host (no URL): the presence check and the by-id alias apply (F3, F4)."""
-    return link.transport == TransportKind.SERIAL and "://" not in (link.port or "")
 
 
 def _model_name(profile: Profile, identity: Identity) -> str:
@@ -73,9 +70,9 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Start on the serial form with nothing probed."""
-        self._transport = TransportKind.SERIAL
+        self._transport: Transport = EXTENSIONS.transports[_TRANSPORTS[0]]
         self._entered: dict[str, Any] | None = None     # the submitted form, shown again with an error
-        self._link: LinkSpec | None = None              # the link the probe reads
+        self._link: Link | None = None                  # the link the probe reads
         self._task: asyncio.Task[ProbeOutcome] | None = None
         self._found = _UNKNOWN                          # the dispatched outcome: confirm and F12 create from it
 
@@ -94,39 +91,33 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         """How the inverter is connected now; the entry keeps running meanwhile."""
         return self.async_show_menu(step_id="reconfigure", menu_options=_TRANSPORTS)
 
-    async def _form(self, transport: TransportKind, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def _form(self, kind: str, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show a transport form, or check what was submitted and start the probe."""
-        self._transport = transport
+        transport = self._transport = EXTENSIONS.transports[kind]
         if user_input is None:
             own = self._own_view()
-            same = own is not None and own.link.transport == transport
-            return await self._show_form(form_values(own.link) if same else None)
+            same = own is not None and own.link.transport == kind
+            return await self._show_form(transport.form_values(own.link) if own is not None and same else None)
         try:
-            link = link_from_input(transport, user_input)
+            link = transport.from_form(user_input)
         except ValueError:                                 # the field the form asks for the address
-            field = DATA_PORT if transport == TransportKind.SERIAL else DATA_HOST
-            return await self._show_form(user_input, {field: flow_error_key(FlowError.INVALID_ADDRESS)})
-        if _local(link):
-            if not await ha_port.async_port_present(self.hass, link.port):
-                return await self._show_form(user_input, {DATA_PORT: flow_error_key(FlowError.PORT_MISSING)}, link)
-            link = replace(link, port=await ha_port.async_canonical_port(self.hass, link.port))
+            return await self._show_form(user_input,
+                                         {transport.address_field: flow_error_key(FlowError.INVALID_ADDRESS)})
+        try:                                               # checked on this host, made stable (F3, F4)
+            link = await ha_port.connector_of(link).prepare(link, ha_port.probe_host(self.hass))
+        except LinkRefused as err:
+            return await self._show_form(user_input, {err.field: flow_error_key(err.error)}, link)
         self._entered, self._link, self._task = user_input, link, None
         return await (self.async_step_r_probe() if self.source == SOURCE_RECONFIGURE else self.async_step_probe())
 
-    # one form per transport, shared by the config flow and Reconfigure
-    async_step_serial = partialmethod(_form, TransportKind.SERIAL)
-    async_step_rtu_over_tcp = partialmethod(_form, TransportKind.RTU_OVER_TCP)
-    async_step_modbus_tcp = partialmethod(_form, TransportKind.MODBUS_TCP)
-    async_step_collector = partialmethod(_form, TransportKind.COLLECTOR)
-
     async def _show_form(self, values: dict[str, Any] | None, errors: dict[str, str] | None = None,
-                         link: LinkSpec | None = None, code: int | None = None) -> ConfigFlowResult:
-        """The transport form again with the values kept; a shared serial port's line settings win (§7.6)."""
-        shared = None if link is None or link.transport != TransportKind.SERIAL else prefill(self._views(), link.port)
+                         link: Link | None = None, code: int | None = None) -> ConfigFlowResult:
+        """The transport form again with the values kept; what another entry on its endpoint fixes wins (§7.6)."""
+        shared = None if link is None else self._transport.prefill(link, [view.link for view in self._views()])
         if values is not None and shared is not None:
-            values = form_values(replace(shared, port=link.port, device_id=link.device_id))
+            values = ha_port.transport_of(shared).form_values(shared)
         schema = transport_schema(self._transport, values, await self._link_defaults())
-        return self.async_show_form(step_id=str(self._transport), data_schema=schema, errors=errors,
+        return self.async_show_form(step_id=self._transport.kind, data_schema=schema, errors=errors,
                                     description_placeholders=error_placeholders(link, code, self._transport))
 
     async def _link_defaults(self) -> dict[str, Any]:
@@ -136,7 +127,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
             catalogue = await async_catalogue(self.hass)
         except CatalogueError:
             return {}
-        return link_defaults(catalogue.families.values(), self._transport)
+        return self._transport.defaults(catalogue.families.values())
 
     def _views(self) -> list[EntryView]:
         """Every readable entry of ours: the line settings that a shared port keeps."""
@@ -201,7 +192,8 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="unsupported")
         own, entry = self._own_view(), self._get_reconfigure_entry()
         facts = InstallFacts(_HAS_PV) if own is None else own.facts
-        data = entry_data(self._link, found.identity, found.family_id, found.resolution.profile_id, facts)
+        data = entry_data(self._link, ha_port.transport_of(self._link), found.identity, found.family_id,
+                          found.resolution.profile_id, facts)
         return self.async_update_reload_and_abort(entry, data_updates=data, title=await self._title(entry, own))
 
     async def _title(self, entry: ConfigEntry, own: EntryView | None) -> str:
@@ -248,7 +240,8 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _create(self, facts: InstallFacts) -> ConfigFlowResult:
         """The entry: the link, the identity and the pins as data; every option stored explicitly (INV21)."""
         found, profile = self._found, await self._profile()
-        data = entry_data(self._link, found.identity, found.family_id, found.resolution.profile_id, facts)
+        data = entry_data(self._link, ha_port.transport_of(self._link), found.identity, found.family_id,
+                          found.resolution.profile_id, facts)
         return self.async_create_entry(title=_model_name(profile, found.identity), data=data,
                                        options=defaults(profile, facts))
 
@@ -259,4 +252,9 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         return {"model_name": _model_name(profile, identity), "model_code": _shown(identity, MODEL_CODE),
                 "variant": _shown(identity, VARIANT), "serial": mask_serial(identity.serial),
                 "rated_power": _rated_power(profile, identity), "profile": profile.id,
-                "port": endpoint_key(self._link)}
+                "port": self._link.endpoint}
+
+
+# one form step per registered transport, shared by the config flow and Reconfigure (HA calls async_step_<kind>)
+for _kind in _TRANSPORTS:
+    setattr(InverterConfigFlow, f"async_step_{_kind}", partialmethod(InverterConfigFlow._form, _kind))

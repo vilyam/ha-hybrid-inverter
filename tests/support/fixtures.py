@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from functools import cache
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.effects import Response
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.identity import classify, resolve
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile
 from custom_components.hybrid_inverter.core.state import Identity, ReadingKind
@@ -26,7 +27,7 @@ REGISTER_FIXTURES = tuple(sorted(path.name.removesuffix(".json") for path in FIX
 @cache
 def shipped_catalogue() -> Catalogue:
     """The shipped catalogue, read once."""
-    return build_catalogue(read_profile_documents(PACKAGE_DIR / "profiles"))
+    return build_catalogue(read_profile_documents(PACKAGE_DIR / "profiles"), EXTENSIONS)
 
 
 def shipped_profile(profile_id: str) -> Profile:

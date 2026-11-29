@@ -26,7 +26,7 @@ _Generated from `custom_components/hybrid_inverter/core/tables.py` by `tools/gen
 | Edge | From | Event | Guard | To | Effects | Flags |
 |---|---|---|---|---|---|---|
 | B1 | `due` | `read_ok` | — | `waiting` | — | — |
-| B2 | `due` | `read_failed` | `optional_02` | `unsupported` | Log | — |
+| B2 | `due` | `read_failed` | `optional_absent` | `unsupported` | Log | — |
 | B3 | `due` | `read_failed` | `device_answered` | `backoff` | — | — |
 | B4 | `due` | `read_failed` | `answered_elsewhere` | `backoff` | — | — |
 | B5 | `due` | `read_failed` | else | `due` | — | — |
@@ -59,7 +59,7 @@ Self-loops flagged `ignore` are left out.
 stateDiagram-v2
     [*] --> due
     due --> waiting: B1 read_ok
-    due --> unsupported: B2 read_failed (optional_02)
+    due --> unsupported: B2 read_failed (optional_absent)
     due --> backoff: B3 read_failed (device_answered), B4 read_failed (answered_elsewhere)
     due --> due: B5 read_failed
     waiting --> due: B7 tick (due_now), B10 force

@@ -9,20 +9,22 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from types import MappingProxyType
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from .budget import writes_today
 from .canon import SERIAL
 from .identity import resolve
-from .keys import DATA_HOST, DATA_IDENTITY, DATA_PORT
-from .profile import Block, Catalogue, Profile
+from .keys import DATA_IDENTITY
+from .profile import Catalogue, Profile
 from .specs import block_fresh
-from .state import Ctx, EntryView, Snapshot
+from .state import Ctx, EntryView, RequestRecord, Snapshot
 from .types import SupportReason
 
 if TYPE_CHECKING:
+    from .transport import Transport
     from .issues import IssueSpec
 
 _REDACTED = "**REDACTED**"
@@ -62,11 +64,11 @@ def _serials(obj: Any, found: set[str]) -> set[str]:
     return found
 
 
-def _redacted(obj: Any, serials: list[str]) -> Any:
+def _redacted(obj: Any, serials: list[str], private: Mapping[str, str]) -> Any:
     if isinstance(obj, Mapping):
-        return {key: _field(key, item, serials) for key, item in obj.items() if key not in _DROPPED}
+        return {key: _field(key, item, serials, private) for key, item in obj.items() if key not in _DROPPED}
     if isinstance(obj, list | tuple):
-        return [_redacted(item, serials) for item in obj]
+        return [_redacted(item, serials, private) for item in obj]
     if isinstance(obj, str):
         for serial in serials:
             obj = obj.replace(serial, mask_serial(serial))
@@ -74,22 +76,29 @@ def _redacted(obj: Any, serials: list[str]) -> Any:
     return obj
 
 
-def _field(key: str, item: Any, serials: list[str]) -> Any:
+def _field(key: str, item: Any, serials: list[str], private: Mapping[str, str]) -> Any:
     if not isinstance(item, str):
-        return _redacted(item, serials)
+        return _redacted(item, serials, private)
     if key in _SERIAL_KEYS:
         return item if item.startswith(_MASK) else mask_serial(item)
-    if key == DATA_HOST:
+    if private.get(key) == "host":
         return _REDACTED
-    if key == DATA_PORT:
+    if private.get(key) == "serial_port":
         return _port(item)
-    return _redacted(item, serials)
+    return _redacted(item, serials, private)
 
 
-def redact(obj: Any) -> Any:
-    """The object with every serial masked to its last 4 characters, hosts and ports redacted, user ids dropped."""
+def private_fields(transports: Iterable[Transport]) -> Mapping[str, str]:
+    """The link fields diagnostics hide, by key: a host is redacted, a serial port keeps its device name."""
+    return MappingProxyType({field.key: field.kind for transport in transports for field in transport.fields
+                             if field.kind in ("host", "serial_port")})
+
+
+def redact(obj: Any, private: Mapping[str, str]) -> Any:
+    """The object with every serial masked to its last 4 characters, the `private` link fields (`private_fields`)
+    redacted, user ids dropped."""
     serials = sorted(_serials(obj, set()), key=len, reverse=True)       # a longer serial first, never a part of it
-    return _redacted(obj, serials)
+    return _redacted(obj, serials, private)
 
 
 def _plain(obj: Any) -> Any:
@@ -143,15 +152,19 @@ def _blocks(snap: Snapshot, ctx: Ctx) -> dict[str, Any]:
             for key, b in snap.state.blocks.items()}
 
 
-def _raw(raw: Mapping[str, Any] | None, profile: Profile) -> dict[str, Any] | None:
-    """The raw dump with the serial registers of the identity plan zeroed; a block's error text stays."""
+def _request(record: RequestRecord) -> dict[str, Any]:
+    """One request of the ring, the engine's description of it flat among the record's fields."""
+    return {"at_mono": record.at_mono, **_plain(dict(record.request)), "result": record.result, "code": record.code,
+            "latency_ms": record.latency_ms}
+
+
+def _raw(raw: Mapping[str, Any] | None, ctx: Ctx) -> dict[str, Any] | None:
+    """The raw dump with the serial of the identity plan blanked by the engine; a block's error text stays."""
     if raw is None:
         return None
-    serial = profile.identity.fields[SERIAL].at
-    hidden = range(serial.address, serial.address + serial.words)
-    blocks: dict[str, Block] = {b.key: b for b in profile.every_block}
-    return {key: [0 if key in blocks and blocks[key].start + i in hidden else word for i, word in enumerate(regs)]
-            if isinstance(regs, list | tuple) else _plain(regs) for key, regs in raw.items()}
+    profile = ctx.profile
+    hidden = (profile.identity.fields[SERIAL].at,)
+    return {key: _plain(ctx.engine.redact(profile, key, dumped, hidden)) for key, dumped in raw.items()}
 
 
 def build_diagnostics(snap: Snapshot | None, view: EntryView | None, data: Mapping[str, Any],
@@ -165,7 +178,8 @@ def build_diagnostics(snap: Snapshot | None, view: EntryView | None, data: Mappi
     state, profile = snap.state, ctx.profile
     found["profile"] = _profile(ctx, view)
     found["identity"] = {"stored": stored, **_plain(state.identity), "read": _plain(state.identity_values)}
-    found["link"] = {**_plain(state.link), "endpoint": _plain(endpoint), "requests": _plain(state.requests)}
+    found["link"] = {**_plain(state.link), "endpoint": _plain(endpoint),
+                     "requests": [_request(record) for record in state.requests]}
     found["blocks"] = _blocks(snap, ctx)
     found["values"] = {"values": _plain(state.values), "settings": _plain(state.settings),
                        "status": _plain(state.status), "range_setting_age_s": _age(snap, _range_block(profile))}
@@ -174,5 +188,5 @@ def build_diagnostics(snap: Snapshot | None, view: EntryView | None, data: Mappi
     found["writes"] = {"log": _plain(state.write_log), "locks": _plain(state.locks), "budget": _plain(state.budget),
                        "writes_24h": writes_today(state.budget, snap.at), "writing": _plain(state.writing)}
     found["issues"] = _plain(issues)
-    found["raw"] = _raw(raw, profile)
+    found["raw"] = _raw(raw, ctx)
     return found

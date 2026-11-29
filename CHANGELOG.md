@@ -12,6 +12,15 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
   Plug Pro»), and the older framed EyeBond protocol, whose tunnel to the inverter is found automatically. While Home
   Assistant holds the collector, the SmartESS app shows no data. One collector per listener port.
 
+### For contributors
+
+- **Engines and transports are extension points.** A device protocol is a stateless `Engine` class under
+  `engines/` that owns its part of the profile documents, its requests, replies and frames, and its catalogue rules;
+  a way to reach an inverter is a `Transport` + `Connector` class under `transports/` with its own link, form, texts
+  and diagnoses. Both are registered once in `extensions.py` and injected into the core, which names neither: a text
+  protocol such as PI30 is a new engine package and one line there (DEVELOPING §2.4). Entries, profiles and every
+  text stay as they were.
+
 ## [0.5.0] - 2026-11-29
 
 The first public release, a beta. Reading is safe on every supported inverter, and nothing is written until you

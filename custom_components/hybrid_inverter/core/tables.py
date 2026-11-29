@@ -78,7 +78,7 @@ BLOCK = _cyclic(
     initial=("due",), rest=("due", "waiting", "backoff", "unsupported"), home=("waiting",), events=_BLOCK_EVENTS,
     edges=(
         _e("B1", "due", "read_ok", "waiting"),
-        _e("B2", "due", "read_failed", "unsupported", "optional_02", effects=_LOG),
+        _e("B2", "due", "read_failed", "unsupported", "optional_absent", effects=_LOG),
         _e("B3", "due", "read_failed", "backoff", "device_answered"),
         _e("B4", "due", "read_failed", "backoff", "answered_elsewhere"),
         _e("B5", "due", "read_failed", "due"),

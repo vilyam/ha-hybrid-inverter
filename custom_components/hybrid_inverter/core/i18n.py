@@ -5,17 +5,20 @@ exception, issue, error and abort keys as the bare key. Formatters render values
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, tzinfo
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from . import keys
 from .engine import scale_places
 from .profile import EnumMap, SettingSpec
-from .state import PARITIES, ActionResult, Refusal, WriteResult
+from .state import ActionResult, Refusal, WriteResult
 from .types import (ActionKind, BatterySource, ControlLevel, FlowError, GridWindow, IssueKind, LinkDownCause, Note,
-                    LockReason, Outcome, Platform, RefusalReason, RejectMeaning, Risk, SupportLevel, TransportKind,
+                    LockReason, Outcome, Platform, RefusalReason, RejectMeaning, Risk, SupportLevel,
                     Verdict)
+
+if TYPE_CHECKING:
+    from .transport import Transport
 
 NO_VALUE = "—"          # a value the inverter never gave, or a label we have none for: a placeholder value, never prose
 _RULE_REASONS = (RefusalReason.RULE, RefusalReason.MODE)
@@ -46,7 +49,6 @@ _SELECTORS: Mapping[str, tuple[str, ...]] = {
     keys.OPT_CONTROL_LEVEL: tuple(ControlLevel),
     keys.OPT_BATTERY_POWER_SOURCE: tuple(BatterySource),
     keys.OPT_GRID_WINDOW: tuple(GridWindow),
-    keys.DATA_PARITY: tuple(PARITIES.values()),             # stored as N / E / O
     STATUS_LABEL: ("blocks_fresh", "profile", "version", "digest", "serial", "sources"),   # the status page's labels
     SETTING_NOTE: tuple(Note),                              # the consent page's facts about a setting
     RISK: tuple(Risk),                                      # the consent page: one sentence per risk
@@ -150,12 +152,12 @@ def issue_key(kind: IssueKind, variant: str | None = None) -> str:
     return f"{kind}_{variant}"
 
 
-def flow_error_key(err: FlowError) -> str:
-    """Return the key of `config.error.<key>` or `options.error.<key>`."""
+def flow_error_key(err: FlowError | str) -> str:
+    """Return the key of `config.error.<key>` or `options.error.<key>` (a FlowError, or a transport's own)."""
     return str(err)
 
 
-def flow_error(err: FlowError) -> str:
+def flow_error(err: FlowError | str) -> str:
     """Return the path of a flow error's text: `options.error.<key>` for the options' own, else `config.error.<key>`."""
     return f"{'options' if err in _OPTIONS_ERRORS else 'config'}.error.{flow_error_key(err)}"
 
@@ -214,10 +216,9 @@ def fmt_setting(spec: SettingSpec, raw: int | None, enums: Mapping[str, EnumMap]
 
 
 def _static_keys() -> frozenset[str]:
-    transports = tuple(str(t) for t in TransportKind)
-    config_steps = ("user", *transports, "probe", "unsupported", "reconfigure", "r_probe",
+    config_steps = ("user", "probe", "unsupported", "reconfigure", "r_probe",
                     *(confirm_variant(s) for s in SupportLevel if s != SupportLevel.UNSUPPORTED))
-    config_menus = {"user": transports, "unsupported": ("add_for_diagnostics", "finish"), "reconfigure": transports}
+    config_menus = {"unsupported": ("add_for_diagnostics", "finish")}
     init_variants = {options_variant(level, support) for level in ControlLevel for support in (None, *SupportLevel)}
     option_steps = (*sorted(init_variants), "advanced", "actions", *keys.PAGES, *map(consent_variant, _CONSENT_PAGES),
                     "status", "write_log", "notifications", "unlock_pick", "unlock_confirm", "reset_energy",
@@ -246,5 +247,11 @@ def _static_keys() -> frozenset[str]:
 
 # every rendered flow step, error, abort, progress, issue, selector, device and static exception key, as a
 # translation-file path that must exist in both languages (a step or an issue: a subtree; the rest: a leaf).
-# Result steps render nothing and are absent; profile-dependent keys come from the catalogue.
+# Result steps render nothing and are absent; profile-dependent keys come from the catalogue, and each transport's
+# from the transport (`extension_keys`).
 STATIC_KEYS: frozenset[str] = _static_keys()
+
+
+def extension_keys(transports: Iterable[Transport]) -> frozenset[str]:
+    """The translation paths the registered transports need: their steps, menu entries, errors and choices."""
+    return frozenset(path for transport in transports for path in transport.texts())

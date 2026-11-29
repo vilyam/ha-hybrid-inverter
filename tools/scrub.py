@@ -28,12 +28,13 @@ if __name__ == "__main__":
     from _core import bootstrap
     bootstrap()
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.core.canon import SERIAL  # noqa: E402
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of  # noqa: E402
-from custom_components.hybrid_inverter.core.diagnostics import redact  # noqa: E402
+from custom_components.hybrid_inverter.core.diagnostics import private_fields, redact  # noqa: E402
 from custom_components.hybrid_inverter.core.profile import CatalogueError, Profile  # noqa: E402
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
-from custom_components.hybrid_inverter.core.engine import ascii_text, ascii_words  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_text, ascii_words  # noqa: E402
 
 PROFILES = Path(__file__).resolve().parents[1] / "custom_components" / "hybrid_inverter" / "profiles"
 
@@ -89,7 +90,8 @@ def scrub(document: Mapping[str, Any], profile: Profile, serial: str | None = No
     fixture: dict[str, Any] = {}
     if about := document.get("about"):
         text = json.dumps(about, ensure_ascii=False)
-        fixture["about"] = redact(json.loads(text.replace(real, new) if real else text))
+        fixture["about"] = redact(json.loads(text.replace(real, new) if real else text),
+                                  private_fields(EXTENSIONS.transports.values()))
     fixture["holding"] = {str(address): found[address] for address in sorted(found)}
     return fixture
 
@@ -105,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         document = json.loads(args.input.read_text(encoding="utf-8"))
         wanted = args.profile or _profile_id(document)
-        if (profile := profile_of(build_catalogue(read_profile_documents(PROFILES)), wanted)) is None:
+        if (profile := profile_of(build_catalogue(read_profile_documents(PROFILES), EXTENSIONS), wanted)) is None:
             raise ValueError(f"no shipped profile is called {wanted!r}")
         text = json.dumps(scrub(document, profile, args.serial), ensure_ascii=False, indent=2) + "\n"
     except (OSError, ValueError, CatalogueError) as err:

@@ -12,15 +12,20 @@ from types import MappingProxyType, ModuleType
 
 import pytest
 
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
+from tests.support.transports import SERIAL
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import RegisterBlock
 from custom_components.hybrid_inverter.core import effects, expr, fsm, keys, persist, profile, specs, state, types
-from custom_components.hybrid_inverter.core.profile import Block, Fallback, GridPolicy, IdentityPlan, Profile, Timing
+from custom_components.hybrid_inverter.core.profile import Fallback, GridPolicy, IdentityPlan, Profile, Timing
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, Ctx, DeviceState,
                                                           EffectiveOptions, GridPhase, GridState, Identity,
-                                                          IdentityKind, IdentityState, LinkKind, LinkSpec,
-                                                          LinkState, endpoint_key, socket_url)
+                                                          IdentityKind, IdentityState, LinkKind, LinkState)
+from custom_components.hybrid_inverter.transports.fields import socket_url
 from custom_components.hybrid_inverter.core.types import (ABORTS, LINK_FAILS, QUIETS, BatterySource, Cadence,
                                                           ControlLevel, Instant, LinkError, SupportLevel,
-                                                          SupportReason, TransportKind)
+                                                          SupportReason)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = (types, fsm, effects, expr, profile, state, specs)
@@ -97,29 +102,29 @@ def test_socket_url_brackets_ipv6(host: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize("link, expected", [
-    (LinkSpec(TransportKind.SERIAL, 1, port="/dev/serial/by-id/usb-adapter"), "/dev/serial/by-id/usb-adapter"),
-    (LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="Gateway.Local", tcp_port=8899), "socket://gateway.local:8899"),
-    (LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="::1", tcp_port=8899), "socket://[::1]:8899"),
-    (LinkSpec(TransportKind.MODBUS_TCP, 1, host="10.0.0.9", tcp_port=502), "tcp://10.0.0.9:502"),
-    (LinkSpec(TransportKind.MODBUS_TCP, 1, host="::1", tcp_port=502), "tcp://[::1]:502"),
+    (SerialLink(1, port="/dev/serial/by-id/usb-adapter"), "/dev/serial/by-id/usb-adapter"),
+    (RtuOverTcpLink(1, host="Gateway.Local", tcp_port=8899), "socket://gateway.local:8899"),
+    (RtuOverTcpLink(1, host="::1", tcp_port=8899), "socket://[::1]:8899"),
+    (ModbusTcpLink(1, host="10.0.0.9", tcp_port=502), "tcp://10.0.0.9:502"),
+    (ModbusTcpLink(1, host="::1", tcp_port=502), "tcp://[::1]:502"),
 ])
-def test_endpoint_key_per_transport(link: LinkSpec, expected: str) -> None:
-    assert endpoint_key(link) == expected
+def test_endpoint_key_per_transport(link: Link, expected: str) -> None:
+    assert link.endpoint == expected
 
 
 def test_units_on_one_bus_share_their_endpoint() -> None:
-    first = LinkSpec(TransportKind.SERIAL, 1, port="/dev/ttyUSB0")
-    assert endpoint_key(first) == endpoint_key(dataclasses.replace(first, device_id=2))
-    tcp = LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="gw", tcp_port=8899)
-    assert endpoint_key(tcp) == endpoint_key(dataclasses.replace(tcp, device_id=7))
-    assert endpoint_key(tcp) != endpoint_key(dataclasses.replace(tcp, transport=TransportKind.MODBUS_TCP))
+    first = SerialLink(1, port="/dev/ttyUSB0")
+    assert first.endpoint == dataclasses.replace(first, device_id=2).endpoint
+    tcp = RtuOverTcpLink(1, host="gw", tcp_port=8899)
+    assert tcp.endpoint == dataclasses.replace(tcp, device_id=7).endpoint
+    assert tcp.endpoint != ModbusTcpLink(1, host="gw", tcp_port=8899).endpoint
 
 
-@pytest.mark.parametrize("link", [LinkSpec(TransportKind.SERIAL, 1), LinkSpec(TransportKind.MODBUS_TCP, 1, host="gw"),
-                                  LinkSpec(TransportKind.RTU_OVER_TCP, 1, tcp_port=8899)])
-def test_endpoint_key_refuses_an_incomplete_link(link: LinkSpec) -> None:
+@pytest.mark.parametrize("link", [SerialLink(1), ModbusTcpLink(1, host="gw"),
+                                  RtuOverTcpLink(1, tcp_port=8899)])
+def test_endpoint_key_refuses_an_incomplete_link(link: Link) -> None:
     with pytest.raises(ValueError):
-        endpoint_key(link)
+        link.endpoint
 
 
 # ---------------------------------------------------------------- keys
@@ -128,8 +133,7 @@ OPTION_KEYS = {"control_level", "allow_automations", "battery_power_source", "ba
                "battery_deadband_w", "charge_voltage_max_v", "charge_current_max_a", "grid_window", "grid_window_min_v",
                "grid_window_max_v", "grid_loss_samples", "grid_restore_after_s", "live_interval_s",
                "settings_interval_s", "write_min_interval_s", "write_daily_limit", "ignored_warnings"}
-DATA_KEYS = {"transport", "port", "baudrate", "bytesize", "parity", "stopbits", "host", "tcp_port", "device_id",
-             "family_id", "profile_id", "identity", "has_pv"}
+DATA_KEYS = {"transport", "family_id", "profile_id", "identity", "has_pv"}      # the link's own are its transport's
 
 
 def constants(prefix: str, module: ModuleType = keys) -> dict[str, str]:
@@ -170,15 +174,17 @@ def _never(*args):
 
 def _timing(status_s: float) -> Timing:
     return Timing(message_spacing_s=0.15, response_timeout_s=1.5,
-                  transport_allowance_s=MappingProxyType({TransportKind.SERIAL: 0.0}), quiet_after_failure_s=None,
+                  transport_allowance_s=MappingProxyType({SERIAL.kind: 0.0}), quiet_after_failure_s=None,
                   settle_s=0.3, readback_attempts=3, readback_gap_s=0.5, verify_deadline_s=5.0, write_spacing_s=5.0,
                   status_s=status_s, identity_s=3600.0, stop_grace_s=8.0, max_slow_per_cycle=3, healthy_cycle_s=2.5)
 
 
 def _profile(status_s: float = 15.0) -> Profile:
-    blocks = (Block("live", 200, 10, Cadence.LIVE), Block("status", 100, 2, Cadence.STATUS),
-              Block("config", 300, 4, Cadence.SETTINGS))
-    identity = IdentityPlan(blocks=(Block("id", 180, 2, Cadence.IDENTITY),), fields=MappingProxyType({}),
+    blocks = (RegisterBlock("live", Cadence.LIVE, start=200, count=10),
+              RegisterBlock("status", Cadence.STATUS, start=100, count=2),
+              RegisterBlock("config", Cadence.SETTINGS, start=300, count=4))
+    identity = IdentityPlan(blocks=(RegisterBlock("id", Cadence.IDENTITY, start=180, count=2),),
+                            fields=MappingProxyType({}),
                             serial_pattern="^.+$", empty_fields=(), match_fields=(), accept=None,
                             fallbacks=(Fallback(None, SupportLevel.MONITOR, SupportReason.UNVERIFIED_FAMILY),))
     grid = GridPolicy(voltage="grid_voltage", frequency="grid_frequency", range_setting=None,
@@ -188,13 +194,15 @@ def _profile(status_s: float = 15.0) -> Profile:
     energy = profile.EnergyPolicy(counters=(), battery=(), default_battery=BatterySource.BATTERY_POWER,
                                   plausible_factor=2.0, max_power_w=6000)
     return Profile(id="test_family", version=1, digest="0" * 64, family_id="test_family", model_id=None, support=None,
-                   engine="modbus_blocks", probe_order=10, transports=frozenset({TransportKind.SERIAL}), sources=(),
+                   engine="modbus_blocks", probe_order=10, transports=frozenset({SERIAL.kind}), sources=(),
                    naming=profile.Naming("Test", "Test map"), hardware=None,
-                   link=profile.LinkDefaults(9600, 8, "N", 1, 1, MappingProxyType({})), timing=_timing(status_s),
+                   link=profile.LinkDefaults(MappingProxyType({"baudrate": 9600, "bytesize": 8, "parity": "N",
+                                                               "stopbits": 1, "device_id": 1}), MappingProxyType({})),
+                   timing=_timing(status_s),
                    identity=identity, match=MappingProxyType({}), blocks=blocks, probe_blocks=(),
                    enums=MappingProxyType({}), channels=MappingProxyType({}), settings=MappingProxyType({}), status=(),
                    flags=(), rules=(), mode_rules=(), grid=grid, energy=energy, exceptions=MappingProxyType({}),
-                   never_write=(), warnings_without_pv=frozenset())
+                   warnings_without_pv=frozenset())
 
 
 def _ctx(live_interval_s: int = 5, status_s: float = 15.0) -> Ctx:
@@ -203,7 +211,7 @@ def _ctx(live_interval_s: int = 5, status_s: float = 15.0) -> Ctx:
                                battery_source=BatterySource.BATTERY_POWER, battery_inverted=False, deadband_w=20.0,
                                charge_voltage_max_v=None, charge_current_max_a=None, grid_window_v=None,
                                loss_samples=2, restore_after_s=30.0, ignored_warnings=frozenset())
-    engine = effects.Engine("modbus_blocks", _never, _never, _never, _never, _never)
+    engine = MODBUS_BLOCKS
     return Ctx(profile=_profile(status_s), engine=engine, support=SupportLevel.MONITOR, serial="TEST000001",
                options=options, tz=timezone.utc, link_timeout_s=1.5, quiet_s=1.5, poll_budget_s=4.0,
                write_budget_s=8.0, max_gap_s=live_interval_s + 4.0 + 8.0 + 1.5)

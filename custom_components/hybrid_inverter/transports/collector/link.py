@@ -1,43 +1,46 @@
-"""A vendor Wi-Fi collector link (DEVELOPING §7.8): the TCP listener a collector dials, the UDP command that points
-it here, and `CollectorUnit`, the part of a ModbusUnit that `UnitPort` uses.
+"""A vendor Wi-Fi collector's link (DEVELOPING §7.8): the TCP listener a collector dials, the UDP command that points
+it here, and `CollectorCarrier`, the carrier that `shell.carrier.CodecPort` sends an engine's frames through.
 
 A collector is a TCP client: the callback command sent to its UDP port 58899 re-points it at us, and it dials in
 within about a second. It speaks one of two protocols on that socket, told apart when the connection opens.
 
-- AT text lines and bare Modbus RTU, with no transaction id: the reply to a request is the next RTU frame, so a frame
-  that does not answer the request, or a request that timed out, whose reply could still arrive, ends the session.
-- The framed protocol of core.collector_frame: each request goes through a tunnel under a transaction id, so a late
-  answer is told apart. The unit tries the likely tunnels once and keeps the one that answers; heartbeats tell a
-  silent inverter from a collector that is gone.
+- AT text lines and the device's bare frames, with no transaction id: the reply to a request is the next frame, so a
+  frame that does not answer the request, or a request that timed out, whose reply could still arrive, ends the
+  session. The collector's own AT lines are skipped.
+- The framed protocol of `frame.py`: each request goes through a tunnel under a transaction id, so a late answer is
+  told apart. The carrier tries the likely tunnels once and keeps the one that answers; heartbeats tell a silent
+  inverter from a collector that is gone.
 
-A collector told to re-point while it is connected redials, so the announce goes out only while no session is up,
-and an ended session waits for the next request's announce. One listener per port serves one collector: several
-collectors need an address and a port each. For this transport the unit is the link library, so the link timeout
-is the unit's (INV13). DEVELOPING §7.8 cites the measurements behind these facts.
+A collector told to re-point while it is connected redials, so the announce goes out only while no session is up
+and no connection is being told apart, and an ended session waits for the next request's announce. One listener
+per port serves one collector: several collectors need an address and a port each. For this transport the carrier
+is the link library, so the link timeout is the carrier's (INV13). DEVELOPING §7.8 cites the measurements behind
+these facts.
 """
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
+import errno
 import time
 from collections.abc import Awaitable, Callable
 
-from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusExceptionError, ModbusProtocolError,
-                               ModbusTimeoutError)
+from ...core.effects import PortError, Response
+from ...core.engine import Garbled, Refused
+from ...core.types import LinkError
+from ...shell.carrier import Carrier
+from ...shell.log import logged
+from . import frame as wire
 
-from ..core import collector_frame as wire
-from ..core import rtu
-
-_LOGGER = logging.getLogger(__name__)
 ANNOUNCE_PORT = 58899                  # the collector's fixed command port
 ANNOUNCE_EVERY_S = 3.0                 # while a request waits for a collector, never while one is connected
-CONNECT_WAIT_S = 10.0                  # how long a request waits for a session (core.entry._OPEN_S)
+CONNECT_WAIT_S = 10.0                  # how long a request waits for a session (Collector.opening_s)
 IDENTIFY_S = 2.0                       # how long a new connection has to show the framed protocol
 HEARTBEAT_EVERY_S = 60.0               # framed protocol: our heartbeat interval, which each heartbeat states
 BEAT_WAIT_S = 10.0                     # framed protocol: silence after a heartbeat that ends the session
 BROADCAST = "255.255.255.255"
 _PROBE_TID = 0xFF00                    # passed on by a bare collector, it reads as unit 255, function 0: ignored
+_LISTEN_ERRNO = {errno.EADDRINUSE: LinkError.PORT_BUSY, errno.EACCES: LinkError.PORT_ACCESS}
 
 type Advertise = Callable[[str | None], Awaitable[str]]    # our address as the collector at that target reaches it
 
@@ -51,7 +54,7 @@ def _heartbeat(tid: int) -> bytes:
     return wire.heartbeat(tid, max(1, round(HEARTBEAT_EVERY_S)), _utc())
 
 
-class _Link:
+class _Session:
     """One collector connection: one exchange at a time, our spacing between exchanges."""
 
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -79,32 +82,32 @@ class _Link:
         await asyncio.sleep(max(0.0, self._idle_from + spacing_s - loop.time()))
 
 
-class _Bare(_Link):
-    """AT text lines and bare Modbus RTU: the reply to a request is the next RTU frame."""
+class _Bare(_Session):
+    """AT text lines and the device's bare frames: the reply to a request is the next frame."""
 
-    def describe(self) -> str:
-        return "AT lines and bare RTU"
+    def __str__(self) -> str:
+        return "AT lines and bare frames"
 
-    async def exchange(self, request: bytes, timeout_s: float, spacing_s: float) -> bytes:
-        """Send one request and return the next RTU frame; the caller holds `lock` and checks the frame."""
+    async def exchange(self, payload: bytes, size: Callable[[bytes], int | None], timeout_s: float,
+                       spacing_s: float) -> bytes:
+        """Send one request and return the next frame, whose end `size` finds; the caller holds `lock`."""
         await self._begin(spacing_s)
         try:
-            self._writer.write(request)
+            self._writer.write(payload)
             async with asyncio.timeout(timeout_s):
                 await self._writer.drain()
                 head = await self._reader.readexactly(3)
                 while head == b"AT+":                 # a control line of the collector's own, never our reply
                     await self._reader.readuntil(b"\n")
                     head = await self._reader.readexactly(3)
-                length = rtu.reply_length(head)
-                if length is None:
-                    raise rtu.RtuError("a reply too short to frame")
-                return head + await self._reader.readexactly(length - 3)
+                while (total := size(head)) is None:
+                    head += await self._reader.readexactly(1)
+                return head + await self._reader.readexactly(max(0, total - len(head)))
         finally:
             self._idle_from = asyncio.get_running_loop().time()
 
 
-class _Framed(_Link):
+class _Framed(_Session):
     """The framed protocol: a request goes through a tunnel under a transaction id, which its answer carries back."""
 
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, first: wire.Header,
@@ -118,7 +121,7 @@ class _Framed(_Link):
         self._heard, self._doubt = asyncio.Event(), asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
 
-    def describe(self) -> str:
+    def __str__(self) -> str:
         return f"framed, product number {self.product or '?'}, device code {self.code}"
 
     def start(self) -> None:
@@ -148,20 +151,28 @@ class _Framed(_Link):
         self._tid = self._tid % 0xFFFF + 1
         return self._tid
 
-    async def forward(self, request: bytes, route: wire.Route, wait_s: float, spacing_s: float) -> bytes:
+    async def forward(self, payload: bytes, route: wire.Route, wait_s: float, spacing_s: float) -> bytes:
         """Send one request through `route` and return the payload of its answer; the caller holds `lock`."""
         await self._begin(spacing_s)
         tid = self._next_tid()
         answer: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
         self._pending[tid] = (route, answer)
         try:
-            self._writer.write(wire.forward(tid, route, request))
+            self._writer.write(wire.forward(tid, route, payload))
             async with asyncio.timeout(wait_s):
                 await self._writer.drain()
                 return await answer
         finally:
             del self._pending[tid]
             self._idle_from = asyncio.get_running_loop().time()
+
+    @logged("Discarded a collector frame: function {head.function}, transaction {head.tid}")
+    def _discard(self, head: wire.Header) -> None:
+        """A late answer, or a frame of the collector's own management: neither is ours."""
+
+    @logged("The collector connection ended: {reason!r}")
+    def _ended(self, reason: BaseException) -> None:
+        """The connection is gone: the session ends with it."""
 
     async def _read(self) -> None:
         """Hand each answer to its request; heartbeats and late or foreign frames only show that the collector is up."""
@@ -175,17 +186,21 @@ class _Framed(_Link):
                     continue
                 pending = self._pending.get(head.tid) if head.function == wire.FORWARD else None
                 if pending is None or pending[1].done():
-                    _LOGGER.debug("Discarded a collector frame: function %s, transaction %s", head.function, head.tid)
+                    self._discard(head)
                     continue
                 route, answer = pending
                 if (head.device_code, head.address) == route:
                     answer.set_result(payload)
                 else:
-                    answer.set_exception(rtu.RtuError(f"an answer through tunnel {head.device_code}/{head.address}"))
+                    answer.set_exception(Garbled(f"an answer through tunnel {head.device_code}/{head.address}"))
         except (OSError, asyncio.IncompleteReadError, wire.FrameError) as err:
-            _LOGGER.debug("The collector connection ended: %r", err)
+            self._ended(err)
         finally:
             self.close()
+
+    @logged("The collector stopped answering heartbeats")
+    def _gone(self) -> None:
+        self.close()
 
     async def _beat(self) -> None:
         """A heartbeat every HEARTBEAT_EVERY_S, and one at once after an unanswered request; when nothing comes back
@@ -202,14 +217,13 @@ class _Framed(_Link):
                     await self._writer.drain()
                     await self._heard.wait()
         except (OSError, TimeoutError):
-            _LOGGER.debug("The collector stopped answering heartbeats")
-            self.close()
+            self._gone()
 
 
 async def _identify(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> _Bare | _Framed:
     """The protocol a new connection speaks. A heartbeat goes out first, as the framed protocol expects; a framed
     collector answers it or speaks first, AT lines possibly ahead of its first frame. Nothing framed within
-    IDENTIFY_S means AT lines and bare RTU: the heartbeat went on to the inverter, which ignores it."""
+    IDENTIFY_S means AT lines and bare frames: the heartbeat went on to the inverter, which ignores it."""
     writer.write(_heartbeat(_PROBE_TID))
     try:
         async with asyncio.timeout(IDENTIFY_S):
@@ -241,11 +255,17 @@ class CollectorListener:
         self._newest = 0                                       # the connection that may become the session
         self._opening = 0                                      # connections being told apart: announce none
         self._variant = self._announced = 0                    # the callback line ends, tried in turn
-        self._routes: dict[tuple[int, int], wire.Route] = {}   # (device code, unit) → the tunnel that answered
+        self._routes: dict[tuple[int, int], wire.Route] = {}   # (device code, unit) -> the tunnel that answered
 
     @property
     def connected(self) -> bool:
         return self._session is not None and self._session.alive
+
+    @logged("Collector on port {self.port} from {peer}: {session}")
+    def _adopt(self, session: _Bare | _Framed, peer: object) -> None:
+        self._session, self._variant = session, self._announced
+        session.start()
+        self._arrived.set()
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._newest += 1
@@ -262,16 +282,17 @@ class CollectorListener:
         if mine != self._newest or self._server is None:     # a newer connection came, or the listener closed
             await session.aclose()
             return
-        self._session, self._variant = session, self._announced
-        session.start()
-        _LOGGER.debug("Collector on port %s from %s: %s", self.port, writer.get_extra_info("peername"),
-                      session.describe())
-        self._arrived.set()
+        self._adopt(session, writer.get_extra_info("peername"))
 
     async def _ensure_started(self) -> None:
-        if self._server is None:                      # OSError (the port is in use) reaches the caller
+        if self._server is not None:
+            return
+        try:
             self._server = await asyncio.start_server(self._accept, port=self.port, reuse_address=True)
+        except OSError as err:                        # the port is in use, or not ours to take
+            raise PortError(_LISTEN_ERRNO.get(err.errno or 0, LinkError.CONNECTION)) from err
 
+    @logged("Announced port {self.port} to {target}")
     async def _announce(self, target: str | None) -> None:
         """Tell the collector (or, without its address, every collector on the network) to dial this port."""
         payload = wire.callback(await self._advertise(target), self.port, self._variant)
@@ -283,17 +304,17 @@ class CollectorListener:
             transport.sendto(payload, (target or BROADCAST, ANNOUNCE_PORT))
         finally:
             transport.close()
-        _LOGGER.debug("Announced %s to %s", payload, target or BROADCAST)
 
     async def session(self, target: str | None, wait_s: float) -> _Bare | _Framed:
-        """The collector's live session; while there is none, announce and wait up to `wait_s` for it to dial in.
-        No announce goes out while a connection is being told apart: re-pointed then, the collector would redial."""
+        """The collector's live session; while there is none, announce and wait up to `wait_s` for it to dial in
+        (PortError CLOSED when it does not). No announce goes out while a connection is being told apart:
+        re-pointed then, the collector would redial."""
         await self._ensure_started()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_s
         while not self.connected:
             if loop.time() >= deadline:
-                raise ClientClosedError(f"no collector dialled in to port {self.port}")
+                raise PortError(LinkError.CLOSED)
             self._arrived.clear()
             if not self._opening:
                 await self._announce(target)
@@ -333,84 +354,68 @@ class CollectorListener:
             await server.wait_closed()
 
 
-class CollectorUnit:
-    """The part of a ModbusUnit that `UnitPort` uses, over a collector session: FC03 and FC16 only."""
+class CollectorCarrier(Carrier):
+    """The carrier of one unit behind a collector, on the endpoint's (timeout, spacing)."""
 
-    def __init__(self, line: CollectorListener, device_id: int, target: str | None) -> None:
-        self._line, self._device_id, self._target = line, device_id, target
-        self._timeout_s, self._spacing_s = 3.0, 0.0
+    def __init__(self, line: CollectorListener, unit: int, target: str | None, timing: tuple[float, float]) -> None:
+        self._line, self._unit, self._target = line, unit, target
+        self._timeout_s, self._spacing_s = timing
 
     @property
     def connected(self) -> bool:
         return self._line.connected
 
-    def require_timeout(self, seconds: float | None) -> None:
-        if seconds is not None:
-            self._timeout_s = seconds
-
-    def set_message_spacing(self, seconds: float) -> None:
-        self._spacing_s = seconds
-
-    async def disconnect(self) -> None:
+    async def recycle(self) -> None:
         self._line.drop()
 
-    async def read_holding_registers(self, address: int, count: int) -> list[int]:
-        return await self._request(rtu.read_frame(self._device_id, address, count),
-                                   lambda reply: rtu.read_reply(reply, self._device_id, count))
-
-    async def write_registers(self, address: int, values: list[int]) -> None:
-        await self._request(rtu.write_frame(self._device_id, address, values),
-                            lambda reply: rtu.write_reply(reply, self._device_id, address, len(values)))
-
-    async def _request[T](self, request: bytes, parse: Callable[[bytes], T]) -> T:
+    async def exchange(self, payload: bytes, size: Callable[[bytes], int | None],
+                       decode: Callable[[bytes], Response]) -> Response:
         session = await self._line.session(self._target, CONNECT_WAIT_S)
         async with session.lock:
             if isinstance(session, _Framed):
-                return await self._framed(session, request, parse)
-            return await self._bare(session, request, parse)
+                return await self._framed(session, payload, decode)
+            return await self._bare(session, payload, size, decode)
 
-    async def _bare[T](self, session: _Bare, request: bytes, parse: Callable[[bytes], T]) -> T:
+    async def _bare(self, session: _Bare, payload: bytes, size: Callable[[bytes], int | None],
+                    decode: Callable[[bytes], Response]) -> Response:
         try:
-            return parse(await session.exchange(request, self._timeout_s, self._spacing_s))
-        except rtu.RtuException as err:
-            raise ModbusExceptionError.from_code(err.code) from err
+            return decode(await session.exchange(payload, size, self._timeout_s, self._spacing_s))
+        except Refused as err:
+            raise PortError(LinkError.REJECTED, err.code) from err
         except TimeoutError as err:                   # its reply may still come and pass for the next one's
             self._line.drop()
-            raise ModbusTimeoutError(f"the collector on port {self._line.port} did not answer") from err
-        except (rtu.RtuError, asyncio.LimitOverrunError) as err:
+            raise PortError(LinkError.TIMEOUT) from err
+        except (Garbled, asyncio.LimitOverrunError) as err:
             self._line.drop()
-            raise ModbusProtocolError(str(err)) from err
+            raise PortError(LinkError.PROTOCOL) from err
         except (OSError, asyncio.IncompleteReadError) as err:
             self._line.drop()
-            raise ModbusConnectionError(f"the collector on port {self._line.port} hung up") from err
+            raise PortError(LinkError.CONNECTION) from err
 
-    async def _framed[T](self, session: _Framed, request: bytes, parse: Callable[[bytes], T]) -> T:
+    async def _framed(self, session: _Framed, payload: bytes, decode: Callable[[bytes], Response]) -> Response:
         """Through the tunnel that answered before, or else each likely one in turn: a reply, even a refusal, proves
         a tunnel. A tunnel with more to try after it waits out its own late answer first, which the collector, busy
         on its serial port until then, would otherwise lose the next request to."""
-        known = self._line.route(session.code, self._device_id)
-        routes = (known,) if known else wire.routes(session.code, self._device_id)
-        failure: ModbusTimeoutError | ModbusProtocolError | None = None
+        known = self._line.route(session.code, self._unit)
+        routes = (known,) if known else wire.routes(session.code, self._unit)
+        failure = LinkError.UNKNOWN
         for index, route in enumerate(routes):
             wait_s = self._timeout_s * (1 if index == len(routes) - 1 else 2)
             try:
-                result = parse(await session.forward(request, route, wait_s, self._spacing_s))
-            except rtu.RtuException as err:
-                self._line.learn(session.code, self._device_id, route)
-                raise ModbusExceptionError.from_code(err.code) from err
-            except TimeoutError as err:               # before OSError, its base class
-                failure = ModbusTimeoutError(f"no answer through the collector on port {self._line.port}")
-                failure.__cause__ = err
+                result = decode(await session.forward(payload, route, wait_s, self._spacing_s))
+            except Refused as err:
+                self._line.learn(session.code, self._unit, route)
+                raise PortError(LinkError.REJECTED, err.code) from err
+            except TimeoutError:                      # before OSError, its base class
+                failure = LinkError.TIMEOUT
             except (OSError, asyncio.IncompleteReadError) as err:
                 self._line.drop()
-                raise ModbusConnectionError(f"the collector on port {self._line.port} hung up") from err
-            except rtu.RtuError as err:
-                failure = ModbusProtocolError(str(err))
-                failure.__cause__ = err
+                raise PortError(LinkError.CONNECTION) from err
+            except Garbled:
+                failure = LinkError.PROTOCOL
             else:
-                self._line.learn(session.code, self._device_id, route)
+                self._line.learn(session.code, self._unit, route)
                 return result
-        assert failure is not None
-        if isinstance(failure, ModbusTimeoutError):
+        if failure == LinkError.TIMEOUT:
             session.doubt()
-        raise failure
+        raise PortError(failure)

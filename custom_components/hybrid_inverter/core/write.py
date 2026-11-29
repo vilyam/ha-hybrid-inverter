@@ -17,7 +17,7 @@ from typing import Literal
 from .budget import budget_consume, budget_prune, spacing_until
 from .effects import (AwaitDeviceLock, AwaitUntil, AwaitWriteLock, CallerCancelled, Check, Decoded, DeviceLocked,
                       Effect, Persist, PlannedRequest, Shutdown, SlotReady, Transact, TxFailed, TxOk, WriteInput,
-                      WriteLocked, WriteRegisters)
+                      WriteLocked)
 from .fsm import Executable, FsmError, Step
 from .guard import EncodeError, admission_blocks, decode_setting, dynamic_check, encode, static_check
 from .i18n import verdict_key
@@ -68,7 +68,7 @@ def event_of(ws: WriteState, inp: WriteInput) -> WriteEvent:
     pending = ws.pending
     if not _answers(pending, inp):
         raise FsmError(f"WRITE: the reply to {inp.key} answers no pending request of {ws.request.key}")
-    if isinstance(inp.request, WriteRegisters):
+    if ws.kind == WritePhase.SENDING:              # the one request of that phase is the write itself (W8)
         return WriteEvent(_fc16_event(inp), inp)
     return WriteEvent("read_ok" if isinstance(inp, TxOk) else "read_failed", inp)
 

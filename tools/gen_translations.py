@@ -24,10 +24,11 @@ if __name__ == "__main__":
     from _core import bootstrap
     bootstrap()
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue  # noqa: E402
 from custom_components.hybrid_inverter.core.entities import build_specs  # noqa: E402
 from custom_components.hybrid_inverter.core.i18n import (ENERGY_COUNTER, SETTING_NAME, STATIC_KEYS,  # noqa: E402
-                                                          WARNING_BIT)
+                                                          WARNING_BIT, extension_keys)
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile  # noqa: E402
 from custom_components.hybrid_inverter.core.specs import EntitySpec, FromChannel, FromSetting, FromStatus  # noqa: E402
 from custom_components.hybrid_inverter.core.state import InstallFacts  # noqa: E402
@@ -114,6 +115,8 @@ class _Texts:
     def __init__(self, lang: str, families: list[str], problems: list[str]) -> None:
         self.lang = lang
         self.core = _load(PHRASES / f"core.{lang}.json")
+        for kind in EXTENSIONS.transports:          # each transport brings its own texts (DEVELOPING §2.4)
+            _join(self.core, _transport_book(kind, lang, problems), (), f"{lang}: transports/{kind}", problems)
         self.entities = self.core.pop("entities")
         self.families = {fid: _book(fid, lang, problems) for fid in families}
         self.used: set[Path_] = set()
@@ -143,6 +146,28 @@ class _Texts:
 
 def _load(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _transport_book(kind: str, lang: str, problems: list[str]) -> dict[str, Any]:
+    """A transport's phrasebook: its step, menu entries, errors and choices; a missing one is a problem."""
+    try:
+        return _load(PHRASES / "transports" / f"{kind}.{lang}.json")
+    except FileNotFoundError:
+        problems.append(f"{lang}: tools/i18n/transports/{kind}.{lang}.json is missing")
+    except json.JSONDecodeError as err:
+        problems.append(f"{lang}: tools/i18n/transports/{kind}.{lang}.json is not valid JSON: {err}")
+    return {}
+
+
+def _join(tree: dict[str, Any], book: Mapping[str, Any], path: Path_, where: str, problems: list[str]) -> None:
+    """Merge a phrasebook into the tree; two books with different texts for one path are a problem."""
+    for key, value in book.items():
+        if isinstance(value, Mapping) and isinstance(tree.get(key), dict):
+            _join(tree[key], value, path + (key,), where, problems)
+        elif key in tree and tree[key] != value:
+            problems.append(f"{where}: {'.'.join(path + (key,))} differs from another book's text")
+        else:
+            tree[key] = json.loads(json.dumps(value))
 
 
 def _book(family_id: str, lang: str, problems: list[str]) -> dict[str, Any]:
@@ -348,7 +373,8 @@ def check_trees(trees: Mapping[str, Mapping[str, Any]]) -> list[str]:
         for path, text in values.items():
             found += [f"{lang}: {'.'.join(path)}: {what}"
                       for what in (*_key_problems(path), *_value_problems(path, text))]
-        found += [f"{lang}: {key}: missing (a static key of core.i18n)" for key in sorted(STATIC_KEYS)
+        found += [f"{lang}: {key}: missing (a static key of core.i18n)"
+                  for key in sorted(STATIC_KEYS | extension_keys(EXTENSIONS.transports.values()))
                   if not _has(trees[lang], key)]
         found += list(_flow_problems(trees[lang], lang))
     en, uk = flat["en"], flat["uk"]
@@ -383,7 +409,7 @@ def _dump(tree: Mapping[str, Any]) -> str:
 
 def outputs() -> dict[str, str]:
     """Every generated file as text, by its path in the integration package; raises GenerationError."""
-    catalogue = build_catalogue(read_profile_documents(PACKAGE / "profiles"))
+    catalogue = build_catalogue(read_profile_documents(PACKAGE / "profiles"), EXTENSIONS)
     specs = entity_specs(catalogue)
     problems: list[str] = []
     trees = {lang: translation(lang, catalogue, specs, problems) for lang in LANGUAGES}

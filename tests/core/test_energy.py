@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 
 from custom_components.hybrid_inverter.core.cycle import reduce_cycle
-from custom_components.hybrid_inverter.core.effects import Persist, ReadRegisters, TxFailed, TxOk
+from custom_components.hybrid_inverter.core.effects import Persist, TxFailed, TxOk
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.entities import build_specs, value
 from custom_components.hybrid_inverter.core.energy import (ENERGY_EXEC, battery_power_w, energy_step, reset_energy,
                                                            source_power)

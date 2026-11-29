@@ -43,11 +43,12 @@ from modbus_connection.exceptions import (ModbusDesyncError, ModbusError, Modbus
                                           ModbusTimeoutError)
 from modbus_connection.tmodbus import ModbusConnection  # noqa: E402
 
-from custom_components.hybrid_inverter.core.effects import (PlannedRequest, ReadRegisters, Request,  # noqa: E402
-                                                             Response, TxFailed, TxOk, TxResult, WriteRegisters)
+from custom_components.hybrid_inverter.core.effects import PlannedRequest, Request, Response, TxFailed, TxOk, TxResult  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters  # noqa: E402
 from custom_components.hybrid_inverter.core.types import LinkError  # noqa: E402
 from custom_components.hybrid_inverter.shell.clock import SystemClock  # noqa: E402
-from custom_components.hybrid_inverter.shell.port import EndpointRecord, UnitPort, run_sequence  # noqa: E402
+from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence  # noqa: E402
+from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort  # noqa: E402
 from tests.support.k05_slave import FC03, FC16, K05Slave, run_virtual  # noqa: E402
 
 pytestmark = pytest.mark.wire

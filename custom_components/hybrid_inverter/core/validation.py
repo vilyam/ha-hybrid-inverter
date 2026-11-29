@@ -2,7 +2,7 @@
 
 V1 is the shape check of the loader. Each rule group yields `(rule, path, what)` problems of one profile, read on the
 built `Profile` and, where the built profile no longer shows it, on the null-free document; `catalogue_problems`
-holds the rules across documents.
+holds the rules across documents. The rules here hold for every engine; each engine adds its own (Engine.problems).
 """
 from __future__ import annotations
 
@@ -12,24 +12,16 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from .canon import CANON, IDENTITY_FIELDS, SERIAL, Canon
+from .engine import Engine, Problem
 from .expr import derive_bounds, keys
-from .keys import DATA_BAUDRATE, DATA_BYTESIZE, DATA_STOPBITS, DATA_TCP_PORT
-from .profile import Block, EnumMap, Profile, Reg, SettingSpec
-from .state import LINK_RANGES, PARITIES, unit_ids
-from .types import Cadence, Codec, Kind, Numbering, Platform, SupportLevel, SupportReason, TransportKind
-
-type Problem = tuple[str, str, str]                      # (rule, path, what)
-
-
-def holders(reg: Reg, blocks: tuple[Block, ...]) -> list[str]:
-    """The keys of the blocks that hold every word of a location."""
-    return [b.key for b in blocks if all(b.start <= word < b.start + b.count for word in reg.addresses)]
+from .extensions import Extensions
+from .profile import EnumMap, Profile, SettingSpec
+from .types import Cadence, Kind, Numbering, Platform, SupportLevel, SupportReason
 
 
 _PROSE = re.compile(r"(?<![A-Za-z])[a-z]{3,}")      # a lowercase word of prose; units (kW) and names (Classic) pass
 _KEY = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")              # also a valid Home Assistant translation key
 _SUMMARY_STATES = re.compile(r"ok|other|bit_[0-9]+")         # the fault and warning summaries' own states
-_LIMITS = {Codec.U16: (0, 0xFFFF), Codec.S16: (-0x8000, 0x7FFF)}
 
 
 def _twice(names: list[Any]) -> list[Any]:
@@ -64,34 +56,24 @@ def _unlike_canon(canon: Canon, has_enum: bool, setting: bool) -> bool:
     return canon.platform != Platform.SENSOR or (enum_differs and (not setting or canon.device_class == "enum"))
 
 
-def _overlap(block: Block, other: Block) -> bool:
-    return block.start < other.start + other.count and other.start < block.start + block.count
-
-
-def _blocks_and_locations(p: Profile) -> Iterator[Problem]:
-    """V1 cadences and V3: blocks of 1-125 registers that never overlap, every location inside exactly one block."""
+def _blocks_and_locations(p: Profile, engine: Engine) -> Iterator[Problem]:
+    """V1 cadences and V3: block keys used once, every location inside exactly one block (the engine's holders)."""
     every, cadences = list(p.every_block), (Cadence.LIVE, Cadence.STATUS, Cadence.SETTINGS)
     yield from (("V1", f"blocks.{b.key}.cadence", "must be " + ", ".join(cadences)) for b in p.blocks
                 if b.cadence not in cadences)
     for n, block in enumerate(every):
-        if not 1 <= block.count <= 125 or block.start + block.count > 0x10000:
-            yield "V3", f"blocks.{block.key}", "needs 1-125 registers within the addresses 0-65535"
-        yield from (("V3", f"blocks.{block.key}", "a block key is used twice" if block.key == other.key
-                     else f"overlaps {other.key}") for other in every[:n]
-                    if block.key == other.key or _overlap(block, other))
-    numbers, words = (Codec.U16, Codec.S16, Codec.U32), (Codec.U16, Codec.U32)
-    located = [*((f"channels.{k}", c.at, p.blocks, numbers) for k, c in p.channels.items()),
-               *((f"settings.{k}", s.at, p.blocks, numbers) for k, s in p.settings.items()),
-               *((f"status_words.{w.key}", w.at, p.blocks, words) for w in p.status),
-               *((f"identity.fields.{k}", f.at, p.identity.blocks, tuple(Codec)) for k, f in p.identity.fields.items())]
-    for path, reg, blocks, codecs in located:
-        if len(found := holders(reg, blocks)) != 1:
+        if any(block.key == other.key for other in every[:n]):
+            yield "V3", f"blocks.{block.key}", "a block key is used twice"
+    located = [*((f"channels.{k}", c.at, p.blocks) for k, c in p.channels.items()),
+               *((f"settings.{k}", s.at, p.blocks) for k, s in p.settings.items()),
+               *((f"status_words.{w.key}", w.at, p.blocks) for w in p.status),
+               *((f"identity.fields.{k}", f.at, p.identity.blocks) for k, f in p.identity.fields.items())]
+    for path, at, blocks in located:
+        if len(found := engine.holders(at, blocks)) != 1:
             yield "V3", path, "lies inside " + (", ".join(found) if found else "no block")
-        if reg.codec not in codecs:
-            yield "V1", path, "must be " + ", ".join(codecs)
 
 
-def _enums(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
+def _enums(p: Profile, d: Mapping[str, Any], engine: Engine) -> Iterator[Problem]:
     """V4: enums, the specials of settings, flags, status bits and the warnings ignored without PV."""
     for name, table in p.enums.items():
         slugs = list(table.slugs)
@@ -119,7 +101,7 @@ def _enums(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
             yield "V4", f"flags.{flag.key}", "needs an enum channel and one of its slugs"
     for word in p.status:
         first = 1 if word.numbering == Numbering.ONE_BASED else 0
-        last = first + (31 if word.at.codec == Codec.U32 else 15)
+        last = first + engine.bits(word.at) - 1
         bits, names = [bit for bit, _ in word.bits], [key for _, key in word.bits]
         if word.key not in ("fault", "warning") or _twice(bits) or _twice(names) or any(not first <= b <= last
                                                                                          for b in bits):
@@ -133,7 +115,8 @@ def _enums(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
 
 
 def _writes(p: Profile, d: Mapping[str, Any], own: Mapping[str, Any] | None) -> Iterator[Problem]:
-    """V6, V7 and the V10 write rule: write policies in models only, by kind, on one register, off never_write."""
+    """V6 and the V10 write rule: write policies in models only, by kind, verified by a source of the model (what one
+    write can set, and where no write may go, are the engine's rules)."""
     if own is None:
         yield from (("V6", f"settings.{s['key']}.write", "a family has no write policies")
                     for s in d["settings"] if "write" in s)
@@ -141,22 +124,13 @@ def _writes(p: Profile, d: Mapping[str, Any], own: Mapping[str, Any] | None) -> 
     for key, spec in p.settings.items():
         if (w := spec.write) is None:
             continue
-        low, high = _LIMITS.get(spec.at.codec, (0, -1))
         if spec.kind == Kind.NUMBER and (w.range is None or w.values is not None):
             yield "V6", f"settings.{key}.write", "a number needs a range and no values"
         elif spec.kind != Kind.NUMBER and (w.range is not None or not w.values
                                            or not set(w.values) <= _slugs(p.enums.get(spec.enum or ""))):
             yield "V6", f"settings.{key}.write", "an enum or bool needs values of its enum and no range"
-        if spec.at.codec not in _LIMITS:
-            yield "V6", f"settings.{key}.write", "a written setting is one register (u16 or s16)"
-        elif w.range is not None and not (low <= w.range.min <= w.range.max <= high and w.range.step >= 1):
-            yield "V6", f"settings.{key}.write.range", f"needs {low} <= min <= max <= {high} and a step of 1 or more"
         if w.verified is not None and w.verified not in sources:
             yield "V6", f"settings.{key}.write.verified", "names no source of this document"
-        if any(lo <= word <= hi for lo, hi in p.never_write for word in spec.at.addresses):
-            yield "V7", f"settings.{key}", "a written setting lies in never_write"
-    if any(not 0 <= lo <= hi <= 0xFFFF for lo, hi in p.never_write):
-        yield "V7", "never_write", "a range is [first, last] within 0-65535"
     written = any(s.write is not None for s in p.settings.values())
     if written and p.support in (SupportLevel.MONITOR, SupportLevel.EXPERIMENTAL):
         yield "V6", "settings", "a monitor or experimental model has no write policies"
@@ -216,15 +190,15 @@ def _naming(p: Profile) -> Iterator[Problem]:
             yield "V9", f"naming.{name}", "holds a lowercase word: naming is codes, units and names, never translated"
 
 
-def _identity_plan(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
+def _identity_plan(p: Profile, d: Mapping[str, Any], engine: Engine) -> Iterator[Problem]:
     """V10: the identity plan, its fallbacks and the match; V1: the serial pattern and a model's declared support."""
     plan = p.identity
     serial = plan.fields.get(SERIAL)
-    if serial is None or serial.at.codec != Codec.ASCII:
-        yield "V10", f"identity.fields.{SERIAL}", "the serial is an ascii identity field"
+    if serial is None or not engine.is_text(serial.at):
+        yield "V10", f"identity.fields.{SERIAL}", "the serial is a text identity field"
     yield from (("V10", f"identity.fields.{name}", "is no identity field name: " + ", ".join(IDENTITY_FIELDS))
                 for name in plan.fields if name not in IDENTITY_FIELDS)
-    numeric = {name for name, field in plan.fields.items() if field.at.codec != Codec.ASCII}
+    numeric = {name for name, field in plan.fields.items() if not engine.is_text(field.at)}
     for name in ("empty_fields", "match_fields"):
         if not getattr(plan, name) or not set(getattr(plan, name)) <= numeric - {SERIAL}:
             yield "V10", f"identity.{name}", "must list numeric identity fields other than the serial"
@@ -246,18 +220,20 @@ def _within(value: int, limits: tuple[int, int]) -> bool:
     return limits[0] <= value <= limits[1]
 
 
-def _link_and_timing(p: Profile, d: Mapping[str, Any], own: Mapping[str, Any] | None) -> Iterator[Problem]:
-    """V1 line settings, exception codes and nominal raws; V11 link timing from families only; V12 the verify
-    deadline; V13 slow slots."""
-    link, t = p.link, p.timing
-    line = {DATA_BAUDRATE: link.baudrate, DATA_BYTESIZE: link.bytesize, DATA_STOPBITS: link.stopbits}
-    within = all(_within(value, LINK_RANGES[key]) for key, value in line.items()) \
-        and all(_within(port, LINK_RANGES[DATA_TCP_PORT]) for port in link.tcp_ports.values())
-    tcp_kinds = {str(kind) for kind in TransportKind if kind != TransportKind.SERIAL}
-    if (link.parity not in PARITIES or not _within(link.device_id, unit_ids(TransportKind.SERIAL)) or not within
-            or not p.transports or set(d["link"]["tcp_ports"]) - tcp_kinds):
+def _link_and_timing(p: Profile, d: Mapping[str, Any], own: Mapping[str, Any] | None, engine: Engine,
+                     extensions: Extensions) -> Iterator[Problem]:
+    """V1 the link defaults each listed transport reads, the transports' engine, exception codes and nominal raws;
+    V11 link timing from families only; V12 the verify deadline; V13 slow slots."""
+    link, t, transports = p.link, p.timing, extensions.transports
+    listed = [transports[kind] for kind in sorted(p.transports) if kind in transports]
+    ports = {kind for kind, transport in transports.items() if transport.takes_port}
+    if (not p.transports or not all(transport.accepts(link) for transport in listed)
+            or set(d["link"].get("tcp_ports", {})) - ports or not all(_within(port, (1, 65_535))
+                                                                   for port in link.ports.values())):
         yield "V1", "link", "needs a known parity, a unit id an RTU line can address, line settings and TCP ports " \
                             "within the entry's limits, and a transport"
+    yield from (("V1", "transports", f"{transport.kind} does not carry the engine {engine.kind}")
+                for transport in listed if not transport.carries(engine))
     # isdecimal, not isdigit: int() refuses digits such as «²», and the catalogue builds only the keys it takes
     if not all(code.isdecimal() and 1 <= int(code) <= 255 for code in d["exceptions"]):
         yield "V1", "exceptions", "an exception code is 1-255"
@@ -304,19 +280,21 @@ def _grid_and_energy(p: Profile) -> Iterator[Problem]:
         yield "V14", "energy.default_battery", "is not one of the battery sources (each kind once)"
 
 
-def profile_problems(profile: Profile, document: Mapping[str, Any],
-                     own: Mapping[str, Any] | None) -> Iterator[Problem]:
-    """Every problem of the rules V2-V14 and V17 on one built profile and its null-free document; `own`: a model's."""
+def profile_problems(profile: Profile, document: Mapping[str, Any], own: Mapping[str, Any] | None,
+                     engine: Engine, extensions: Extensions) -> Iterator[Problem]:
+    """Every problem of the rules V2-V14 and V17 on one built profile and its null-free document (`own`: a model's),
+    then the engine's own."""
     yield from _keys(profile, document)
-    yield from _blocks_and_locations(profile)
-    yield from _enums(profile, document)
+    yield from _blocks_and_locations(profile, engine)
+    yield from _enums(profile, document, engine)
     yield from _writes(profile, document, own)
     yield from _canaries(profile)
     yield from _rule_ids(profile, document)
     yield from _naming(profile)
-    yield from _identity_plan(profile, document)
-    yield from _link_and_timing(profile, document, own)
+    yield from _identity_plan(profile, document, engine)
+    yield from _link_and_timing(profile, document, own, engine, extensions)
     yield from _grid_and_energy(profile)
+    yield from engine.problems(profile)
 
 
 def catalogue_problems(views: list[Profile], models: list[Profile]) -> list[str]:

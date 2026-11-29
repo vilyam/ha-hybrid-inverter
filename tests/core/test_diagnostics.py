@@ -9,18 +9,22 @@ from typing import Any
 
 import pytest
 
+from tests.support.transports import PRIVATE
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink, SerialLink
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import diagnostics
 from custom_components.hybrid_inverter.core.canon import SERIAL
-from custom_components.hybrid_inverter.core.engine import ascii_text
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_text
 from custom_components.hybrid_inverter.core.entry import entry_data, parse_entry
 from custom_components.hybrid_inverter.core.issues import IssueSpec
 from custom_components.hybrid_inverter.core.options import defaults
 from custom_components.hybrid_inverter.core.profile import Profile
-from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, Identity,
-                                                          IdentityKind, InstallFacts, LinkKind, LinkSpec, LinkState,
-                                                          RequestRecord)
-from custom_components.hybrid_inverter.core.types import IssueKind, SupportLevel, TransportKind
+from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, Identity, IdentityKind,
+                                                          InstallFacts, LinkKind, LinkState, RequestRecord)
+from custom_components.hybrid_inverter.core.types import IssueKind, SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import fixtures_of, shipped_ids, shipped_profile
@@ -33,7 +37,7 @@ BY_ID = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
 @pytest.fixture(scope="module")
 def shipped() -> dict[str, Profile]:
     """Every shipped model and family view, by id."""
-    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES))
+    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES), EXTENSIONS)
     return {**catalogue.families, **catalogue.models}
 
 
@@ -48,22 +52,23 @@ def raw_dump(profile: Profile, regs: dict[int, int]) -> dict[str, Any]:
 
 
 def entry_of(profile: Profile, regs: dict[int, int], *, support: SupportLevel | None = None,
-             link: LinkSpec | None = None, profile_id: str | None = ""):
+             link: Link | None = None, profile_id: str | None = ""):
     """(snapshot, view, data, options, raw, ctx) of a loaded entry on a fixture image."""
     ctx = make_ctx(profile, support=support)
     responses = {b.key: tuple(regs.get(a, 0) for a in range(b.start, b.start + b.count))
                  for b in (*profile.identity.blocks, *profile.blocks)}
     decoded = ctx.engine.decode(profile, responses)
     identity = Identity.of(decoded.identity)
-    link = link or LinkSpec(TransportKind.SERIAL, 1, port=BY_ID)
-    data = entry_data(link, identity, profile.family_id, profile.id if profile_id == "" else profile_id,
+    link = link or SerialLink(1, port=BY_ID)
+    data = entry_data(link, TRANSPORTS[link.transport], identity, profile.family_id,
+                      profile.id if profile_id == "" else profile_id,
                       InstallFacts(has_pv=True))
-    view = parse_entry(data, identity.serial)
+    view = parse_entry(data, identity.serial, TRANSPORTS)
     ctx = replace(ctx, serial=identity.serial)
     state = make_state(profile, link=LinkState(LinkKind.UP), values=decoded.values, settings=decoded.settings,
                        status=decoded.status, identity_values=decoded.identity,
                        blocks={b.key: BlockState(BlockKind.WAITING, ok_mono=START.mono - 2) for b in profile.blocks},
-                       requests=(RequestRecord(START.mono, 3, 201, 34, "ok", None, 120),),
+                       requests=(RequestRecord(START.mono, {"fc": 3, "address": 201, "count": 34}, "ok", None, 120),),
                        budget=Budget((START.wall - 60,)))
     state = replace(state, identity=replace(state.identity, kind=IdentityKind.CONFIRMED, expected=identity))
     return (make_snapshot(state), view, data, defaults(profile, InstallFacts(has_pv=True)),
@@ -137,16 +142,16 @@ def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixtur
     """Every profile on each of its fixtures: the serial shows its last 4 everywhere (title and identity too), the
     serial registers are zeroed, the host is hidden, a by-id port keeps its ends, and user ids are dropped."""
     profile = shipped[profile_id]
-    link = LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="gateway.home.example", tcp_port=8899) if gateway else None
+    link = RtuOverTcpLink(1, host="gateway.home.example", tcp_port=8899) if gateway else None
     snap, view, data, options, raw, ctx = entry_of(profile, fixture_regs(fixture), link=link)
     serial = view.identity.serial
     found = diagnostics.build_diagnostics(snap, view, data, options, raw, ctx, (ISSUE,), ENDPOINT)
     found["title"] = f"Inverter {serial}"                          # the glue may add the entry's title and ids
     found["entry"]["unique_id"] = serial
     found["writes"]["user_id"] = "abc123"
-    text = json.dumps(diagnostics.redact(found), ensure_ascii=False)
+    text = json.dumps(diagnostics.redact(found, PRIVATE), ensure_ascii=False)
     assert serial not in text and f"…{serial[-4:]}" in text and "abc123" not in text and "user_id" not in text
-    redacted = diagnostics.redact(found)
+    redacted = diagnostics.redact(found, PRIVATE)
     assert redacted["title"] == f"Inverter …{serial[-4:]}"
     at = profile.identity.fields[SERIAL].at
     first, count = at.address, at.words
@@ -169,7 +174,7 @@ def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixtur
     ("COM3", "**REDACTED**"), ("/dev/ttyACM", "**REDACTED**")])
 def test_the_port_policy(port: str, shown: str) -> None:
     """A tty keeps its name, a /dev/serial link its first 12 and last 6 characters, a URL its scheme only."""
-    assert diagnostics.redact({"port": port}) == {"port": shown}
+    assert diagnostics.redact({"port": port}, PRIVATE) == {"port": shown}
 
 
 def test_redaction_is_idempotent_and_leaves_other_values() -> None:
@@ -177,11 +182,11 @@ def test_redaction_is_idempotent_and_leaves_other_values() -> None:
     obj = {"identity": {"serial": "AB12345678", "model_code": 7}, "unique_id": "AB12345678", "host": "h.local",
            "port": BY_ID, "events": [{"user_id": "u1", "by": "admin", "setting": "soc_cutoff"}],
            "note": "file settings-AB12345678.json", "tcp_port": 8899, "values": (1, 2.5, None, True)}
-    once = diagnostics.redact(obj)
+    once = diagnostics.redact(obj, PRIVATE)
     assert once == {"identity": {"serial": "…5678", "model_code": 7}, "unique_id": "…5678", "host": "**REDACTED**",
                     "port": "/dev/serial/…-port0", "events": [{"by": "admin", "setting": "soc_cutoff"}],
                     "note": "file settings-…5678.json", "tcp_port": 8899, "values": [1, 2.5, None, True]}
-    assert diagnostics.redact(once) == once
+    assert diagnostics.redact(once, PRIVATE) == once
     assert obj["identity"]["serial"] == "AB12345678"               # the input is not changed
 
 

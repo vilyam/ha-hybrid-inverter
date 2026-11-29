@@ -24,6 +24,7 @@ from ..core.effects import (AwaitDeviceLock, AwaitUntil, AwaitWriteLock, CallerC
                             DeviceLocked, Effect, Log, Pending, Persist, PlannedRequest, Port, PortError,
                             RecycleLink, Response, Shutdown, SlotReady, Transact, TxFailed, TxOk, TxResult,
                             WriteInput, WriteLocked)
+from ..core.engine import Engine
 from ..core.persist import Persisted
 from ..core.state import (ActionResult, Ctx, DeviceState, Snapshot, WriteCtx, WritePhase, WriteRequest, WriteResult,
                           WriteState)
@@ -100,21 +101,21 @@ def _transact_result(pending: Transact, results: tuple[TxResult, ...], at: Insta
     return TxFailed(pending.planned.key, pending.planned.request, LinkError.CLOSED, None, at, 0.0)
 
 
-def _block(result: TxResult) -> list[int] | str:
-    """One block of the raw dump: its register words, or the code of its exception reply."""
+def _block(result: TxResult, engine: Engine) -> Any:
+    """One block of the raw dump: its reply as the engine keeps it, or the code of the device's refusal."""
     if isinstance(result, TxOk):
-        return list(result.response or ())
+        return engine.dump(result.response)
     return "exception" if result.code is None else f"exception_{result.code:02d}"
 
 
-def _dump(plan: tuple[PlannedRequest, ...], results: tuple[TxResult, ...]) -> dict[str, list[int] | str]:
+def _dump(plan: tuple[PlannedRequest, ...], results: tuple[TxResult, ...], engine: Engine) -> dict[str, Any]:
     """The raw dump of a finished sequence; PortError for its abort-class failure or for a latched stop."""
     for result in results:
         if isinstance(result, TxFailed) and result.error in ABORTS:
             raise PortError(result.error, result.code)
     if len(results) < len(plan):
         raise PortError(LinkError.CLOSED)
-    return {result.key: _block(result) for result in results}
+    return {result.key: _block(result, engine) for result in results}
 
 
 class DeviceShell:
@@ -191,10 +192,10 @@ class DeviceShell:
             self._settle(snap, effects)
             return result
 
-    async def async_raw_dump(self) -> dict[str, list[int] | str]:
+    async def async_raw_dump(self) -> dict[str, Any]:
         """Read every identity block, block and probe block under the device lock (R-SEQ), for the diagnostics."""
-        # a block gives its words, or `exception_NN` for an exception reply; PortError for the first abort-class
-        # failure, CLOSED after the latch, TIMEOUT when the device lock is not had within 10 s
+        # a block gives its reply as the engine keeps it, or `exception_NN` for a refusal; PortError for the first
+        # abort-class failure, CLOSED after the latch, TIMEOUT when the device lock is not had within 10 s
         held = HeldLocks()
         try:
             got = not self._closing and await _acquire_within(self._device_lock, self._clock, _DUMP_LOCK_WAIT_S, held)
@@ -205,7 +206,7 @@ class DeviceShell:
             results = await self._read(plan, self._latched, _any_reply)
         finally:
             held.release_all()
-        return _dump(plan, results)
+        return _dump(plan, results, self._ctx.engine)
 
     def unlock(self, key: str, actor: Actor) -> ActionResult:
         """Unlock a setting (the owner's action or repair): commit, save and publish; not_loaded once latched."""

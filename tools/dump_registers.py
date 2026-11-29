@@ -29,16 +29,20 @@ if __name__ == "__main__":
 
 from modbus_connection.tmodbus import ModbusConnection  # noqa: E402
 
+from custom_components.hybrid_inverter.core.transport import Link  # noqa: E402
+from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
+from custom_components.hybrid_inverter.transports.ha_modbus import (ModbusTcpLink, RtuOverTcpLink,  # noqa: E402
+                                                                    SerialLink)
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of  # noqa: E402
-from custom_components.hybrid_inverter.core.effects import PlannedRequest, ReadRegisters, TxOk  # noqa: E402
+from custom_components.hybrid_inverter.core.effects import PlannedRequest, TxOk  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters  # noqa: E402
 from custom_components.hybrid_inverter.core.entry import link_timing  # noqa: E402
 from custom_components.hybrid_inverter.core.profile import CatalogueError, Profile  # noqa: E402
-from custom_components.hybrid_inverter.core.state import LinkSpec  # noqa: E402
-from custom_components.hybrid_inverter.core.types import LinkError, TransportKind  # noqa: E402
+from custom_components.hybrid_inverter.core.types import LinkError  # noqa: E402
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
 from custom_components.hybrid_inverter.shell.clock import SystemClock  # noqa: E402
-from custom_components.hybrid_inverter.shell.port import (EndpointRecord, UnitPort, link_params,  # noqa: E402
-                                                          run_sequence)
+from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence  # noqa: E402
+from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort  # noqa: E402
 
 PROFILES = Path(__file__).resolve().parents[1] / "custom_components" / "hybrid_inverter" / "profiles"
 _NOT_READ = "not read"
@@ -49,22 +53,22 @@ def plan(profile: Profile) -> tuple[PlannedRequest, ...]:
     return tuple(PlannedRequest(b.key, ReadRegisters(b.start, b.count)) for b in profile.every_block)
 
 
-def link(args: argparse.Namespace, profile: Profile) -> LinkSpec:
+def link(args: argparse.Namespace, profile: Profile) -> Link:
     """The link the arguments describe, with the family's line settings and address as defaults."""
-    defaults = profile.link
-    device_id = defaults.device_id if args.device_id is None else args.device_id
+    defaults = profile.link.values
+    device_id = defaults["device_id"] if args.device_id is None else args.device_id
     if args.port is not None:
-        return LinkSpec(TransportKind.SERIAL, device_id, port=args.port, baudrate=args.baudrate or defaults.baudrate,
-                        bytesize=args.bytesize or defaults.bytesize, parity=args.parity or defaults.parity,
-                        stopbits=args.stopbits or defaults.stopbits)
-    transport = TransportKind.MODBUS_TCP if args.modbus_tcp else TransportKind.RTU_OVER_TCP
-    return LinkSpec(transport, device_id, host=args.host, tcp_port=args.tcp_port or defaults.tcp_ports[transport])
+        return SerialLink(device_id, port=args.port, baudrate=args.baudrate or defaults["baudrate"],
+                          bytesize=args.bytesize or defaults["bytesize"], parity=args.parity or defaults["parity"],
+                          stopbits=args.stopbits or defaults["stopbits"])
+    kind = ModbusTcpLink if args.modbus_tcp else RtuOverTcpLink
+    return kind(device_id, host=args.host, tcp_port=args.tcp_port or profile.link.ports[kind.transport])
 
 
-async def dump(profile: Profile, spec: LinkSpec) -> tuple[dict[str, str], dict[int, int]]:
+async def dump(profile: Profile, spec: Link) -> tuple[dict[str, str], dict[int, int]]:
     """Read the plan over the link: the outcome of every block, and the registers that were read."""
     timeout_s, spacing_s = link_timing(profile, spec.transport)
-    connection = ModbusConnection(link_params(spec))
+    connection = ModbusConnection(EXTENSIONS.transports[spec.transport].params(spec))
     try:
         port = UnitPort(connection.for_unit(spec.device_id), timeout_s=timeout_s, spacing_s=spacing_s)
         results = await run_sequence(port, plan(profile), SystemClock(UTC), quiet_s=profile.timing.quiet(timeout_s),
@@ -102,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="the JSON file to write (default: print it)")
     args = parser.parse_args(argv)
     try:
-        profile = profile_of(build_catalogue(read_profile_documents(PROFILES)), args.profile)
+        profile = profile_of(build_catalogue(read_profile_documents(PROFILES), EXTENSIONS), args.profile)
     except CatalogueError as err:
         print(err, file=sys.stderr)
         return 1

@@ -55,7 +55,7 @@ LINK: Mapping[str, Witness] = MappingProxyType({
 
 # ---------------------------------------------------------------- BLOCK
 
-BLOCK_CTX = BlockCtx(T, 60.0, 5.0, False, "witness")
+BLOCK_CTX = BlockCtx(T, 60.0, 5.0, False, "witness", frozenset({2}))     # exception 02 means «absent»
 _OPTIONAL = replace(BLOCK_CTX, optional=True)
 _LATER = replace(BLOCK_CTX, now=Instant(2_000.0, T.wall + 1_000.0))
 _TICK = BlockEvent("tick")

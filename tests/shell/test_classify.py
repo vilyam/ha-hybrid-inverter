@@ -10,7 +10,7 @@ from modbus_connection.exceptions import ClientClosedError, ExceptionCode, Modbu
 
 from custom_components.hybrid_inverter.core.effects import PortError
 from custom_components.hybrid_inverter.core.types import LinkError
-from custom_components.hybrid_inverter.shell.port import classify_exception
+from custom_components.hybrid_inverter.transports.ha_modbus import classify_exception
 
 # every exception class modbus-connection 4.12.7 defines (MC:exceptions.py), with the LinkError it means
 _EXPECTED = {

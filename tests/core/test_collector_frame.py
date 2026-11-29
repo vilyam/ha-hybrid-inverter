@@ -1,10 +1,10 @@
-"""The wire of a collector link (core.collector_frame, DEVELOPING §7.8): the callback command, the framed protocol's
+"""The wire of a collector link (transports/collector/frame.py, DEVELOPING §7.8): the callback command, the framed protocol's
 header, heartbeat and forward frames, and the tunnels tried for a unit."""
 from __future__ import annotations
 
 import pytest
 
-from custom_components.hybrid_inverter.core import collector_frame as wire
+from custom_components.hybrid_inverter.transports.collector import frame as wire
 
 
 def test_the_callback_command_comes_with_each_line_end_in_turn() -> None:

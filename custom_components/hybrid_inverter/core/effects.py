@@ -1,4 +1,8 @@
-"""Requests, results, effects, the pending actions of a write and the protocols the shell implements."""
+"""Requests, results, effects, the pending actions of a write and the protocols the shell implements.
+
+A request and its response belong to the family's engine (core/engine.py): the core plans, sends and keeps them as
+values, and hands them back to the engine to judge and decode.
+"""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -10,29 +14,12 @@ from .types import ActionKind, Actor, Instant, LinkError, LocalDay, Value
 if TYPE_CHECKING:
     from .fsm import Step
     from .persist import Persisted
-    from .profile import Profile
     from .state import (ActionResult, Ctx, DeviceState, EndpointView, Snapshot, WriteCtx, WriteRequest,
                         WriteResult, WriteState)
 
 
-@dataclass(frozen=True, slots=True)
-class ReadRegisters:
-    """FC03 of one whole declared block."""
-
-    address: int
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
-class WriteRegisters:
-    """FC16; one value per request."""
-
-    address: int
-    values: tuple[int, ...]
-
-
-type Request = ReadRegisters | WriteRegisters
-type Response = tuple[int, ...] | None  # register words; None for an FC16 ack
+type Request = object                   # an engine's own frozen request (Engine.plan, Engine.encode_write)
+type Response = object                  # what a port returns for it, as the engine decodes it
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +61,7 @@ class PortError(Exception):
     """A failed request, classified."""
 
     def __init__(self, kind: LinkError, code: int | None = None) -> None:
-        """Keep the error kind and the Modbus exception code."""
+        """Keep the error kind and the device's refusal code (a Modbus exception code, say)."""
         super().__init__(kind, code)
         self.kind = kind
         self.code = code
@@ -190,7 +177,8 @@ type WriteInput = Check | WriteLocked | SlotReady | DeviceLocked | TxOk | TxFail
 # ---------------------------------------------------------------- protocols
 
 class Port(Protocol):
-    """A Modbus link: reads and FC16 writes only; it never sleeps and never times out by itself."""
+    """A link to one device: it carries the requests of one engine; it never sleeps and never times out by
+    itself."""
 
     @property
     def connected(self) -> bool:
@@ -216,7 +204,7 @@ class Clock(Protocol):
         """Sleep until the monotonic clock reaches `mono`."""
 
 
-# ---------------------------------------------------------------- the engine seam and the core operations
+# ---------------------------------------------------------------- what an engine decodes, and the core operations
 
 @dataclass(frozen=True, slots=True)
 class Decoded:
@@ -226,18 +214,6 @@ class Decoded:
     settings: Mapping[str, int]            # setting key -> raw
     status: Mapping[str, int]              # status word key -> raw u32
     identity: Mapping[str, int | str]      # identity field -> value
-
-
-@dataclass(frozen=True, slots=True)
-class Engine:
-    """A protocol engine: a bundle of pure functions over a profile."""
-
-    kind: str
-    plan: Callable[[Profile, tuple[str, ...]], tuple[PlannedRequest, ...]]
-    plausible: Callable[[Profile, PlannedRequest, Response], bool]
-    decode: Callable[[Profile, Mapping[str, Response]], Decoded]
-    read_for: Callable[[Profile, str], PlannedRequest]
-    encode_write: Callable[[Profile, str, int], Request]
 
 
 @dataclass(frozen=True, slots=True)

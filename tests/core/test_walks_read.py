@@ -15,7 +15,7 @@ import pytest
 
 from custom_components.hybrid_inverter.core.effects import Log, PlannedRequest, PortError, RecycleLink, Response, TxOk
 from custom_components.hybrid_inverter.core.energy import energy_step
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.grid import grid_step
 from custom_components.hybrid_inverter.core.identity import classify, identity_step
 from custom_components.hybrid_inverter.core.link import link_step

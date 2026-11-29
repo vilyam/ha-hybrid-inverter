@@ -10,7 +10,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
-from .core.diagnostics import build_diagnostics, redact
+from .core.diagnostics import build_diagnostics, private_fields, redact
+from .extensions import EXTENSIONS
 from .core.effects import PortError
 from .core.issues import IssueSpec, desired_issues
 from .core.state import EntryView
@@ -43,7 +44,7 @@ async def _async_diagnostics(hass: HomeAssistant, entry: InverterConfigEntry) ->
             error = str(err.kind)
         found = build_diagnostics(rt.shell.snapshot, view, entry.data, entry.options, raw, rt.ctx, _issues(rt, entry),
                                   _endpoint(hass, view))
-    found = redact(found)
+    found = redact(found, private_fields(EXTENSIONS.transports.values()))
     found["entry"] = {"version": entry.version, "minor_version": entry.minor_version, **found["entry"]}
     if error is not None:
         found["read_error"] = error

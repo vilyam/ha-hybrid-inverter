@@ -24,20 +24,22 @@ _SLOW = (Cadence.STATUS, Cadence.SETTINGS)
 
 @dataclass(frozen=True, slots=True)
 class BlockCtx:
-    """One BLOCK step: the time, the block's period and backoff floor, and what the block is."""
+    """One BLOCK step: the time, the block's period and backoff floor, what the block is, and the refusal codes by
+    which the engine says the device has no such block (Engine.absent)."""
 
     now: Instant
     period_s: float
     live_interval_s: float
     optional: bool
     key: str
+    absent: frozenset[int | None] = frozenset()
 
 
 type _Update = tuple[BlockState, tuple[Effect, ...]]
 
 
-def _optional_02(s: BlockState, e: BlockEvent, c: BlockCtx) -> bool:
-    return c.optional and e.error == LinkError.REJECTED and e.code == 2
+def _optional_absent(s: BlockState, e: BlockEvent, c: BlockCtx) -> bool:
+    return c.optional and e.error == LinkError.REJECTED and e.code in c.absent
 
 
 def _device_answered(s: BlockState, e: BlockEvent, c: BlockCtx) -> bool:
@@ -92,7 +94,7 @@ def _b17(s: BlockState, e: BlockEvent, c: BlockCtx) -> _Update:
 
 BLOCK_EXEC: Executable[BlockState, BlockEvent, BlockCtx] = Executable(
     BLOCK,
-    guards=MappingProxyType({"optional_02": _optional_02, "device_answered": _device_answered,
+    guards=MappingProxyType({"optional_absent": _optional_absent, "device_answered": _device_answered,
                              "answered_elsewhere": _answered_elsewhere, "due_now": _due_now}),
     updates=MappingProxyType({"B1": _b1, "B2": _b2, "B3": _backoff, "B4": _backoff, "B5": _b5, "B7": _due,
                               "B9": _b9, "B10": _due, "B12": _due, "B14": _b1, "B15": _due, "B17": _b17,
@@ -103,7 +105,8 @@ BLOCK_EXEC: Executable[BlockState, BlockEvent, BlockCtx] = Executable(
 def block_step(state: BlockState, event: BlockEvent, now: Instant, block: Block,
                ctx: Ctx) -> tuple[BlockState, tuple[Effect, ...]]:
     """Step one block's BLOCK at its period, backing off from at least the live interval; B2's Log names it."""
-    inner = BlockCtx(now, block_period(block, ctx), ctx.options.live_interval_s, block.optional, block.key)
+    inner = BlockCtx(now, block_period(block, ctx), ctx.options.live_interval_s, block.optional, block.key,
+                     ctx.engine.absent)
     step = BLOCK_EXEC.step(state, event, inner)
     return step.state, step.effects
 

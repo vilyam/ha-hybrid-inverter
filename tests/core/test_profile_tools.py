@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.types import SupportLevel
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
@@ -38,7 +39,7 @@ def _load(name: str) -> ModuleType:
 
 def _research() -> list[dict[str, Any]]:
     """A synthetic research record per full model, written from the shipped profiles (a test of the comparison)."""
-    catalogue = build_catalogue(read_profile_documents(PROFILES))
+    catalogue = build_catalogue(read_profile_documents(PROFILES), EXTENSIONS)
     records = []
     for model in catalogue.models.values():
         if model.support != SupportLevel.FULL:
@@ -85,7 +86,7 @@ def test_validate_with_research(tmp_path: Path) -> None:
 def test_v16_needs_a_record_for_every_full_model() -> None:
     """A full model without a research record of its identity is a problem; an experimental one needs none."""
     tool = _load("validate_profiles")
-    catalogue = build_catalogue(read_profile_documents(PROFILES))
+    catalogue = build_catalogue(read_profile_documents(PROFILES), EXTENSIONS)
     records = _research()
     assert tool.research_problems(catalogue, records) == []
     shifted = copy.deepcopy(records)
@@ -117,7 +118,7 @@ def test_new_profile_writes_a_monitor_model_that_builds(tmp_path: Path) -> None:
                     "support": "monitor", "match": {"model_code": [4242], "variant": [11], "rated_power_w": [4200]},
                     "naming": {"manufacturer": "Example", "model": "Example 4200"}}
     docs = {**read_profile_documents(PROFILES), "models/smg_test_unit.json": stub}
-    model = build_catalogue(docs).models["smg_test_unit"]
+    model = build_catalogue(docs, EXTENSIONS).models["smg_test_unit"]
     assert model.support == SupportLevel.MONITOR
     assert all(spec.write is None for spec in model.settings.values())
 

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import keys, options
 from custom_components.hybrid_inverter.core.i18n import options_variant
@@ -27,7 +28,7 @@ EVERY_OPTION = {key for page in keys.PAGES for key in keys.PAGE_KEYS[page]}
 @pytest.fixture(scope="module")
 def shipped() -> dict[str, Profile]:
     """Every shipped model and family view, by id."""
-    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PACKAGE / "profiles"))
+    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PACKAGE / "profiles"), EXTENSIONS)
     return {**catalogue.families, **catalogue.models}
 
 

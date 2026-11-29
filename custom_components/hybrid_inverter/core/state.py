@@ -9,11 +9,12 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from .canon import SERIAL
-from .keys import DATA_BAUDRATE, DATA_BYTESIZE, DATA_STOPBITS, DATA_TCP_PORT
-from .effects import Engine, Pending, WriteInput
+from .effects import Pending, WriteInput
+from .engine import Engine
+from .transport import Link
 from .profile import Profile
 from .types import (ActionKind, Actor, BatterySource, ControlLevel, Instant, LinkError, LocalDay, LockReason, Outcome,
-                    RefusalReason, RejectMeaning, SupportLevel, TransportKind, Value, Verdict)
+                    RefusalReason, RejectMeaning, SupportLevel, Value, Verdict)
 
 _EMPTY: Mapping[Any, Any] = MappingProxyType({})
 WRITE_LOG_CAP = 50          # DeviceState.write_log keeps the last 50 admitted requests, and so does the Store
@@ -221,12 +222,10 @@ class WriteRecord:
 
 @dataclass(frozen=True, slots=True)
 class RequestRecord:
-    """One request of the diagnostics ring."""
+    """One request of the diagnostics ring; `request` is what the engine says of it (Engine.describe)."""
 
     at_mono: float
-    fc: int
-    address: int
-    count: int
+    request: Mapping[str, int | str]
     result: str
     code: int | None
     latency_ms: int
@@ -323,72 +322,16 @@ class Ctx:
     max_gap_s: float
 
 
-# the limits of a link's fields: the entry data, the transport forms and the families' `link` (V1) obey them
-PARITIES: Mapping[str, str] = MappingProxyType({"N": "none", "E": "even", "O": "odd"})   # stored -> form option
-LINK_RANGES: Mapping[str, tuple[int, int]] = MappingProxyType({
-    DATA_BAUDRATE: (1, 10_000_000), DATA_BYTESIZE: (5, 8), DATA_STOPBITS: (1, 2), DATA_TCP_PORT: (1, 65_535)})
-
-
-def unit_ids(transport: TransportKind) -> tuple[int, int]:
-    """The unit ids a link may address: 1-247 on an RTU line, 1-255 on Modbus TCP; 0 broadcasts and is refused."""
-    return (1, 255) if transport == TransportKind.MODBUS_TCP else (1, 247)
-
-
-@dataclass(frozen=True, slots=True)
-class LinkSpec:
-    """The link of an entry: a serial port with its line settings, or a TCP host and port (the line fields' defaults
-    only fill the fields a TCP link does not use; the transport form takes the families' `link_defaults`)."""
-
-    transport: TransportKind
-    device_id: int
-    port: str | None = None
-    baudrate: int = 9600
-    bytesize: int = 8
-    parity: str = "N"
-    stopbits: int = 1
-    host: str | None = None
-    tcp_port: int | None = None
-
-
 @dataclass(frozen=True, slots=True)
 class EntryView:
     """The parsed `entry.data` of a config entry."""
 
     unique_id: str
-    link: LinkSpec
+    link: Link                                   # the transport's own link (core/transport.py)
     family_id: str
     profile_id: str | None
     identity: Identity
     facts: InstallFacts
-
-
-def _netloc(host: str, port: int) -> str:
-    bracketed = host if ":" not in host or host.startswith("[") else f"[{host}]"
-    return f"{bracketed}:{port}"
-
-
-def socket_url(host: str, port: int) -> str:
-    """Return `socket://host:port`, with an IPv6 literal in brackets."""
-    return f"socket://{_netloc(host, port)}"
-
-
-def endpoint_key(link: LinkSpec) -> str:
-    """Return the key of the link's endpoint: the serial path, its socket URL, `tcp://host:port`, or a collector
-    listener's `collector://:port` (one collector per listener port, DEVELOPING §7.8)."""
-    if link.transport == TransportKind.COLLECTOR:
-        if link.tcp_port is None:
-            raise ValueError("a collector link needs a listener port")
-        return f"collector://:{link.tcp_port}"
-    if link.transport == TransportKind.SERIAL:
-        if not link.port:
-            raise ValueError("a serial link needs a port")
-        return link.port
-    if not link.host or link.tcp_port is None:
-        raise ValueError("a TCP link needs a host and a port")
-    host = link.host.lower()  # one record per gateway, however its name is typed
-    if link.transport == TransportKind.RTU_OVER_TCP:
-        return socket_url(host, link.tcp_port)
-    return f"tcp://{_netloc(host, link.tcp_port)}"
 
 
 @dataclass(frozen=True, slots=True)

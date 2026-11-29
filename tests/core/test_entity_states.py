@@ -24,14 +24,17 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
-from custom_components.hybrid_inverter.core import engine, entities
-from custom_components.hybrid_inverter.core.profile import ChannelSpec, Profile, Reg
+from custom_components.hybrid_inverter.core import entities
+from custom_components.hybrid_inverter.core.profile import ChannelSpec, Profile
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.core.specs import EntitySpec, FromChannel, FromSetting, FromStatus
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, IdentityKind,
                                                           InstallFacts, LinkKind, LinkState)
-from custom_components.hybrid_inverter.core.types import (Codec, ControlLevel, Numbering, Platform,
-                                                          SupportLevel, Value)
+from custom_components.hybrid_inverter.core.types import ControlLevel, Numbering, Platform, SupportLevel, Value
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, make_ctx, make_snapshot, make_state
 from tests.support.mini_profile import MINI_PROFILE
@@ -43,7 +46,7 @@ WORDS = range(0x10000)
 @cache
 def every_profile() -> tuple[Profile, ...]:
     """The shipped models and family views, and the synthetic profile."""
-    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES))
+    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES), EXTENSIONS)
     return (*catalogue.families.values(), *catalogue.models.values(), MINI_PROFILE)
 
 
@@ -166,7 +169,7 @@ def test_every_value_of_a_channel(profile: Profile, key: str) -> None:
     enum_raws = tuple(raw for raw, _ in profile.enums[channel.enum].values) if channel.enum else ()
     for word in (0, 1, 0x7FFF, 0x8000, 0xFFFF, *enum_raws):
         regs = [word if block.start + i in (channel.at.address, channel.at.low) else 0 for i in range(block.count)]
-        found = engine.MODBUS_BLOCKS.decode(profile, {block.key: tuple(regs)}).values[key]
+        found = MODBUS_BLOCKS.decode(profile, {block.key: tuple(regs)}).values[key]
         raw = word << 16 | word if channel.at.codec == Codec.U32 else _signed(word) if channel.at.codec == Codec.S16 \
             else word
         assert found == pytest.approx(_decoded(channel, raw, profile)), (key, word)

@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.profile import Profile
 from custom_components.hybrid_inverter.core.types import SupportLevel, Tier
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 
 ROOT = Path(__file__).resolve().parents[2]
-CATALOGUE = build_catalogue(read_profile_documents(ROOT / "custom_components" / "hybrid_inverter" / "profiles"))
+CATALOGUE = build_catalogue(read_profile_documents(ROOT / "custom_components" / "hybrid_inverter" / "profiles"), EXTENSIONS)
 BLOCK = re.compile(r"<!-- support-matrix:start -->\n(.*?)<!-- support-matrix:end -->", re.DOTALL)
 READMES = ("README.md", "README.uk.md")
 

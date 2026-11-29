@@ -1,9 +1,9 @@
 """The forms, the probe and the server-side texts that the flows share (DEVELOPING §3.9, §10.1–§10.3, §12.4).
 
-A transport form keeps the line settings and the unit id in a collapsed `link` section, while `entry.data` keeps
-them flat, with parity as N, E or O; `form_values` and `link_from_input` translate between the two. The probe only
-reads (FC03): the identity group of each family in probe order, over a temporary unit with the endpoint's link
-timing, under R-SEQ on the endpoint record, until one family reads a valid identity; `core.flow` decides.
+A transport form is the transport's `fields`, rendered here, its section fields in a collapsed `link` section; the
+transport reads the values back (`Transport.from_form`, `Transport.form_values`). The probe only reads: the identity
+group of each family in probe order, over a port the link's transport opens for it with the endpoint's link timing,
+under R-SEQ on the endpoint record, until one family reads a valid identity; `core.flow` decides.
 `FlowTexts` builds the texts Home Assistant cannot render from a key alone (a status block, a table, a label inside
 a value) from our own translations in the owner's language; everything else is a value.
 """
@@ -14,7 +14,6 @@ from contextlib import AsyncExitStack
 from datetime import tzinfo
 from functools import partial
 from typing import Any
-from urllib.parse import urlsplit
 
 import probatio
 from homeassistant.core import HomeAssistant
@@ -30,31 +29,26 @@ from .const import DOMAIN
 from .core.budget import budget_prune, next_allowed_wall
 from .core.canon import CANON
 from .core.diagnostics import mask_serial
-from .core.effects import PlannedRequest, TxFailed, TxOk, TxResult
-from .core.engine import ENGINES
+from .core.effects import PortError, TxFailed, TxOk, TxResult
 from .core.entities import control_platform
 from .core.entry import link_timing
-from .core.flow import ProbeOutcome, diagnosis_key, probe_outcome
+from .core.flow import ProbeOutcome, probe_outcome
 from .core.guard import decode_setting
 from .core.i18n import (NO_VALUE, RISK, SETTING_NAME, SETTING_NOTE, STATUS_LABEL, SUPPORT_LEVEL, VERIFICATION,
                         entity_attr_name, entity_attr_state, entity_name, entity_state, flow_error, fmt_local_datetime,
                         fmt_local_time, fmt_number, fmt_setting, lcd_program, selector_option, step_field)
 from .core.identity import classify
-from .core.keys import (DATA_BAUDRATE, DATA_BYTESIZE, DATA_DEVICE_ID, DATA_HOST, DATA_PARITY, DATA_PORT,
-                        DATA_STOPBITS, DATA_TCP_PORT, OPT_CONTROL_LEVEL, OPT_GRID_WINDOW)
+from .core.keys import OPT_CONTROL_LEVEL, OPT_GRID_WINDOW
 from .core.profile import Catalogue, Profile, SettingSpec
 from .core.specs import block_fresh
-from .core.state import (LINK_RANGES, PARITIES, Budget, Ctx, DeviceState, EffectiveOptions, IdentityReading,
-                         LinkKind, LinkSpec, LockKind, ReadingKind, WriteRecord, socket_url, unit_ids)
-from .core.types import Instant, LinkError, Platform, Risk, TransportKind
+from .core.state import (Budget, Ctx, DeviceState, EffectiveOptions, IdentityReading, LinkKind, LockKind, ReadingKind,
+                         WriteRecord)
+from .core.transport import SECTION, Field, Link, Transport
+from .core.types import Instant, LinkError, Platform, Risk
+from .extensions import EXTENSIONS
 from .shell.clock import SystemClock
-from .shell.port import EndpointRecord, UnitPort, classify_exception, run_sequence
+from .shell.port import EndpointRecord, run_sequence
 
-_LINK_SECTION = "link"                                    # the collapsed section of every transport form
-_EXAMPLE_HOST = "converter.local"                        # the `{example_url}` of `invalid_address` on a host field
-_EXAMPLE_URL = socket_url(_EXAMPLE_HOST, 8899)            # and on the serial port field (RTU over a socket)
-_SOCKET_SCHEME = "socket"                                 # a typed socket:// port is RTU over TCP
-_STORED_PARITY = {option: stored for stored, option in PARITIES.items()}   # form option (lower case) -> stored
 _CATEGORIES = ("config", "entity", "exceptions", "issues", "options", "selector")
 _YES, _NO = "✓", "✗"
 _LINK = "link"
@@ -69,131 +63,85 @@ def _integer(low: int, high: int) -> Any:
     return probatio.All(box, probatio.Coerce(int))
 
 
-def _field(name: str, suggested: Mapping[str, Any], default: Any = None) -> probatio.Required:
+def _required(name: str, suggested: Mapping[str, Any], default: Any = None) -> probatio.Required:
     """A required field that shows the suggested value, else the default."""
     value = suggested.get(name, default)
     return probatio.Required(name) if value is None else probatio.Required(name, default=value)
 
 
-def _number(name: str, values: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[Any, Any]:
-    """A whole-number link field within its limits."""
-    return {_field(name, values, defaults.get(name)): _integer(*LINK_RANGES[name])}
+def _optional(name: str, suggested: Mapping[str, Any]) -> probatio.Optional:
+    """An optional field that shows the suggested value."""
+    value = suggested.get(name)
+    return probatio.Optional(name) if value is None else probatio.Optional(name, default=value)
 
 
-def _line_fields(transport: TransportKind, line: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[Any, Any]:
-    """The `link` section: the unit id, and for a serial line its speed and frame format."""
-    unit_id = {_field(DATA_DEVICE_ID, line, defaults.get(DATA_DEVICE_ID)): _integer(*unit_ids(transport))}
-    if transport != TransportKind.SERIAL:
-        return unit_id
-    parity = SelectSelector(SelectSelectorConfig(options=list(PARITIES.values()), translation_key=DATA_PARITY,
-                                                 mode=SelectSelectorMode.DROPDOWN))
-    return {**_number(DATA_BAUDRATE, line, defaults), **unit_id, **_number(DATA_BYTESIZE, line, defaults),
-            _field(DATA_PARITY, line, PARITIES.get(defaults.get(DATA_PARITY, ""))): parity,
-            **_number(DATA_STOPBITS, line, defaults)}
+def _rendered(field: Field, values: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[Any, Any]:
+    """One field of a transport's form as a selector (DEVELOPING §10.1)."""
+    key = _optional(field.key, values) if field.optional else _required(field.key, values, defaults.get(field.key))
+    if field.kind == "serial_port":
+        return {key: SerialPortSelector()}
+    if field.kind == "host":
+        return {key: TextSelector()}
+    if field.kind == "choice":
+        return {key: SelectSelector(SelectSelectorConfig(options=list(field.options), translation_key=field.key,
+                                                         mode=SelectSelectorMode.DROPDOWN))}
+    return {key: _integer(field.low, field.high)}
 
 
-def transport_schema(transport: TransportKind, suggested: Mapping[str, Any] | None,
+def transport_schema(transport: Transport, suggested: Mapping[str, Any] | None,
                      defaults: Mapping[str, Any]) -> probatio.Schema:
-    """The form of one transport, prefilled with `suggested` (nested form values), else with `defaults` (entry data
-    keys: the link fields the families agree on, `core.entry.link_defaults`)."""
+    """The form of one transport, prefilled with `suggested` (form values), else with `defaults` (the fields its
+    families agree on, `Transport.defaults`); its section fields in a collapsed `link` section."""
     values = dict(suggested or {})
-    line = section(probatio.Schema(_line_fields(transport, values.get(_LINK_SECTION) or {}, defaults)),
-                   {"collapsed": True})
-    if transport == TransportKind.SERIAL:
-        return probatio.Schema({_field(DATA_PORT, values): SerialPortSelector(),
-                                probatio.Required(_LINK_SECTION): line})
-    if transport == TransportKind.COLLECTOR:        # the listener port first; the collector's address is optional
-        host = values.get(DATA_HOST)
-        optional = probatio.Optional(DATA_HOST) if host is None else probatio.Optional(DATA_HOST, default=host)
-        return probatio.Schema({**_number(DATA_TCP_PORT, values, defaults), optional: TextSelector(),
-                                probatio.Required(_LINK_SECTION): line})
-    return probatio.Schema({_field(DATA_HOST, values): TextSelector(), **_number(DATA_TCP_PORT, values, defaults),
-                            probatio.Required(_LINK_SECTION): line})
+    inside = values.get(SECTION) or {}
+    shown: dict[Any, Any] = {}
+    section_fields: dict[Any, Any] = {}
+    for field in transport.fields:
+        if field.section:
+            section_fields.update(_rendered(field, inside, defaults))
+        else:
+            shown.update(_rendered(field, values, defaults))
+    if section_fields:
+        shown[probatio.Required(SECTION)] = section(probatio.Schema(section_fields), {"collapsed": True})
+    return probatio.Schema(shown)
 
 
-def form_values(link: LinkSpec) -> dict[str, Any]:
-    """Entry data to form values: the nested `link` section, with parity as a form option."""
-    if link.transport != TransportKind.SERIAL:
-        return {DATA_HOST: link.host, DATA_TCP_PORT: link.tcp_port, _LINK_SECTION: {DATA_DEVICE_ID: link.device_id}}
-    line = {DATA_BAUDRATE: link.baudrate, DATA_DEVICE_ID: link.device_id, DATA_BYTESIZE: link.bytesize,
-            DATA_PARITY: PARITIES[link.parity], DATA_STOPBITS: link.stopbits}
-    return {DATA_PORT: link.port, _LINK_SECTION: line}
+def error_placeholders(link: Link | None, code: int | None, transport: Transport) -> dict[str, str]:
+    """The values the `config.error` texts name: every transport field (empty unless the link has it), the
+    exception code, and an example address for the field the transport's form asks."""
+    blank = {field.key: "" for other in EXTENSIONS.transports.values() for field in other.fields}
+    own = _transport_of(link).placeholders(link) if link is not None else {}
+    return {**blank, **own, "code": "" if code is None else str(code), "example_url": transport.example}
 
 
-def _socket_link(url: str, device_id: int) -> LinkSpec:
-    """A typed `socket://host:port`: RTU over TCP; ValueError when the URL names no host and port."""
-    parts = urlsplit(url)
-    low, high = LINK_RANGES[DATA_TCP_PORT]
-    if not parts.hostname or not low <= (parts.port or 0) <= high:     # .port raises ValueError for garbage
-        raise ValueError(f"not a socket://host:port URL: {url!r}")
-    return LinkSpec(TransportKind.RTU_OVER_TCP, device_id, host=parts.hostname, tcp_port=parts.port)
-
-
-def _host(text: str) -> str:
-    """A typed host name or address; ValueError for none, a space, a URL or path, or a `host:port` in one field."""
-    host = text.strip()
-    if not host or any(char.isspace() for char in host) or "/" in host or host.count(":") == 1:
-        raise ValueError(f"not a host name or address: {text!r}")   # two colons or more: an IPv6 literal
-    return host
-
-
-def link_from_input(transport: TransportKind, user_input: Mapping[str, Any]) -> LinkSpec:
-    """Form values to a link; a typed socket:// port becomes RTU over TCP (ValueError if it does not parse)."""
-    line = user_input[_LINK_SECTION]
-    if transport == TransportKind.COLLECTOR:
-        typed = (user_input.get(DATA_HOST) or "").strip()
-        return LinkSpec(transport, line[DATA_DEVICE_ID], host=_host(typed) if typed else None,
-                        tcp_port=user_input[DATA_TCP_PORT])
-    if transport != TransportKind.SERIAL:
-        return LinkSpec(transport, line[DATA_DEVICE_ID], host=_host(user_input[DATA_HOST]),
-                        tcp_port=user_input[DATA_TCP_PORT])
-    port = user_input[DATA_PORT].strip()
-    if urlsplit(port).scheme.lower() == _SOCKET_SCHEME:
-        return _socket_link(port, line[DATA_DEVICE_ID])
-    return LinkSpec(transport, line[DATA_DEVICE_ID], port=port, baudrate=line[DATA_BAUDRATE],
-                    bytesize=line[DATA_BYTESIZE], parity=_STORED_PARITY[line[DATA_PARITY]],
-                    stopbits=line[DATA_STOPBITS])
-
-
-def error_placeholders(link: LinkSpec | None, code: int | None = None,
-                       transport: TransportKind = TransportKind.SERIAL) -> dict[str, str]:
-    """The values the `config.error` texts name: the line, the gateway, the exception code, and an example address
-    for the field the transport's form asks (a host name, or a serial port's socket URL). The line placeholders are
-    named after the data keys, and are empty while no address has parsed (only `invalid_address` shows then)."""
-    line = (link.baudrate, link.device_id, link.host, link.tcp_port) if link else (None,) * 4
-    shown = {key: "" if value is None else str(value)
-             for key, value in zip((DATA_BAUDRATE, DATA_DEVICE_ID, DATA_HOST, DATA_TCP_PORT), line, strict=True)}
-    return {**shown, "code": "" if code is None else str(code),
-            "example_url": _EXAMPLE_URL if transport == TransportKind.SERIAL else _EXAMPLE_HOST}
+def _transport_of(link: Link) -> Transport:
+    """The registered transport of a link."""
+    return EXTENSIONS.transports[link.transport]
 
 
 # ----------------------------------------------------------------------------------------------- the probe
 
-def _refused(first: PlannedRequest, err: Exception, at: Instant) -> tuple[TxResult, ...]:
-    """The one result of a family whose temporary unit HA refused (device_in_use: other line settings)."""
-    failure = classify_exception(err)
-    return (TxFailed(first.key, first.request, failure.kind, failure.code, at, 0.0),)
-
-
-async def _read_identity(hass: HomeAssistant, link: LinkSpec, family: Profile, record: EndpointRecord,
+async def _read_identity(hass: HomeAssistant, link: Link, family: Profile, record: EndpointRecord,
                          clock: SystemClock) -> tuple[tuple[TxResult, ...], IdentityReading | None]:
-    """One family's identity group over a temporary unit, read only; the reading once every block answered."""
-    engine = ENGINES[family.engine]
+    """One family's identity group over a port its transport opens for the probe, read only; the reading once every
+    block answered."""
+    engine = EXTENSIONS.engines[family.engine]
     plan = engine.plan(family, tuple(block.key for block in family.identity.blocks))
-    timeout_s, spacing_s = ha_port.probe_timing(record, link_timing(family, link.transport))
+    timing = ha_port.probe_timing(record, link_timing(family, link.transport))
     async with AsyncExitStack() as stack:
         try:
-            unit = await stack.enter_async_context(ha_port.temporary_unit(hass, link))
-        except Exception as err:      # HA's modbus refused the hold: the port is open with other line settings
-            return _refused(plan[0], err, clock.now()), None
-        results = await run_sequence(UnitPort(unit, timeout_s=timeout_s, spacing_s=spacing_s), plan, clock,
-                                     quiet_s=family.timing.quiet(timeout_s), endpoint=record,
+            port = await stack.enter_async_context(
+                ha_port.connector_of(link).open(link, engine, ha_port.probe_host(hass), timing))
+        except PortError as err:      # the port could not be had: open with other line settings, say
+            first = plan[0]
+            return (TxFailed(first.key, first.request, err.kind, err.code, clock.now(), 0.0),), None
+        results = await run_sequence(port, plan, clock, quiet_s=family.timing.quiet(timing[0]), endpoint=record,
                                      plausible=partial(engine.plausible, family))
     replies = {result.key: result.response for result in results if isinstance(result, TxOk)}
     return results, classify(replies, family, engine) if len(replies) == len(plan) else None
 
 
-async def async_probe(hass: HomeAssistant, link: LinkSpec, catalogue: Catalogue, configured_serials: frozenset[str],
+async def async_probe(hass: HomeAssistant, link: Link, catalogue: Catalogue, configured_serials: frozenset[str],
                       progress: Callable[[float], None]) -> ProbeOutcome:
     """Probe `link` family by family in probe order, reads only, and decide what was found (DEVELOPING §10.1)."""
     families = sorted((f for f in catalogue.families.values() if link.transport in f.transports),
@@ -207,7 +155,7 @@ async def async_probe(hass: HomeAssistant, link: LinkSpec, catalogue: Catalogue,
         progress(done / len(families))
         if reading is not None and reading.kind == ReadingKind.VALID:
             break
-    return probe_outcome(found, catalogue, link.transport, configured_serials)
+    return probe_outcome(found, catalogue, _transport_of(link), configured_serials)
 
 
 # ----------------------------------------------------------------------------------------------- server-side texts
@@ -278,10 +226,11 @@ class FlowTexts:
         return [f"- {self.get(step_field('options', page, key))}: {self.option_value(key, before.get(key))} → "
                 f"{self.option_value(key, after.get(key))}" for key in keys if before.get(key) != after.get(key)]
 
-    def diagnosis(self, error: LinkError, link: LinkSpec) -> str:
+    def diagnosis(self, error: LinkError, link: Link) -> str:
         """The `config.error` text that explains a failed read of a loaded entry, with its values."""
-        path = flow_error(diagnosis_key(error, link.transport, frame_seen=True))
-        return self.get(path).format(**error_placeholders(link))
+        transport = _transport_of(link)
+        path = flow_error(transport.diagnose(error, frame_seen=True))
+        return self.get(path).format(**error_placeholders(link, None, transport))
 
     def lock_reason(self, profile: Profile, key: str, reason: str) -> str:
         """Why a setting is locked, as its control entity says it."""

@@ -169,7 +169,7 @@ def test_every_static_key_exists(files: dict[str, dict[str, Any]], tool: ModuleT
 
 def test_every_profile_key_exists(files: dict[str, dict[str, Any]], tool: ModuleType) -> None:
     """Rule and mode-rule refusals, the warning-bit, counter and setting selectors, for every shipped profile."""
-    catalogue = tool.build_catalogue(tool.read_profile_documents(PACKAGE / "profiles"))
+    catalogue = tool.build_catalogue(tool.read_profile_documents(PACKAGE / "profiles"), tool.EXTENSIONS)
     for profile in (*catalogue.families.values(), *catalogue.models.values()):
         keys = [f"exceptions.{i18n.exception_key(Refusal(RefusalReason.RULE, rule.id))}.message"
                 for rule in profile.rules]
@@ -201,7 +201,7 @@ def test_every_enum_of_the_core_has_its_texts(files: dict[str, dict[str, Any]], 
 
 def test_every_build_specs_key_exists(files: dict[str, dict[str, Any]], tool: ModuleType) -> None:
     """Every entity name and state the real build_specs gives, at every level and fact, is in both files."""
-    catalogue = tool.build_catalogue(tool.read_profile_documents(PACKAGE / "profiles"))
+    catalogue = tool.build_catalogue(tool.read_profile_documents(PACKAGE / "profiles"), tool.EXTENSIONS)
     for profile in (*catalogue.families.values(), *catalogue.models.values()):
         for support in SupportLevel:
             for level in ControlLevel:

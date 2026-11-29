@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.canon import CANON, UNRECORDED, Canon
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.entities import build_specs
@@ -32,7 +33,7 @@ DEFAULT_ENABLED = {"mode", "grid", "link", "fault", "warning", "battery_soc", "b
 @pytest.fixture(scope="module")
 def catalogue():
     """The shipped catalogue."""
-    return build_catalogue(read_profile_documents(PROFILES))
+    return build_catalogue(read_profile_documents(PROFILES), EXTENSIONS)
 
 
 def _profiles(catalogue):

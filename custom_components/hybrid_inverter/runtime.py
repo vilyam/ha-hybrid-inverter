@@ -30,6 +30,7 @@ from .core.profile import Catalogue, Profile
 from .core.specs import EntitySpec
 from .core.state import ActionResult, Ctx, EntryView, Identity, IssueState, Snapshot, WriteRequest, WriteResult
 from .core.types import ActionKind, Actor, Instant, Outcome, SupportLevel, Verdict
+from .extensions import EXTENSIONS
 from .shell.catalogue_files import read_profile_documents
 from .shell.device import DeviceShell
 
@@ -112,7 +113,7 @@ def read_entry(entry: ConfigEntry) -> EntryView:
     """An entry's data read back; EntryError for an entry without its unique id (the serial) or with damaged data."""
     if not entry.unique_id:
         raise EntryError("the entry has no unique id")
-    return parse_entry(entry.data, entry.unique_id)
+    return parse_entry(entry.data, entry.unique_id, EXTENSIONS.transports)
 
 
 def entry_view(entry: ConfigEntry) -> EntryView | None:
@@ -157,7 +158,7 @@ async def async_catalogue(hass: HomeAssistant) -> Catalogue:
     cache = hass.data.setdefault(DOMAIN, {})
     if _CATALOGUE not in cache:
         documents = await hass.async_add_executor_job(read_profile_documents, _PROFILES)
-        cache[_CATALOGUE] = build_catalogue(documents)
+        cache[_CATALOGUE] = build_catalogue(documents, EXTENSIONS)
     return cache[_CATALOGUE]
 
 
@@ -174,7 +175,7 @@ def export_settings(snap: Snapshot, ctx: Ctx, now: Instant) -> dict[str, Any]:
             continue
         shown, extra = decode_setting(spec, raw, profile.enums)
         write = spec.write
-        settings[key] = {"value": shown, **extra, "raw": raw, "address": spec.at.address, "block": spec.block,
+        settings[key] = {"value": shown, **extra, "raw": raw, **ctx.engine.where(spec.at), "block": spec.block,
                          "lcd_program": None if write is None else write.lcd_program,
                          "verified": None if write is None else write.verified}
     return {"profile": profile.id, "version": profile.version, "serial": mask_serial(ctx.serial),

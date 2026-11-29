@@ -27,12 +27,15 @@ import pytest
 from modbus_connection import ModbusTimeoutError, ModbusUnit
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import SerialLink
 from custom_components.hybrid_inverter.core.budget import writes_today
 from custom_components.hybrid_inverter.core.catalogue import profile_of
 from custom_components.hybrid_inverter.core.effects import Clock, Decoded, TxOk
 from custom_components.hybrid_inverter.core.energy import source_power
-from custom_components.hybrid_inverter.core.engine import ENGINES
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.entities import build_specs, is_available, value
 from custom_components.hybrid_inverter.core.entry import entry_data, link_timing, make_ctx, parse_entry
 from custom_components.hybrid_inverter.core.flow import ProbeOutcome, probe_outcome
@@ -45,12 +48,13 @@ from custom_components.hybrid_inverter.core.persist import bootstrap, from_json
 from custom_components.hybrid_inverter.core.persist import Persisted
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile
 from custom_components.hybrid_inverter.core.specs import EntitySpec
-from custom_components.hybrid_inverter.core.state import (Ctx, IdentityKind, InstallFacts, LinkKind, LinkSpec,
-                                                          LockKind, ReadingKind, Snapshot, WriteRequest, WriteResult)
-from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, LockReason, RefusalReason,
-                                                          SupportLevel, TransportKind, Value, Verdict)
+from custom_components.hybrid_inverter.core.state import (Ctx, IdentityKind, InstallFacts, LinkKind, LockKind,
+                                                          ReadingKind, Snapshot, WriteRequest, WriteResult)
+from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, LockReason, RefusalReason, SupportLevel,
+                                                          Value, Verdict)
 from custom_components.hybrid_inverter.shell.device import DeviceShell
-from custom_components.hybrid_inverter.shell.port import EndpointRecord, UnitPort, run_sequence
+from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence
+from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.conformance.test_kit import accepted
 from tests.support.builders import fixture_regs
 from tests.support.fake_clock import FakeClock
@@ -89,7 +93,7 @@ class Sink:
         self.saved = data_func()
 
 
-async def probe(unit: ModbusUnit, link: LinkSpec, clock: Clock, endpoint: EndpointRecord, *,
+async def probe(unit: ModbusUnit, link: Link, clock: Clock, endpoint: EndpointRecord, *,
                 timing: tuple[float, float] | None = None) -> ProbeOutcome:
     """The config flow's probe: each family's identity group in probe order, reads only, until one reads VALID."""
     found = []
@@ -108,7 +112,7 @@ async def probe(unit: ModbusUnit, link: LinkSpec, clock: Clock, endpoint: Endpoi
         found.append((family.id, results, reading))
         if reading is not None and reading.kind == ReadingKind.VALID:
             break
-    return probe_outcome(found, CATALOGUE, link.transport, frozenset())
+    return probe_outcome(found, CATALOGUE, TRANSPORTS[link.transport], frozenset())
 
 
 @dataclass(frozen=True)
@@ -120,7 +124,7 @@ class Entry:
     serial: str
 
 
-def new_entry(outcome: ProbeOutcome, link: LinkSpec, level: ControlLevel, *, has_pv: bool = True,
+def new_entry(outcome: ProbeOutcome, link: Link, level: ControlLevel, *, has_pv: bool = True,
               catalogue: Catalogue = CATALOGUE) -> Entry:
     """The entry of a probed unit: the pins, the identity and every option of a new entry, at `level`."""
     assert outcome.identity is not None and outcome.resolution is not None and outcome.family_id is not None, outcome
@@ -128,7 +132,7 @@ def new_entry(outcome: ProbeOutcome, link: LinkSpec, level: ControlLevel, *, has
     profile_id = outcome.resolution.profile_id
     profile = profile_of(catalogue, profile_id or outcome.family_id)
     assert profile is not None
-    return Entry(entry_data(link, outcome.identity, outcome.family_id, profile_id, facts),
+    return Entry(entry_data(link, TRANSPORTS[link.transport], outcome.identity, outcome.family_id, profile_id, facts),
                  {**defaults(profile, facts), OPT_CONTROL_LEVEL: str(level)}, outcome.identity.serial)
 
 
@@ -150,14 +154,14 @@ def compose(entry: Entry, unit: ModbusUnit, clock: Clock, endpoint: EndpointReco
             stored: Persisted | None = None, timing: tuple[float, float] | None = None,
             catalogue: Catalogue = CATALOGUE) -> Inverter:
     """Set an entry up as setup does, without Home Assistant; `stored` is the Store content, through JSON."""
-    view = parse_entry(entry.data, entry.serial)
+    view = parse_entry(entry.data, entry.serial, TRANSPORTS)
     resolution = resolve_pinned(catalogue, view.family_id, view.profile_id, view.identity)
     assert resolution is not None
     profile = profile_of(catalogue, resolution.profile_id or view.family_id)
     assert profile is not None
     timing = timing or link_timing(profile, view.link.transport)
     ctx = make_ctx(profile, ENGINES[profile.engine], resolution.support, view, effective(entry.options, profile),
-                   timing, timezone.utc)
+                   timing, timezone.utc, TRANSPORTS[view.link.transport])
     now = clock.now()
     loaded = None if stored is None else from_json(json.loads(json.dumps(stored)))
     state = bootstrap(loaded, ctx, view.identity, now, clock.local_day(now.wall))
@@ -191,7 +195,7 @@ def rendered(inverter: Inverter, snap: Snapshot) -> dict[str, tuple[EntitySpec, 
 
 # ================================================================ the in-memory bench
 
-LINK = LinkSpec(TransportKind.SERIAL, 1, port="/dev/ttyUSB0")
+LINK = SerialLink(1, port="/dev/ttyUSB0")
 MIDNIGHT = 1_795_824_000.0               # 2026-11-28 00:00 UTC, 14 h after the fake clock's default start
 _IDLE_ROUNDS = 100                       # loop rounds without progress before the fake clock moves
 

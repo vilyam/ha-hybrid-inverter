@@ -1,10 +1,10 @@
-"""The RTU frames of a collector link (core.rtu, DEVELOPING §7.8): our two requests, the reply lengths and the checks
+"""The RTU frames of a collector link (engines/modbus_blocks/rtu.py, DEVELOPING §7.8): our two requests, the reply lengths and the checks
 that let a reply through only when it answers the request."""
 from __future__ import annotations
 
 import pytest
 
-from custom_components.hybrid_inverter.core import rtu
+from custom_components.hybrid_inverter.engines.modbus_blocks import rtu
 
 
 def _reply(body: bytes) -> bytes:

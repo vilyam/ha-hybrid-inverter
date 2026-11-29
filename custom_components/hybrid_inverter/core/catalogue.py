@@ -5,6 +5,9 @@ the shape of every field against the field reference of DEVELOPING §4.3 (V1), t
 expressions (V8, V9), and the rules V2-V15 and V17 on the built profile (core/validation.py). A document with a shape
 problem is not built. A problem reads `<document id>: <rule> <path>: <what>`, and a model does not repeat its
 family's problems. V16, the cross-check against private research, belongs to tools/validate_profiles.py.
+
+The family's engine owns its part of every document (DEVELOPING §2.4): what a block reads, what a location looks
+like, its own top-level fields and rules. The engines come from the composition root, as `Extensions`.
 """
 from __future__ import annotations
 
@@ -12,19 +15,20 @@ import dataclasses
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping
-from enum import StrEnum
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
 
 from .canon import CANON, SERIAL
+from .engine import Engine, Problem
 from .expr import ExprError, KeyInfo, Pred, parse as parse_expr
+from .extensions import Extensions
 from .profile import (BatterySourceSpec, Block, Catalogue, CatalogueError, ChannelSpec, Counter, EnergyPolicy, EnumMap,
                       Fallback, FlagSpec, GridPolicy, Hardware, IdentityPlan, IdField, LinkDefaults, ModeRule, Naming,
-                      PortNote, Profile, Range, Reg, Rule, SettingSpec, Source, StatusWord, Timing, WritePolicy)
-from .types import (BatterySource, Cadence, Cap, Codec, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
-                    SupportReason, Tier, TransportKind)
-from .validation import Problem, catalogue_problems, holders, profile_problems
+                      PortNote, Profile, Range, Rule, SettingSpec, Source, StatusWord, Timing, WritePolicy)
+from .types import (BatterySource, Cadence, Cap, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
+                    SupportReason, Tier)
+from .validation import catalogue_problems, profile_problems
 
 _METADATA = frozenset({"schema", "kind", "id", "version", "extends"})
 _BY_ID = frozenset({"rules", "mode_rules", "sources"})          # arrays merged by `id`; the other arrays by `key`
@@ -69,47 +73,34 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _location(at: Any) -> Reg | None:
-    if not isinstance(at, dict) or len(at) != 1:
-        return None
-    (codec, spec), = at.items()
-    pair = isinstance(spec, list) and len(spec) == 2 and all(_is_int(v) and 0 <= v <= 0xFFFF for v in spec)
-    if codec in ("u16", "s16") and _is_int(spec) and 0 <= spec <= 0xFFFF:
-        return Reg(spec, Codec(codec))
-    if codec == "u32" and pair and spec[0] != spec[1]:
-        return Reg(spec[0], Codec.U32, low=spec[1])
-    if codec == "ascii" and pair and 1 <= spec[1] <= 0x10000 - spec[0]:
-        return Reg(spec[0], Codec.ASCII, spec[1])
-    return None
-
-
 _PRIMITIVES: Mapping[str, Callable[[Any], bool]] = MappingProxyType({
     "int": _is_int, "num": lambda v: _is_int(v) or isinstance(v, float), "bool": lambda v: isinstance(v, bool),
-    "str": lambda v: isinstance(v, str) and v != "", "any": lambda v: True, "loc": lambda v: _location(v) is not None,
+    "str": lambda v: isinstance(v, str) and v != "", "any": lambda v: True,
     "pair": lambda v: isinstance(v, list) and len(v) == 2 and all(_is_int(x) or isinstance(x, float) for x in v),
     "span": lambda v: isinstance(v, list) and len(v) == 2 and all(_is_int(x) for x in v)})
-_CHOICES: Mapping[str, type[StrEnum]] = MappingProxyType({
-    "transport_kind": TransportKind, "cadence": Cadence, "kind": Kind, "tier": Tier, "risk": Risk, "cap": Cap,
-    "note": Note, "numbering": Numbering, "support": SupportLevel, "reason": SupportReason,
-    "battery": BatterySource, "meaning": RejectMeaning})
+_LOCATION = "loc"                                   # the field kind whose check and V1 text are the engine's
+_CHOICES: Mapping[str, tuple[str, ...]] = MappingProxyType({name: tuple(choice) for name, choice in {
+    "cadence": Cadence, "kind": Kind, "tier": Tier, "risk": Risk, "cap": Cap, "note": Note, "numbering": Numbering,
+    "support": SupportLevel, "reason": SupportReason, "battery": BatterySource, "meaning": RejectMeaning}.items()})
+_TRANSPORT_KIND = "transport_kind"                  # a choice of the registered transports' kinds
 _SHARED = ("naming:naming timing:timing blocks:[block] enums:{[value]} channels:[channel] settings:[setting] "
            "sources:[source]? probe_blocks:[fixed_block]? status_words:[status]? flags:[flag]? mode_rules:[mode_rule]? "
-           "never_write:[never]? warnings_without_pv:[str]?")
+           "warnings_without_pv:[str]?")
 _FAMILY = ("schema:int kind:str id:str version:int engine:str probe_order:int transports:[transport_kind] link:link "
            "identity:identity_plan grid:grid energy:energy exceptions:{meaning} " + _SHARED)
 _MODEL_OWN = "extends:str support:support match:{[int]} hardware:hardware? rules:[rule]?"
 _TEXTS = {
     "family": _FAMILY, "merged": f"{_FAMILY} {_MODEL_OWN}",
     "source": "id:str title:str url:str? licence:str?", "naming": "manufacturer:str model:str model_id:str?",
-    "link": "baudrate:int bytesize:int parity:str stopbits:int device_id:int tcp_ports:{int}",
+    "link": "tcp_ports:{int}?",                     # and the fields the transports read (Transport.defaults_fields)
     "timing": "message_spacing_s:num response_timeout_s:num transport_allowance_s:{num} quiet_after_failure_s:num? "
               "settle_s:num readback_attempts:int readback_gap_s:num verify_deadline_s:num write_spacing_s:num "
               "status_s:num identity_s:num stop_grace_s:num max_slow_per_cycle:int healthy_cycle_s:num",
     "identity_plan": "blocks:[fixed_block] fields:{loc} serial_pattern:str empty_fields:[str] "
                      "match_fields:[str] accept:str? fallbacks:[fallback]",
     "fallback": "when:str? support:support reason:reason",
-    "block": "key:str start:int count:int cadence:cadence optional:bool? canary:str?",
-    "fixed_block": "key:str start:int count:int",          # an identity or probe block: its cadence is its place
+    "block": "key:str cadence:cadence optional:bool? canary:str?",      # and what it reads: Engine.schema.block
+    "fixed_block": "key:str",          # an identity or probe block: its cadence is its place; and what it reads
     "value": "raw:int key:str lcd:str?",
     "channel": "key:str at:loc scale:num? enum:str? extension:bool?",
     "setting": "key:str at:loc kind:kind scale:num? enum:str? special:{str}? extension:bool? write:write?",
@@ -124,19 +115,42 @@ _TEXTS = {
               "counters:[counter]",
     "battery_source": "kind:battery power:str? voltage:str? current:str? positive_is_charge:bool deadband_w:num",
     "counter": "key:str source:str",
-    "never": "key:str ranges:[span] reason:str",
     "hardware": "rated_power_w:int battery_nominal_v:int ac_outputs:int ports:[port_note]",
     "port_note": "key:str level:str pins:{str} notes:[str]?"}
-# the document schema: each object's fields with their kind and whether they may be left out
-SCHEMA: Mapping[str, Mapping[str, tuple[str, bool]]] = MappingProxyType({
-    name: MappingProxyType({field: (kind.rstrip("?"), kind.endswith("?"))
-                            for field, kind in (item.split(":", 1) for item in text.split())})
-    for name, text in _TEXTS.items()})
+type Schema = Mapping[str, Mapping[str, tuple[str, bool]]]
+
+
+def _objects(texts: Mapping[str, str]) -> Schema:
+    """Each object's fields with their kind and whether they may be left out."""
+    return MappingProxyType({name: MappingProxyType({field: (kind.rstrip("?"), kind.endswith("?"))
+                                                     for field, kind in (item.split(":", 1) for item in text.split())})
+                             for name, text in texts.items()})
+
+
+SCHEMA: Schema = _objects(_TEXTS)                # the engine-neutral document schema
 FLOAT_ANNOTATIONS = ("float", "float | None")   # the annotations (a string: PEP 563) of a float field
-_MODEL_FIELDS = _METADATA | {item.split(":")[0] for item in f"{_SHARED} {_MODEL_OWN}".split()}
 
 
-def _shape(value: Any, kind: str, path: str) -> Iterator[tuple[str, str]]:
+def document_schema(engine: Engine, extensions: Extensions) -> Schema:
+    """The whole document schema of a family of `engine`: its blocks' and its own fields joined in, and the `link`
+    fields every registered transport reads, each optional (the transports judge them, V1; §2.4)."""
+    own = engine.schema
+    reads = {name: kind for transport in extensions.transports.values()
+             for name, kind in transport.defaults_fields.items()}
+    texts = {**_TEXTS, **own.objects,
+             "block": f"{_TEXTS['block']} {own.block}", "fixed_block": f"{_TEXTS['fixed_block']} {own.block}",
+             "family": f"{_TEXTS['family']} {own.fields}", "merged": f"{_TEXTS['merged']} {own.fields}",
+             "link": " ".join((_TEXTS["link"], *(f"{name}:{kind}?" for name, kind in reads.items())))}
+    return _objects(texts)
+
+
+def _model_fields(engine: Engine) -> frozenset[str]:
+    """The top-level fields a model document may set itself."""
+    return _METADATA | {item.split(":")[0] for item in f"{_SHARED} {_MODEL_OWN} {engine.schema.fields}".split()}
+
+
+def _shape(value: Any, kind: str, path: str, schema: Schema, engine: Engine,
+           choices: Mapping[str, tuple[str, ...]]) -> Iterator[tuple[str, str]]:
     """(path, what) for every V1 problem of `value` as the field-reference type `kind`."""
     if kind[0] in "[{":
         listed = kind[0] == "["
@@ -146,22 +160,24 @@ def _shape(value: Any, kind: str, path: str) -> Iterator[tuple[str, str]]:
         for name, item in enumerate(value) if listed else value.items():
             tag = (item.get("key") or item.get("id")) if listed and isinstance(item, dict) else None
             yield from _shape(item, kind[1:-1], f"{path}.{tag}" if isinstance(tag, str)
-                              else f"{path}[{name}]" if listed else f"{path}.{name}")
-    elif kind in _CHOICES:
-        if value not in tuple(_CHOICES[kind]):
-            yield path, f"{value!r} is not one of {', '.join(_CHOICES[kind])}"
+                              else f"{path}[{name}]" if listed else f"{path}.{name}", schema, engine, choices)
+    elif kind in choices:
+        if value not in choices[kind]:
+            yield path, f"{value!r} is not one of {', '.join(choices[kind])}"
+    elif kind == _LOCATION:
+        if engine.location(value) is None:
+            yield path, engine.schema.location
     elif kind in _PRIMITIVES:
         if not _PRIMITIVES[kind](value):
-            yield path, ("must be {u16|s16: n}, {u32: [high, low]} or {ascii: [start, words]} within 0-65535"
-                         if kind == "loc" else f"must be of type {kind}")
+            yield path, f"must be of type {kind}"
     elif not isinstance(value, dict):
         yield path, "must be an object"
     else:
-        for name in sorted(set(value) - set(SCHEMA[kind])):
+        for name in sorted(set(value) - set(schema[kind])):
             yield f"{path}.{name}", "unknown field"
-        for name, (field, optional) in SCHEMA[kind].items():
+        for name, (field, optional) in schema[kind].items():
             if value.get(name) is not None:
-                yield from _shape(value[name], field, f"{path}.{name}")
+                yield from _shape(value[name], field, f"{path}.{name}", schema, engine, choices)
             elif not optional:
                 yield f"{path}.{name}", "missing"
 
@@ -190,30 +206,30 @@ def _present(value: Any) -> Any:
     return [_present(item) for item in value] if isinstance(value, list) else value
 
 
-def _located[T](cls: type[T], item: Mapping[str, Any], blocks: tuple[Block, ...], **given: Any) -> T:
-    reg = _location(item["at"])
-    found = holders(reg, blocks)
-    return _make(cls, item, at=reg, block=found[0] if len(found) == 1 else "", **given)
+def _located[T](engine: Engine, cls: type[T], item: Mapping[str, Any], blocks: tuple[Block, ...], **given: Any) -> T:
+    at = engine.location(item["at"])
+    assert at is not None                         # V1 passed: the engine parses every location of the document
+    found = engine.holders(at, blocks)
+    return _make(cls, item, at=at, block=found[0] if len(found) == 1 else "", **given)
 
 
-def _blocks(items: Any, canaries: Mapping[str, Pred | None] | None = None) -> tuple[Block, ...]:
-    return tuple(_make(Block, b, cadence=Cadence(b["cadence"]), canary=(canaries or {}).get(b["key"]))
-                 for b in items)
+def _blocks(engine: Engine, items: Any, canaries: Mapping[str, Pred | None] | None = None) -> tuple[Block, ...]:
+    return tuple(engine.block(b, Cadence(b["cadence"]), (canaries or {}).get(b["key"])) for b in items)
 
 
-def _fixed_blocks(items: Any, cadence: Cadence) -> tuple[Block, ...]:
+def _fixed_blocks(engine: Engine, items: Any, cadence: Cadence) -> tuple[Block, ...]:
     """Identity or probe blocks: read whole, with the cadence of their place and no canary."""
-    return tuple(Block(b["key"], b["start"], b["count"], cadence) for b in items)
+    return tuple(engine.block(b, cadence, None) for b in items)
 
 
-def _setting(s: Mapping[str, Any], blocks: tuple[Block, ...]) -> SettingSpec:
+def _setting(engine: Engine, s: Mapping[str, Any], blocks: tuple[Block, ...]) -> SettingSpec:
     w = s.get("write")
     write = None if w is None else _make(
         WritePolicy, w, tier=Tier(w["tier"]), risk=Risk(w.get("risk", "none")),
         cap=Cap(w["cap"]) if "cap" in w else None, range=_make(Range, w["range"]) if "range" in w else None,
         values=tuple(w["values"]) if "values" in w else None, notes=frozenset(map(Note, w.get("notes", ()))))
     special = {int(raw): slug for raw, slug in s.get("special", {}).items() if re.fullmatch(r"-?[0-9]+", raw)}
-    return _located(SettingSpec, s, blocks, kind=Kind(s["kind"]), special=_frozen(special), write=write)
+    return _located(engine, SettingSpec, s, blocks, kind=Kind(s["kind"]), special=_frozen(special), write=write)
 
 
 def _info(key: str, spec: ChannelSpec | SettingSpec, enums: Mapping[str, EnumMap]) -> KeyInfo:
@@ -243,18 +259,18 @@ def _enum_maps(d: Mapping[str, Any]) -> dict[str, EnumMap]:
             for name, values in d["enums"].items()}
 
 
-def _identity_plan(plan: Mapping[str, Any], parse: _Parse) -> IdentityPlan:
+def _identity_plan(engine: Engine, plan: Mapping[str, Any], parse: _Parse) -> IdentityPlan:
     """The identity plan; `accept` and the fallbacks' `when` read the numeric identity fields only (V9)."""
     numeric = {name: KeyInfo(1.0, None, None) for name in plan["fields"] if name != SERIAL}
     accept = parse("V9", plan.get("accept"), numeric, "identity.accept")
     fallbacks = tuple(Fallback(parse("V9", f.get("when"), numeric, f"identity.fallbacks[{n}].when"),
                                SupportLevel(f["support"]), SupportReason(f["reason"]))
                       for n, f in enumerate(plan["fallbacks"]))
-    return _make(IdentityPlan, plan, blocks=_fixed_blocks(plan["blocks"], Cadence.IDENTITY),
+    fields = {name: IdField(name, at) for name, raw in plan["fields"].items()
+              if (at := engine.location(raw)) is not None}
+    return _make(IdentityPlan, plan, blocks=_fixed_blocks(engine, plan["blocks"], Cadence.IDENTITY),
                  empty_fields=tuple(plan["empty_fields"]),
-                 match_fields=tuple(plan["match_fields"]), accept=accept,
-                 fields=_frozen({name: IdField(name, _location(at)) for name, at in plan["fields"].items()}),
-                 fallbacks=fallbacks)
+                 match_fields=tuple(plan["match_fields"]), accept=accept, fields=_frozen(fields), fallbacks=fallbacks)
 
 
 def _hardware(hardware: Mapping[str, Any] | None) -> Hardware | None:
@@ -265,14 +281,15 @@ def _hardware(hardware: Mapping[str, Any] | None) -> Hardware | None:
     return _make(Hardware, hardware, ports=ports)
 
 
-def _per_transport(values: Mapping[str, Any], convert: Callable[[Any], Any]) -> Mapping[TransportKind, Any]:
-    """A `{transport kind: value}` object of the document, for the kinds that exist."""
-    kinds = {str(kind) for kind in TransportKind}
-    return _frozen({TransportKind(name): convert(value) for name, value in values.items() if name in kinds})
+def _per_transport(values: Mapping[str, Any], convert: Callable[[Any], Any],
+                   kinds: Iterable[str]) -> Mapping[str, Any]:
+    """A `{transport kind: value}` object of the document, for the registered kinds."""
+    known = set(kinds)
+    return _frozen({name: convert(value) for name, value in values.items() if name in known})
 
 
-def _status_words(d: Mapping[str, Any], bare: tuple[Block, ...]) -> tuple[StatusWord, ...]:
-    return tuple(_located(StatusWord, w, bare, numbering=Numbering(w["numbering"]),
+def _status_words(engine: Engine, d: Mapping[str, Any], bare: tuple[Block, ...]) -> tuple[StatusWord, ...]:
+    return tuple(_located(engine, StatusWord, w, bare, numbering=Numbering(w["numbering"]),
                           bits=tuple((b["bit"], b["key"]) for b in w["bits"]))
                  for w in d.get("status_words", ()))
 
@@ -307,34 +324,37 @@ def _energy(energy: Mapping[str, Any]) -> EnergyPolicy:
                  default_battery=BatterySource(energy["default_battery"]))
 
 
-def _construct(d: Mapping[str, Any], digest: str, model: bool, out: list[Problem]) -> Profile:
+def _construct(engine: Engine, d: Mapping[str, Any], digest: str, model: bool, out: list[Problem],
+               kinds: Iterable[str]) -> Profile:
     """The Profile of a shape-valid document; an expression that does not parse is reported (V8, V9)."""
-    parse, bare, enums = _parser(out), _blocks(d["blocks"]), _enum_maps(d)
-    channels = {c["key"]: _located(ChannelSpec, c, bare) for c in d["channels"]}
-    settings = {s["key"]: _setting(s, bare) for s in d["settings"]}
+    parse, bare, enums = _parser(out), _blocks(engine, d["blocks"]), _enum_maps(d)
+    channels = {c["key"]: _located(engine, ChannelSpec, c, bare) for c in d["channels"]}
+    settings = {s["key"]: _setting(engine, s, bare) for s in d["settings"]}
     specs: dict[str, ChannelSpec | SettingSpec] = {**channels, **settings}
     values = {key: _info(key, spec, enums) for key, spec in specs.items()}
     canaries = {b.key: parse("V9", raw.get("canary"), {k: v for k, v in values.items() if specs[k].block == b.key},
                              f"blocks.{b.key}.canary") for b, raw in zip(bare, d["blocks"])}
     link, timing = d["link"], d["timing"]
-    return Profile(
+    built = Profile(
         id=d["id"], version=d["version"], digest=digest, family_id=d.get("extends", d["id"]),
         model_id=d["id"] if model else None, support=SupportLevel(d["support"]) if model else None,
-        engine=d["engine"], probe_order=d["probe_order"], transports=frozenset(map(TransportKind, d["transports"])),
+        engine=d["engine"], probe_order=d["probe_order"], transports=frozenset(d["transports"]),
         sources=tuple(_make(Source, s) for s in d.get("sources", ())), naming=_make(Naming, d["naming"]),
         hardware=_hardware(d.get("hardware")),
-        link=_make(LinkDefaults, link, tcp_ports=_per_transport(link["tcp_ports"], int)),
-        timing=_make(Timing, timing, transport_allowance_s=_per_transport(timing["transport_allowance_s"], float)),
-        identity=_identity_plan(d["identity"], parse),
+        link=LinkDefaults(_frozen({name: value for name, value in link.items() if name != "tcp_ports"}),
+                          _per_transport(link.get("tcp_ports", {}), int, kinds)),
+        timing=_make(Timing, timing,
+                     transport_allowance_s=_per_transport(timing["transport_allowance_s"], float, kinds)),
+        identity=_identity_plan(engine, d["identity"], parse),
         match=_frozen({name: frozenset(v) for name, v in d["match"].items()} if model else {}),
-        blocks=_blocks(d["blocks"], canaries),
-        probe_blocks=_fixed_blocks(d.get("probe_blocks", ()), Cadence.DIAGNOSTIC), enums=_frozen(enums),
-        channels=_frozen(channels), settings=_frozen(settings), status=_status_words(d, bare),
+        blocks=_blocks(engine, d["blocks"], canaries),
+        probe_blocks=_fixed_blocks(engine, d.get("probe_blocks", ()), Cadence.DIAGNOSTIC), enums=_frozen(enums),
+        channels=_frozen(channels), settings=_frozen(settings), status=_status_words(engine, d, bare),
         flags=tuple(_make(FlagSpec, f) for f in d.get("flags", ())), rules=_rules(d, values, parse),
         mode_rules=_mode_rules(d, values, parse), grid=_grid(d["grid"]), energy=_energy(d["energy"]),
         exceptions=_frozen({int(code): RejectMeaning(m) for code, m in d["exceptions"].items() if code.isdecimal()}),
-        never_write=tuple(sorted((low, high) for item in d.get("never_write", ()) for low, high in item["ranges"])),
-        warnings_without_pv=frozenset(d.get("warnings_without_pv", ())))
+        warnings_without_pv=frozenset(d.get("warnings_without_pv", ())), specifics=engine.specifics(d))
+    return dataclasses.replace(built, unwritable=engine.unwritable(built))
 
 
 # ---------------------------------------------------------------------------------------------------- catalogue
@@ -343,22 +363,29 @@ def _digest(document: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None) -> tuple[Profile | None, list[Problem]]:
-    """A family view (own None) or a merged model (`own` its document), and its problems."""
-    kind = "family" if own is None else "merged"
-    found: list[Problem] = [("V1", path, what) for path, what in _shape(doc, kind, "document")]
+def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Extensions,
+          named: Any) -> tuple[Profile | None, list[Problem]]:
+    """A family view (own None) or a merged model (`own` its document), and its problems. The family's engine,
+    `named`, comes first, since the rest of the document is read the way it says (a model cannot change it)."""
+    engine = extensions.engines.get(named) if isinstance(named, str) else None
+    if engine is None:
+        return None, [("V1", "document.engine", "names no engine" if named is not None else "missing")]
+    kind, schema = "family" if own is None else "merged", document_schema(engine, extensions)
+    choices = {**_CHOICES, _TRANSPORT_KIND: tuple(extensions.transports)}
+    found: list[Problem] = [("V1", path, what) for path, what in _shape(doc, kind, "document", schema, engine,
+                                                                         choices)]
     found += [("V1", f"document.{name}", "comes from the family only")
-              for name in sorted(set(own or ()) - _MODEL_FIELDS) if name in SCHEMA["family"]]
+              for name in sorted(set(own or ()) - _model_fields(engine)) if name in schema["family"]]
     if doc.get("schema", 1) != 1:
         found.append(("V1", "document.schema", "must be 1"))
     if found:
         return None, found
     plain = _present(doc)
-    profile = _construct(plain, _digest(doc), own is not None, found)
-    return profile, [*found, *profile_problems(profile, plain, own and _present(own))]
+    profile = _construct(engine, plain, _digest(doc), own is not None, found, extensions.transports)
+    return profile, [*found, *profile_problems(profile, plain, own and _present(own), engine, extensions)]
 
 
-def _build(docs: Mapping[str, Mapping[str, Any]]) -> tuple[Catalogue, tuple[str, ...]]:
+def _build(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> tuple[Catalogue, tuple[str, ...]]:
     out: list[str] = []
     by_id: dict[str, Mapping[str, Any]] = {}
     for name, doc in docs.items():
@@ -369,7 +396,8 @@ def _build(docs: Mapping[str, Mapping[str, Any]]) -> tuple[Catalogue, tuple[str,
             out.append(f"{doc['id']}: V1 document.id: is used by two documents")
         else:
             by_id[doc["id"]] = doc
-    families = {key: _read(doc, None) for key, doc in by_id.items() if doc["kind"] == "family"}
+    families = {key: _read(doc, None, extensions, doc.get("engine")) for key, doc in by_id.items()
+                if doc["kind"] == "family"}
     models: dict[str, Profile | None] = {}
     for key, doc in by_id.items():
         if doc["kind"] == "family":
@@ -377,7 +405,8 @@ def _build(docs: Mapping[str, Mapping[str, Any]]) -> tuple[Catalogue, tuple[str,
         elif doc.get("extends") not in families:
             out.append(f"{key}: V1 document.extends: names no family")
         else:
-            models[key], found = _read(merge_overlay(by_id[doc["extends"]], doc), doc)
+            family = by_id[doc["extends"]]
+            models[key], found = _read(merge_overlay(family, doc), doc, extensions, family.get("engine"))
             inherited = set(families[doc["extends"]][1])
             out += [f"{key}: {rule} {path}: {what}" for rule, path, what in found
                     if (rule, path, what) not in inherited]
@@ -387,14 +416,14 @@ def _build(docs: Mapping[str, Mapping[str, Any]]) -> tuple[Catalogue, tuple[str,
     return Catalogue(_frozen(views), _frozen(built)), tuple(dict.fromkeys(out))
 
 
-def problems(docs: Mapping[str, Mapping[str, Any]]) -> tuple[str, ...]:
+def problems(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> tuple[str, ...]:
     """Every problem of the profile documents (V1-V15, V17), all at once; () when the catalogue builds."""
-    return _build(docs)[1]
+    return _build(docs, extensions)[1]
 
 
-def build_catalogue(docs: Mapping[str, Mapping[str, Any]]) -> Catalogue:
+def build_catalogue(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> Catalogue:
     """The catalogue of every family view and model profile; raises CatalogueError with every problem."""
-    catalogue, found = _build(docs)
+    catalogue, found = _build(docs, extensions)
     if found:
         raise CatalogueError(found)
     return catalogue

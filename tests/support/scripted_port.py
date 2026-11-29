@@ -6,8 +6,8 @@ from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from custom_components.hybrid_inverter.core.effects import (Clock, Port, PortError, ReadRegisters, Request, Response,
-                                                             WriteRegisters)
+from custom_components.hybrid_inverter.core.effects import Clock, Port, PortError, Request, Response
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.core.types import Instant, LinkError
 
 FROM_REGISTERS = object()  # Reply.value default: answer from the port's register map

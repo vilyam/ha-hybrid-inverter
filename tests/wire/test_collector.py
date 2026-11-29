@@ -1,24 +1,23 @@
-"""The collector link over real sockets (DEVELOPING §7.8): our listener and callback against a fake collector that
-hears `set>server=…;` on a UDP port, dials the address and answers from a fixture's registers in either protocol."""
+"""The collector link over real sockets (DEVELOPING §7.8): the Modbus engine's RTU frames, through `CodecPort`, over our
+listener and callback, against a fake collector that hears `set>server=…;` on a UDP port, dials the address and
+answers from a fixture's registers in either protocol."""
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import errno
 import socket
 import struct
 from collections.abc import AsyncIterator, Coroutine
 from typing import Any
 
 import pytest
-from modbus_connection import ClientClosedError, ModbusExceptionError, ModbusProtocolError, ModbusTimeoutError
-
-from custom_components.hybrid_inverter.core import collector_frame as wire
-from custom_components.hybrid_inverter.core import rtu
-from custom_components.hybrid_inverter.core.effects import ReadRegisters, WriteRegisters
+from custom_components.hybrid_inverter.core.effects import PortError
 from custom_components.hybrid_inverter.core.types import LinkError
-from custom_components.hybrid_inverter.shell import collector
-from custom_components.hybrid_inverter.shell.port import UnitPort, classify_exception
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS, rtu
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
+from custom_components.hybrid_inverter.shell.carrier import CodecPort
+from custom_components.hybrid_inverter.transports.collector import frame as wire
+from custom_components.hybrid_inverter.transports.collector import link as collector
 from tests.support.simulator import load
 
 pytestmark = pytest.mark.wire
@@ -162,15 +161,20 @@ async def _collector(monkeypatch: pytest.MonkeyPatch, **kind: Any) -> AsyncItera
 
 
 @contextlib.asynccontextmanager
-async def _unit(timeout_s: float = T) -> AsyncIterator[collector.CollectorUnit]:
+async def _port(timeout_s: float = T, spacing_s: float = 0.0) -> AsyncIterator[CodecPort]:
+    """The Modbus engine's port to unit 1 behind a collector on a free listener port."""
     line = collector.CollectorListener(_free_port(), _here)
     line.join("test")
-    unit = collector.CollectorUnit(line, 1, LOOPBACK)
-    unit.require_timeout(timeout_s)
+    carrier = collector.CollectorCarrier(line, 1, LOOPBACK, (timeout_s, spacing_s))
+    assert MODBUS_BLOCKS.frames is not None
     try:
-        yield unit
+        yield CodecPort(carrier, MODBUS_BLOCKS.frames, 1)
     finally:
         await line.async_leave("test")
+
+
+async def _read(port: CodecPort, address: int, count: int) -> list[int]:
+    return list(await port.transact(ReadRegisters(address, count)))
 
 
 async def _until(condition: Any) -> None:
@@ -183,109 +187,110 @@ async def _until(condition: Any) -> None:
 async def test_a_collector_dials_in_after_one_announce_and_answers(monkeypatch: pytest.MonkeyPatch,
                                                                    framed: bool) -> None:
     """Reads and a write go through; the announce went out once, before the collector was connected."""
-    async with _collector(monkeypatch, framed=framed) as fake, _unit() as unit:
+    async with _collector(monkeypatch, framed=framed) as fake, _port() as port:
         for _ in range(4):
-            assert await unit.read_holding_registers(201, 4) == fake.words(201, 4)
-        await unit.write_registers(320, [2])
-        assert fake.registers[320] == 2 and unit.connected
+            assert await _read(port, 201, 4) == fake.words(201, 4)
+        assert await port.transact(WriteRegisters(320, (2,))) is None
+        assert fake.registers[320] == 2 and port.connected
         assert (fake.announces, fake.dials) == (1, 1)
         assert fake.forwards == (5 if framed else 0)     # the first tunnel answered: nothing else was tried
 
 
 @pytest.mark.parametrize("framed", [False, True])
-async def test_the_port_reads_and_writes_over_a_collector(monkeypatch: pytest.MonkeyPatch, framed: bool) -> None:
-    """UnitPort, as the runtime and the probe use it, over the collector unit."""
-    async with _collector(monkeypatch, framed=framed) as fake, _unit() as unit:
-        port = UnitPort(unit, timeout_s=T, spacing_s=0.05)
-        assert await port.transact(ReadRegisters(201, 2)) == tuple(fake.words(201, 2))
-        assert await port.transact(WriteRegisters(320, (1,))) is None and fake.registers[320] == 1
+async def test_the_port_keeps_its_spacing(monkeypatch: pytest.MonkeyPatch, framed: bool) -> None:
+    """The endpoint's message spacing holds between two requests (INV14)."""
+    async with _collector(monkeypatch, framed=framed) as fake, _port(spacing_s=0.05) as port:
+        assert await _read(port, 201, 2) == fake.words(201, 2)
+        started = asyncio.get_running_loop().time()
+        await port.transact(WriteRegisters(320, (1,)))
+        assert asyncio.get_running_loop().time() - started >= 0.05 and fake.registers[320] == 1
 
 
 @pytest.mark.parametrize("framed", [False, True])
 async def test_an_exception_reply_is_a_refusal_and_keeps_the_session(monkeypatch: pytest.MonkeyPatch,
                                                                      framed: bool) -> None:
-    async with _collector(monkeypatch, framed=framed), _unit() as unit:
-        with pytest.raises(ModbusExceptionError) as raised:
-            await unit.read_holding_registers(60000, 1)
-        assert classify_exception(raised.value).code == 2 and unit.connected
+    async with _collector(monkeypatch, framed=framed), _port() as port:
+        with pytest.raises(PortError) as raised:
+            await _read(port, 60000, 1)
+        assert (raised.value.kind, raised.value.code) == (LinkError.REJECTED, 2) and port.connected
 
 
-@pytest.mark.parametrize("fault, error", [("silent_once", ModbusTimeoutError), ("garbled_once", ModbusProtocolError)])
+@pytest.mark.parametrize("fault, error", [("silent_once", LinkError.TIMEOUT), ("garbled_once", LinkError.PROTOCOL)])
 async def test_a_bare_reply_that_cannot_be_ours_ends_the_session_and_the_collector_redials(
-        monkeypatch: pytest.MonkeyPatch, fault: str, error: type[Exception]) -> None:
+        monkeypatch: pytest.MonkeyPatch, fault: str, error: LinkError) -> None:
     """A silent request or a garbled reply drops the session; the next request announces again and works."""
-    async with _collector(monkeypatch) as fake, _unit() as unit:
-        await unit.read_holding_registers(201, 1)
+    async with _collector(monkeypatch) as fake, _port() as port:
+        await _read(port, 201, 1)
         setattr(fake, fault, True)
-        with pytest.raises(error):
-            await unit.read_holding_registers(201, 1)
-        assert not unit.connected
-        assert await unit.read_holding_registers(201, 1) == fake.words(201, 1)
+        with pytest.raises(PortError) as raised:
+            await _read(port, 201, 1)
+        assert raised.value.kind == error and not port.connected
+        assert await _read(port, 201, 1) == fake.words(201, 1)
         assert (fake.announces, fake.dials) == (2, 2)
 
 
 async def test_a_bare_collector_may_speak_first_and_add_at_lines(monkeypatch: pytest.MonkeyPatch) -> None:
     """AT lines on connecting and ahead of a reply are the collector's own: skipped, and the session stays."""
-    async with _collector(monkeypatch, opening=AT_LINE) as fake, _unit() as unit:
+    async with _collector(monkeypatch, opening=AT_LINE) as fake, _port() as port:
         fake.at_line_once = True
-        assert await unit.read_holding_registers(201, 3) == fake.words(201, 3)
-        assert await unit.read_holding_registers(210, 2) == fake.words(210, 2)
-        assert fake.dials == 1 and unit.connected
+        assert await _read(port, 201, 3) == fake.words(201, 3)
+        assert await _read(port, 210, 2) == fake.words(210, 2)
+        assert fake.dials == 1 and port.connected
 
 
 async def test_a_framed_collector_that_speaks_first_is_known_by_its_own_frame(monkeypatch: pytest.MonkeyPatch) -> None:
     """An AT line and the collector's own heartbeat on connecting: framed, though it never answers ours."""
     async with _collector(monkeypatch, framed=True, opening=AT_LINE + _frame(1, 1, wire.HEARTBEAT, PN)) as fake, \
-            _unit() as unit:
+            _port() as port:
         fake.answers_beats = False
-        assert await unit.read_holding_registers(201, 2) == fake.words(201, 2)
+        assert await _read(port, 201, 2) == fake.words(201, 2)
         assert fake.forwards == 1
 
 
 async def test_the_tunnel_is_found_once_and_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     """A collector reporting 258 that answers only through (258, unit 1): the fourth tunnel tried, and kept."""
-    async with _collector(monkeypatch, framed=True, code=258, route=(258, 1)) as fake, _unit(0.1) as unit:
-        assert await unit.read_holding_registers(201, 2) == fake.words(201, 2)
+    async with _collector(monkeypatch, framed=True, code=258, route=(258, 1)) as fake, _port(0.1) as port:
+        assert await _read(port, 201, 2) == fake.words(201, 2)
         assert fake.forwards == 4
-        await unit.disconnect()                       # a new session of the same collector keeps the tunnel
-        assert await unit.read_holding_registers(201, 2) == fake.words(201, 2)
+        await port.recycle()                         # a new session of the same collector keeps the tunnel
+        assert await _read(port, 201, 2) == fake.words(201, 2)
         assert fake.forwards == 5 and fake.dials == 2
 
 
 async def test_a_framed_timeout_keeps_the_session_and_a_late_answer_is_not_taken_for_the_next(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _collector(monkeypatch, framed=True) as fake, _unit() as unit:
-        await unit.read_holding_registers(201, 1)
+    async with _collector(monkeypatch, framed=True) as fake, _port() as port:
+        await _read(port, 201, 1)
         fake.late_once = True
-        with pytest.raises(ModbusTimeoutError):
-            await unit.read_holding_registers(201, 2)
-        assert unit.connected
-        assert await unit.read_holding_registers(210, 3) == fake.words(210, 3)
+        with pytest.raises(PortError) as raised:
+            await _read(port, 201, 2)
+        assert raised.value.kind == LinkError.TIMEOUT and port.connected
+        assert await _read(port, 210, 3) == fake.words(210, 3)
         assert fake.dials == 1
 
 
 async def test_a_framed_collector_that_is_gone_ends_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """A request goes unanswered and so does the heartbeat after it: the session ends, and the collector, back,
     dials in again with the next request."""
-    async with _collector(monkeypatch, framed=True) as fake, _unit() as unit:
-        await unit.read_holding_registers(201, 1)
+    async with _collector(monkeypatch, framed=True) as fake, _port() as port:
+        await _read(port, 201, 1)
         fake.deaf = True
-        with pytest.raises(ModbusTimeoutError):
-            await unit.read_holding_registers(201, 1)
-        await _until(lambda: not unit.connected)
+        with pytest.raises(PortError):
+            await _read(port, 201, 1)
+        await _until(lambda: not port.connected)
         fake.deaf = False
-        assert await unit.read_holding_registers(201, 1) == fake.words(201, 1)
+        assert await _read(port, 201, 1) == fake.words(201, 1)
         assert fake.dials == 2
 
 
 async def test_the_callback_line_ends_are_tried_in_turn_and_the_one_that_worked_is_kept(
         monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(collector, "ANNOUNCE_EVERY_S", 0.1)
-    async with _collector(monkeypatch, ends=(b"\n",)) as fake, _unit() as unit:
-        await unit.read_holding_registers(201, 1)
+    async with _collector(monkeypatch, ends=(b"\n",)) as fake, _port() as port:
+        await _read(port, 201, 1)
         assert (fake.heard, fake.dials) == (3, 1)
-        await unit.disconnect()
-        await unit.read_holding_registers(201, 1)
+        await port.recycle()
+        await _read(port, 201, 1)
         assert (fake.heard, fake.dials) == (4, 2)
 
 
@@ -293,20 +298,21 @@ async def test_without_a_collector_a_request_gives_up_after_the_wait(monkeypatch
     monkeypatch.setattr(collector, "CONNECT_WAIT_S", 0.3)
     monkeypatch.setattr(collector, "ANNOUNCE_EVERY_S", 0.1)
     monkeypatch.setattr(collector, "ANNOUNCE_PORT", _free_port())    # nobody hears it
-    async with _unit() as unit:
-        with pytest.raises(ClientClosedError) as raised:
-            await unit.read_holding_registers(201, 1)
-    assert classify_exception(raised.value).kind == LinkError.CLOSED
+    async with _port() as port:
+        with pytest.raises(PortError) as raised:
+            await _read(port, 201, 1)
+    assert raised.value.kind == LinkError.CLOSED
 
 
 async def test_a_listener_port_in_use_is_port_busy() -> None:
-    port = _free_port()
-    server = await asyncio.start_server(lambda reader, writer: None, port=port)     # something else holds the port
+    port_number = _free_port()
+    server = await asyncio.start_server(lambda reader, writer: None, port=port_number)   # something else holds it
     try:
-        unit = collector.CollectorUnit(collector.CollectorListener(port, _here), 1, LOOPBACK)
-        with pytest.raises(OSError) as raised:
-            await unit.read_holding_registers(201, 1)
+        carrier = collector.CollectorCarrier(collector.CollectorListener(port_number, _here), 1, LOOPBACK, (T, 0.0))
+        assert MODBUS_BLOCKS.frames is not None
+        with pytest.raises(PortError) as raised:
+            await CodecPort(carrier, MODBUS_BLOCKS.frames, 1).transact(ReadRegisters(201, 1))
     finally:
         server.close()
         await server.wait_closed()
-    assert raised.value.errno == errno.EADDRINUSE and classify_exception(raised.value).kind == LinkError.PORT_BUSY
+    assert raised.value.kind == LinkError.PORT_BUSY

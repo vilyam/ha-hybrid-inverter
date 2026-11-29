@@ -5,15 +5,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 # ---------------------------------------------------------------- entry.data
-DATA_TRANSPORT = "transport"
-DATA_PORT = "port"
-DATA_BAUDRATE = "baudrate"
-DATA_BYTESIZE = "bytesize"
-DATA_PARITY = "parity"
-DATA_STOPBITS = "stopbits"
-DATA_HOST = "host"
-DATA_TCP_PORT = "tcp_port"
-DATA_DEVICE_ID = "device_id"
+DATA_TRANSPORT = "transport"           # the kind of the entry's transport; the link's own fields are the transport's
 DATA_FAMILY_ID = "family_id"
 DATA_PROFILE_ID = "profile_id"
 DATA_IDENTITY = "identity"

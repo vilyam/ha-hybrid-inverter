@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.identity import resolve
 from custom_components.hybrid_inverter.core.expr import keys
 from custom_components.hybrid_inverter.core.profile import Profile
 from custom_components.hybrid_inverter.core.state import Identity
-from custom_components.hybrid_inverter.core.types import Codec, SupportLevel, SupportReason
+from custom_components.hybrid_inverter.core.types import SupportLevel, SupportReason
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from tests.support.builders import fixture_regs
 
@@ -38,7 +40,7 @@ def docs() -> dict:
 @pytest.fixture(scope="module")
 def catalogue(docs: dict):
     """The shipped catalogue."""
-    return build_catalogue(docs)
+    return build_catalogue(docs, EXTENSIONS)
 
 
 def _all_blocks(profile: Profile):
@@ -98,7 +100,7 @@ def test_allow_list_and_never_write_are_disjoint(catalogue) -> None:
     """No written register lies in a never-write range, in any profile."""
     for profile in catalogue.models.values():
         written = {word for spec in profile.settings.values() if spec.write for word in spec.at.addresses}
-        assert not {w for w in written for lo, hi in profile.never_write if lo <= w <= hi}, profile.id
+        assert not {w for w in written for lo, hi in profile.specifics.never_write if lo <= w <= hi}, profile.id
 
 
 def test_the_cvte_profiles_are_experimental_and_read_only(catalogue) -> None:

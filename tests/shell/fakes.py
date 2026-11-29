@@ -17,10 +17,11 @@ from typing import Any
 
 from custom_components.hybrid_inverter.core import tables
 from custom_components.hybrid_inverter.core.effects import (AwaitDeviceLock, AwaitUntil, AwaitWriteLock,
-                                                             CallerCancelled, Check, CoreOps, DeviceLocked, Effect,
-                                                             Persist, PlannedRequest, ReadRegisters, Response,
-                                                             Shutdown, SlotReady, Transact, TxFailed, TxOk, TxResult,
-                                                             WriteInput, WriteLocked, WriteRegisters)
+                                                            CallerCancelled, Check, CoreOps, DeviceLocked, Effect,
+                                                            Persist, PlannedRequest, Response, Shutdown, SlotReady,
+                                                            Transact, TxFailed, TxOk, TxResult, WriteInput,
+                                                            WriteLocked)
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.core.fsm import Executable, Step
 from custom_components.hybrid_inverter.core.state import (ActionResult, Ctx, DeviceState, DomainEvent, EndpointView,
                                                           IdentityKind, IdentityState, LinkKind, LinkState, LockKind,

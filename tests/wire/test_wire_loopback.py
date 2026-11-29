@@ -1,6 +1,6 @@
 """The real UnitPort over a real tmodbus connection on a TCP loopback, against the oracle simulator (INV3, INV14).
 
-Each test opens `modbus_connection.tmodbus.ModbusConnection(link_params(…))` for RTU over TCP, which is
+Each test opens `modbus_connection.tmodbus.ModbusConnection(TRANSPORTS[….transport].params(…))` for RTU over TCP, which is
 `ModbusSerialParams("socket://127.0.0.1:N", baudrate=115200)`, and sends through `run_sequence` on the
 runtime's SystemClock, so the frames, the exception replies and the timeouts are the library's own.
 """
@@ -15,15 +15,18 @@ from pathlib import Path
 import pytest
 from modbus_connection.tmodbus import ModbusConnection
 
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of
-from custom_components.hybrid_inverter.core.effects import (PlannedRequest, ReadRegisters, Request, Response, TxFailed,
-                                                             TxOk, WriteRegisters)
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS
-from custom_components.hybrid_inverter.core.state import LinkSpec
-from custom_components.hybrid_inverter.core.types import LinkError, TransportKind
+from custom_components.hybrid_inverter.core.effects import PlannedRequest, Request, Response, TxFailed, TxOk
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.core.types import LinkError
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from custom_components.hybrid_inverter.shell.clock import SystemClock
-from custom_components.hybrid_inverter.shell.port import EndpointRecord, UnitPort, link_params, run_sequence
+from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence
+from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.simulator import Simulator, load
 
 pytestmark = pytest.mark.wire
@@ -47,7 +50,7 @@ async def _link(sim: Simulator, *, timeout_s: float = T, spacing_s: float = 0.0,
                 unit_id: int = 1) -> AsyncIterator[tuple[ModbusConnection, UnitPort]]:
     """A shared connection to the simulator and our unit on it, as Home Assistant's modbus would hand it out."""
     port = int(sim.url.rsplit(":", 1)[1])
-    conn = ModbusConnection(link_params(LinkSpec(TransportKind.RTU_OVER_TCP, unit_id, host="127.0.0.1",
+    conn = ModbusConnection(TRANSPORTS["rtu_over_tcp"].params(RtuOverTcpLink(unit_id, host="127.0.0.1",
                                                  tcp_port=port)))
     try:
         yield conn, UnitPort(conn.for_unit(unit_id), timeout_s=timeout_s, spacing_s=spacing_s)
@@ -156,7 +159,7 @@ async def test_an_smg_unit_answers_zeros_for_an_unknown_read(name: str) -> None:
 
 
 def _smg_family_canary() -> tuple[object, object]:
-    profile = profile_of(build_catalogue(read_profile_documents(PROFILES)), "smg_classic_v1")
+    profile = profile_of(build_catalogue(read_profile_documents(PROFILES), EXTENSIONS), "smg_classic_v1")
     return profile, partial(MODBUS_BLOCKS.plausible, profile)
 
 
@@ -214,7 +217,7 @@ async def test_nothing_listening_is_a_connection_failure() -> None:
     """A gateway that is not there: CONNECTION, with no gap (no frame can come back)."""
     async with Simulator("smg_m1") as sim:
         url = sim.url
-    conn = ModbusConnection(link_params(LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="127.0.0.1",
+    conn = ModbusConnection(TRANSPORTS["rtu_over_tcp"].params(RtuOverTcpLink(1, host="127.0.0.1",
                                                  tcp_port=int(url.rsplit(":", 1)[1]))))
     try:
         endpoint = EndpointRecord()

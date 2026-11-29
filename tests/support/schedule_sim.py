@@ -22,15 +22,18 @@ from types import MappingProxyType
 
 from custom_components.hybrid_inverter.core.canon import SERIAL
 from custom_components.hybrid_inverter.core.cycle import reduce_cycle
-from custom_components.hybrid_inverter.core.effects import (Effect, PlannedRequest, PortError, ReadRegisters, Response,
-                                                             TxFailed, TxOk, TxResult)
-from custom_components.hybrid_inverter.core.engine import ascii_words
-from custom_components.hybrid_inverter.core.profile import Profile, Reg
+from custom_components.hybrid_inverter.core.effects import (Effect, PlannedRequest, PortError, Response, TxFailed,
+                                                            TxOk, TxResult)
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
+from custom_components.hybrid_inverter.core.profile import Profile
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.core.schedule import plan_cycle
 from custom_components.hybrid_inverter.core.specs import block_fresh
 from custom_components.hybrid_inverter.core.state import (Ctx, DeviceState, EndpointView, Identity, IdentityKind,
                                                           IdentityState, Snapshot)
-from custom_components.hybrid_inverter.core.types import ABORTS, QUIETS, Cadence, Codec, LinkError
+from custom_components.hybrid_inverter.core.types import ABORTS, QUIETS, Cadence, LinkError
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from tests.support.builders import make_ctx, make_state
 from tests.support.fake_clock import FakeClock
 from tests.support.fixtures import fixtures_of, identity_of, shipped_ids

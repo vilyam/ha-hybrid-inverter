@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "menu_options": {
+          "rtu_over_tcp": "Network converter (transparent mode)"
+        },
+        "menu_option_descriptions": {
+          "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server."
+        }
+      },
+      "reconfigure": {
+        "menu_options": {
+          "rtu_over_tcp": "Network converter (transparent mode)"
+        },
+        "menu_option_descriptions": {
+          "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server."
+        }
+      },
+      "rtu_over_tcp": {
+        "title": "Network converter",
+        "description": "The converter must run as a TCP server in transparent mode, so it passes the inverter's frames unchanged.",
+        "data": {
+          "host": "Address",
+          "tcp_port": "TCP port"
+        },
+        "data_description": {
+          "host": "The converter's name or IP address; a name survives a router restart.",
+          "tcp_port": "The converter's TCP server port; often 8899."
+        },
+        "sections": {
+          "link": {
+            "name": "Link settings",
+            "data": {
+              "device_id": "Modbus address"
+            },
+            "data_description": {
+              "device_id": "The inverter's address on the line, 1–247; usually 1."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "cannot_connect_tcp": "Could not connect to {host}:{tcp_port}.",
+      "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
+      "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
+      "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it."
+    }
+  }
+}

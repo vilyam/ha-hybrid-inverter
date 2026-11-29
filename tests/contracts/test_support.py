@@ -18,10 +18,16 @@ from typing import Any
 
 import pytest
 
+from tests.support.transports import MODBUS_TCP, RTU_OVER_TCP
+from tests.support.transports import SERIAL as SERIAL_LINE
+from custom_components.hybrid_inverter.engines.modbus_blocks import ModbusBlocks
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.canon import SERIAL
 from custom_components.hybrid_inverter.core.catalogue import problems
-from custom_components.hybrid_inverter.core.effects import Engine, Port, PortError, ReadRegisters, WriteRegisters
-from custom_components.hybrid_inverter.core.engine import ENGINES, location_raw
+from custom_components.hybrid_inverter.core.effects import Port, PortError
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
+from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import location_raw
 from custom_components.hybrid_inverter.core.expr import evaluate
 from custom_components.hybrid_inverter.core.profile import Block
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, CounterKind, EffectiveOptions,
@@ -29,7 +35,7 @@ from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState,
                                                           InstallFacts, LinkKind, LinkState, LockKind, LockState,
                                                           Snapshot, WriteCtx)
 from custom_components.hybrid_inverter.core.types import (BatterySource, Cadence, ControlLevel, Instant, Kind,
-                                                          LinkError, LocalDay, SupportLevel, TransportKind)
+                                                          LinkError, LocalDay, SupportLevel)
 from tests.support import stubkit
 from tests.support.builders import (FIXTURES, START, fixture_regs, make_ctx, make_snapshot, make_state,
                                     make_wctx)
@@ -198,7 +204,7 @@ def test_mini_profile_has_the_planned_shape() -> None:
 
 def test_the_mini_documents_pass_every_rule_of_the_loader() -> None:
     """tests/fixtures/profiles builds with no problem (V1-V15, V17), into an immutable profile."""
-    assert problems(MINI_DOCUMENTS) == ()
+    assert problems(MINI_DOCUMENTS, EXTENSIONS) == ()
     assert _mutable_mappings(MINI_PROFILE, "MINI_PROFILE") == []
 
 
@@ -256,11 +262,11 @@ def test_make_state_replaces_fields_and_freezes_what_it_is_given() -> None:
 
 
 @pytest.mark.parametrize("transport, timeout, poll, write, gap", [     # a write pre-reads the live and config blocks
-    (TransportKind.SERIAL, 1.5, 4.0, 9.5, 20.0),
-    (TransportKind.RTU_OVER_TCP, 2.5, 5.0, 12.5, 24.0),
-    (TransportKind.MODBUS_TCP, 2.5, 15.0, 22.5, 44.0),              # both budgets hold the 10-s TCP open
+    (SERIAL_LINE.kind, 1.5, 4.0, 9.5, 20.0),
+    (RTU_OVER_TCP.kind, 2.5, 5.0, 12.5, 24.0),
+    (MODBUS_TCP.kind, 2.5, 15.0, 22.5, 44.0),              # both budgets hold the 10-s TCP open
 ])
-def test_make_ctx_derives_the_timing(transport: TransportKind, timeout: float, poll: float, write: float,
+def test_make_ctx_derives_the_timing(transport: str, timeout: float, poll: float, write: float,
                                      gap: float) -> None:
     ctx = make_ctx(MINI_PROFILE, transport)
     assert (ctx.link_timeout_s, ctx.quiet_s, ctx.poll_budget_s, ctx.write_budget_s, ctx.max_gap_s) == (
@@ -299,10 +305,10 @@ def test_make_ctx_applies_options_and_facts() -> None:
 
 
 def test_make_ctx_uses_the_real_engine_or_the_one_given() -> None:
-    def never(*_: object) -> Any:
-        raise AssertionError("not called")
+    class Own(ModbusBlocks):                     # an engine of its own: another instance of the same protocol
+        pass
 
-    own = Engine("modbus_blocks", never, never, never, never, never)
+    own = Own()
     assert make_ctx(MINI_PROFILE, engine=own).engine is own
     assert make_ctx(MINI_PROFILE).engine is ENGINES["modbus_blocks"]
 

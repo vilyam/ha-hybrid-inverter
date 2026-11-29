@@ -1,59 +1,158 @@
-"""The Modbus block engine: whole-block FC03 plans, block canaries, register decoding and one-word FC16 writes.
+"""The engine contract (DEVELOPING §2.4): what the framework asks of a device protocol, and the value arithmetic
+that every engine shares.
 
-A profile names every location by register; the engine turns block replies into raw integers (the codec), raws
-into engineering values (raw x scale, or an enum slug), and settings into one-register FC16 requests. Raws are
-signed for s16 and joined high word first for u32, whatever the address order of the two words.
+An engine is a stateless class: every method is a pure function of its arguments, and one instance serves every
+profile of its kind (a family document names it in `engine`). It owns its part of the profile documents (what a
+block reads, where a value sits, its own top-level fields and catalogue rules), its requests and replies, and, for
+the links that carry bytes, its frames. The core holds locations, blocks, requests and replies only as values it
+hands back to the engine. A new protocol is a new subclass, registered by the composition root (`extensions.py`):
+nothing in the core changes.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from abc import ABC, abstractmethod
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from decimal import Decimal
 from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from .effects import Decoded, Engine, PlannedRequest, ReadRegisters, Request, Response, WriteRegisters
-from .expr import evaluate
-from .profile import Block, ChannelSpec, EnumMap, Profile, Reg
-from .types import Codec, Value
+if TYPE_CHECKING:
+    from .effects import Decoded, PlannedRequest, Request, Response
+    from .expr import Pred
+    from .profile import Block, ChannelSpec, EnumMap, Profile
+    from .types import Cadence, Value
 
-_ONE_WORD: Mapping[Codec, tuple[int, int]] = {Codec.U16: (0, 0xFFFF), Codec.S16: (-0x8000, 0x7FFF)}
-
-
-def _blocks(profile: Profile) -> dict[str, Block]:
-    return {b.key: b for b in profile.every_block}
+type Problem = tuple[str, str, str]                      # (rule, path, what) of one catalogue problem
 
 
-def _request(block: Block) -> PlannedRequest:
-    return PlannedRequest(block.key, ReadRegisters(block.start, block.count))
+class Location:
+    """Where a value sits in what the blocks read: an engine's own frozen dataclass subclasses it."""
+
+    __slots__ = ()
 
 
-def ascii_text(words: Iterable[int]) -> str:
-    """The text of ascii registers: two characters per register, high byte first, NUL and space padding dropped."""
-    data = bytes(byte for word in words for byte in ((word >> 8) & 0xFF, word & 0xFF))
-    return data.decode("ascii", "replace").strip("\0 ")
+@dataclass(frozen=True, slots=True)
+class Schema:
+    """An engine's part of the profile documents (DEVELOPING §4.3), in the notation of the field reference."""
+
+    block: str                                            # the fields of a block that say what it reads
+    fields: str = ""                                      # the engine's own top-level fields
+    objects: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))   # their object kinds
+    location: str = "must be a location"                  # the V1 text of a location that does not parse
 
 
-def ascii_words(text: str, count: int) -> tuple[int, ...]:
-    """The `count` ascii registers that hold `text`, padded with NUL; ValueError when it does not fit."""
-    data = text.encode("ascii")
-    if len(data) > 2 * count:
-        raise ValueError(f"{len(data)} characters do not fit into {count} registers")
-    data = data.ljust(2 * count, b"\0")
-    return tuple(data[i] << 8 | data[i + 1] for i in range(0, 2 * count, 2))
+class Refused(Exception):
+    """The device refused a request; `code` is its protocol's refusal code, None when the protocol has none."""
+
+    def __init__(self, code: int | None = None) -> None:
+        super().__init__("refused" if code is None else f"refused with code {code}")
+        self.code = code
 
 
-def location_raw(reg: Reg, regs: Mapping[int, int]) -> int | str | None:
-    """The raw of a location (the one codec of every reader), or None when one of its registers was not read."""
-    words = [regs.get(address) for address in reg.addresses]
-    if None in words or reg.codec == Codec.U32 and len(words) != 2:
+class Garbled(ValueError):
+    """Bytes that are no reply to the request they followed."""
+
+
+class Frames(ABC):
+    """An engine's requests and replies as bytes, for the links that carry bytes (DEVELOPING §7.8); pure."""
+
+    @abstractmethod
+    def encode(self, request: Request, unit: int) -> bytes:
+        """The bytes of `request` to the device at address `unit`."""
+
+    @abstractmethod
+    def size(self, request: Request, received: bytes) -> int | None:
+        """The whole reply's length once the bytes received so far tell it; None while one more byte is needed."""
+
+    @abstractmethod
+    def decode(self, request: Request, unit: int, reply: bytes) -> Response:
+        """The response a whole reply carries; Refused for the device's refusal, Garbled for anything else."""
+
+
+class Engine(ABC):
+    """A device protocol (DEVELOPING §2.4): a subclass sets the class attributes and implements the methods."""
+
+    kind: ClassVar[str]                                    # the `engine` a family document names
+    speaks: ClassVar[str]                                  # its requests' language: a link that maps a library's
+    #                                                        requests carries the engines that speak its language
+    schema: ClassVar[Schema]
+    absent: ClassVar[frozenset[int | None]] = frozenset()  # refusal codes meaning «the device has no such block»
+    frames: ClassVar[Frames | None] = None                 # None: only links that speak its requests carry it
+
+    # ---------------------------------------------------------------- the profile documents
+    @abstractmethod
+    def location(self, value: Any) -> Location | None:
+        """A location from its document form; None when it is malformed (V1)."""
+
+    @abstractmethod
+    def block(self, item: Mapping[str, Any], cadence: Cadence, canary: Pred | None) -> Block:
+        """A block from its shape-valid document object, with its cadence and its parsed canary."""
+
+    @abstractmethod
+    def holders(self, at: Location, blocks: Iterable[Block]) -> list[str]:
+        """The keys of the blocks that read every part of a location."""
+
+    @abstractmethod
+    def is_text(self, at: Location) -> bool:
+        """Whether a location holds text rather than a number."""
+
+    @abstractmethod
+    def bits(self, at: Location) -> int:
+        """How many bits a status word at this location has."""
+
+    def specifics(self, document: Mapping[str, Any]) -> object:
+        """The engine's own part of a built profile, from its own top-level fields; None when it has none."""
         return None
-    if reg.codec == Codec.S16:
-        return words[0] - 0x10000 if words[0] & 0x8000 else words[0]
-    if reg.codec == Codec.U32:
-        return words[0] << 16 | words[1]
-    if reg.codec == Codec.ASCII:
-        return ascii_text(words)
-    return words[0]
 
+    def unwritable(self, profile: Profile) -> frozenset[str]:
+        """The settings the engine never writes whatever their policy: a second line of defence (§8.2)."""
+        return frozenset()
+
+    def problems(self, profile: Profile) -> Iterator[Problem]:
+        """The engine's own catalogue rules on a built profile."""
+        return iter(())
+
+    # ---------------------------------------------------------------- reading and writing
+    @abstractmethod
+    def plan(self, profile: Profile, keys: tuple[str, ...]) -> tuple[PlannedRequest, ...]:
+        """Requests that read the named blocks whole, in the given order."""
+
+    @abstractmethod
+    def plausible(self, profile: Profile, planned: PlannedRequest, response: Response) -> bool:
+        """Whether a reply fits its request: its size and its block's canary (a write's acknowledgement always)."""
+
+    @abstractmethod
+    def decode(self, profile: Profile, responses: Mapping[str, Response]) -> Decoded:
+        """What the replies of whole blocks (by block key) decode to."""
+
+    @abstractmethod
+    def read_for(self, profile: Profile, key: str) -> PlannedRequest:
+        """The request that reads a setting's block."""
+
+    @abstractmethod
+    def encode_write(self, profile: Profile, key: str, raw: int) -> Request:
+        """The request that writes one setting's raw; ValueError when the raw cannot be sent."""
+
+    # ---------------------------------------------------------------- what the core records and shows
+    @abstractmethod
+    def describe(self, request: Request) -> Mapping[str, int | str]:
+        """A request as the diagnostics' request ring shows it."""
+
+    def where(self, at: Location) -> Mapping[str, int | str]:
+        """A location as the settings export shows it."""
+        return MappingProxyType({})
+
+    def dump(self, response: Response) -> Any:
+        """A block's reply as the raw dump keeps it (JSON-ready)."""
+        return response
+
+    def redact(self, profile: Profile, key: str, dumped: Any, hidden: Iterable[Location]) -> Any:
+        """A block's raw dump with whatever it holds at the `hidden` locations blanked."""
+        return dumped
+
+
+# ---------------------------------------------------------------- the value arithmetic every engine shares
 
 def scale_places(scale: float) -> int:
     """The decimals of a scale: 0.1 has one, 0.01 two, an integral scale none."""
@@ -75,71 +174,3 @@ def channel_value(spec: ChannelSpec, found: int | str, enums: Mapping[str, EnumM
         table = enums.get(spec.enum)
         return table.slug(found) if table is not None else None
     return scaled(found, spec.scale)
-
-
-def _registers(blocks: Mapping[str, Block], responses: Mapping[str, Response]) -> dict[int, int]:
-    regs: dict[int, int] = {}
-    for key, words in responses.items():
-        if key in blocks and words is not None:
-            regs.update(enumerate(words, blocks[key].start))
-    return regs
-
-
-def _block_raws(profile: Profile, key: str, regs: Mapping[int, int]) -> dict[str, int]:
-    """The raws of the channels and settings located in one block: what its canary sees."""
-    specs = (*profile.channels.values(), *profile.settings.values())
-    return {spec.key: found for spec in specs
-            if spec.block == key and isinstance(found := location_raw(spec.at, regs), int)}
-
-
-def _plan(profile: Profile, keys: tuple[str, ...]) -> tuple[PlannedRequest, ...]:
-    """Requests that read the named blocks whole, in the given order."""
-    blocks = _blocks(profile)
-    return tuple(_request(blocks[key]) for key in keys)
-
-
-def _plausible(profile: Profile, planned: PlannedRequest, response: Response) -> bool:
-    """True when a read reply has the block's length and passes its canary; an FC16 ack always is."""
-    request = planned.request
-    if not isinstance(request, ReadRegisters):
-        return True
-    if response is None or len(response) != request.count:
-        return False
-    block = _blocks(profile).get(planned.key)
-    if block is None or block.canary is None:
-        return True
-    regs = dict(enumerate(response, block.start))
-    return evaluate(block.canary, _block_raws(profile, block.key, regs)) is True
-
-
-def _decode(profile: Profile, responses: Mapping[str, Response]) -> Decoded:
-    """Decode the replies of whole blocks (by block key) into values, setting raws, status raws and identity."""
-    regs = _registers(_blocks(profile), responses)
-    values = {key: channel_value(spec, found, profile.enums)
-              for key, spec in profile.channels.items() if (found := location_raw(spec.at, regs)) is not None}
-    settings = {key: found for key, spec in profile.settings.items()
-                if isinstance(found := location_raw(spec.at, regs), int)}
-    status = {word.key: found for word in profile.status
-              if isinstance(found := location_raw(word.at, regs), int)}
-    identity = {name: found for name, field in profile.identity.fields.items()
-                if (found := location_raw(field.at, regs)) is not None}
-    return Decoded(MappingProxyType(values), MappingProxyType(settings), MappingProxyType(status),
-                   MappingProxyType(identity))
-
-
-def _read_for(profile: Profile, key: str) -> PlannedRequest:
-    """The request that reads a setting's containing block."""
-    return _request(_blocks(profile)[profile.settings[key].block])
-
-
-def _encode_write(profile: Profile, key: str, raw: int) -> Request:
-    """The FC16 request that writes one setting's raw into its single register."""
-    at = profile.settings[key].at
-    bounds = _ONE_WORD.get(at.codec)
-    if bounds is None or not bounds[0] <= raw <= bounds[1]:
-        raise ValueError(f"{key}: the raw {raw} does not fit one {at.codec} register")
-    return WriteRegisters(at.address, (raw & 0xFFFF,))
-
-
-MODBUS_BLOCKS = Engine("modbus_blocks", _plan, _plausible, _decode, _read_for, _encode_write)
-ENGINES: Mapping[str, Engine] = MappingProxyType({MODBUS_BLOCKS.kind: MODBUS_BLOCKS})

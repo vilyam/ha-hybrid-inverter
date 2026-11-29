@@ -22,13 +22,15 @@ if __name__ == "__main__":
     from _core import bootstrap
     bootstrap()
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.core.canon import CANON  # noqa: E402
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue  # noqa: E402
 from custom_components.hybrid_inverter.core.guard import writable_keys  # noqa: E402
 from custom_components.hybrid_inverter.core.i18n import NO_VALUE, fmt_setting  # noqa: E402
 from custom_components.hybrid_inverter.core.profile import (  # noqa: E402
     Catalogue, CatalogueError, Profile, SettingSpec, WritePolicy)
-from custom_components.hybrid_inverter.core.types import Codec, ControlLevel, SupportLevel, Tier  # noqa: E402
+from custom_components.hybrid_inverter.core.types import ControlLevel, SupportLevel, Tier  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec  # noqa: E402
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,13 +153,14 @@ def _locations(family: Profile) -> str:
 
 
 def _family(family: Profile, documents: Documents) -> list[str]:
-    link, en = family.link, TEXT["en"]
-    ports = ", ".join(f"{kind} {port}" for kind, port in sorted(link.tcp_ports.items()))
+    link, en = family.link.values, TEXT["en"]
+    ports = ", ".join(f"{kind} {port}" for kind, port in sorted(family.link.ports.items()))
     fallbacks = [("any other identity" if when is None else f"`{when}`", en["support"][row.support], f"`{row.reason}`")
                  for row, when in zip(family.identity.fallbacks, _conditions(documents, family), strict=True)]
     return [f"## `{family.id}`: {family.naming.manufacturer}", "",
             f"Probe order {family.probe_order} · transports: {', '.join(sorted(family.transports))} · line "
-            f"{link.baudrate} {link.bytesize}{link.parity}{link.stopbits}, address {link.device_id} · TCP ports: "
+            f"{link['baudrate']} {link['bytesize']}{link['parity']}{link['stopbits']}, address {link['device_id']} · "
+            f"TCP ports: "
             f"{ports}.", "",
             f"Identity registers: {_locations(family)}.", "",
             *_table(("Identity that no model matches (the first row that holds wins)", "Support", "Reason"), fallbacks),
@@ -210,7 +213,7 @@ def outputs() -> dict[Path, str]:
     """The wanted text of every generated file: the README pair with fresh tables, and the full page."""
     raw = read_profile_documents(PACKAGE / "profiles")
     documents = {document["id"]: document for document in raw.values()}
-    catalogue = build_catalogue(raw)
+    catalogue = build_catalogue(raw, EXTENSIONS)
     wanted = {MATRIX: full(catalogue, documents, _names())}
     for name, language in READMES.items():
         text = (ROOT / name).read_text(encoding="utf-8")

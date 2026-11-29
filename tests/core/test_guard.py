@@ -13,10 +13,12 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import RegisterBlock
 from custom_components.hybrid_inverter.core import guard
 from custom_components.hybrid_inverter.core.i18n import fmt_local_time
 from custom_components.hybrid_inverter.core.expr import Cmp, Key, Lit
-from custom_components.hybrid_inverter.core.profile import Block, ModeRule, Profile, Reg, Rule, SettingSpec
+from custom_components.hybrid_inverter.core.profile import ModeRule, Profile, Rule, SettingSpec
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Ctx, DeviceState, IdentityKind,
                                                           LinkKind, LinkState, LockKind, LockState, Refusal,
                                                           WriteCtx, WriteRequest)
@@ -148,7 +150,7 @@ def _stale_live(case: Case) -> Case:
     return _state(case, blocks=MappingProxyType(blocks))
 
 
-NEVER_WRITTEN = replace(MINI_PROFILE, never_write=(*MINI_PROFILE.never_write, (203, 203)))
+NEVER_WRITTEN = replace(MINI_PROFILE, unwritable=MINI_PROFILE.unwritable | {KEY})   # the engine refuses KEY
 DAY_OF_WRITES = tuple(START.wall - 3_600.0 + i for i in range(20))       # the default limit of 20, an hour ago
 
 # (row, its refusal, the change that breaks only that row), in the order of DEVELOPING §8.2
@@ -344,7 +346,7 @@ def test_admission_blocks_are_what_the_dynamic_rows_judge_with_the_setting_s_own
 # a second settings block whose setting bounds the written one: a rule key outside the pre-read block
 LIMITS = replace(
     MINI_PROFILE,
-    blocks=(*MINI_PROFILE.blocks, Block("limits", 210, 1, Cadence.SETTINGS)),
+    blocks=(*MINI_PROFILE.blocks, RegisterBlock("limits", Cadence.SETTINGS, start=210, count=1)),
     settings=MappingProxyType({**MINI_PROFILE.settings, "max_discharge_current": SettingSpec(
         "max_discharge_current", Reg(210), "limits", Kind.NUMBER, 0.1)}),
     rules=(*MINI_PROFILE.rules, Rule("ac_le_discharge", Cmp(Key(KEY), "<=", Key("max_discharge_current")))))

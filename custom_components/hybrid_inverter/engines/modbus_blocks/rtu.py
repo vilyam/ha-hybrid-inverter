@@ -1,9 +1,8 @@
-"""Modbus RTU frames for a collector link (DEVELOPING §7.8): CRC-16/MODBUS, our two requests and their replies.
+"""Modbus RTU frames (DEVELOPING §7.8): CRC-16/MODBUS, our two requests and their replies; pure.
 
-A vendor Wi-Fi collector carries bare RTU with no transaction id and strictly one exchange at a time, so the reply to
-a request is the next frame on the socket. `reply_length` says how long that frame is once its head is in; `read_reply`
-and `write_reply` accept it only when it answers the request exactly. Anything else is an `RtuError`, and the caller
-ends the session: a frame that does not answer the request cannot be attributed to any other.
+On a link that carries bytes the reply to a request is the next frame: `reply_length` says how long it is once its
+head is in, and `read_reply` and `write_reply` accept it only when it answers the request exactly. Anything else is
+an `RtuError`; an exception reply is an `RtuException` with its code.
 """
 from __future__ import annotations
 

@@ -13,18 +13,18 @@ import pytest
 
 from custom_components.hybrid_inverter.core import write
 from custom_components.hybrid_inverter.core.effects import (AwaitDeviceLock, AwaitUntil, AwaitWriteLock,
-                                                             CallerCancelled, Check, DeviceLocked, Effect,
-                                                             PlannedRequest, Persist, ReadRegisters,
-                                                             Shutdown, SlotReady, Transact, TxFailed, TxOk,
-                                                             WriteInput, WriteLocked, WriteRegisters)
+                                                            CallerCancelled, Check, DeviceLocked, Effect,
+                                                            PlannedRequest, Persist, Shutdown, SlotReady, Transact,
+                                                            TxFailed, TxOk, WriteInput, WriteLocked)
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.core.fsm import FsmError
-from custom_components.hybrid_inverter.core.profile import Reg
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.core.state import (WRITE_LOG_CAP, BlockKind, Ctx, DeviceState, DomainEvent,
                                                           LockKind, LockState, Refusal, Snapshot, WriteCtx,
                                                           WritePhase, WriteRecord, WriteRequest, WriteResult,
                                                           WriteState)
 from custom_components.hybrid_inverter.core.types import (QUIETS, Actor, Cadence, Instant, LinkError, LockReason,
-                                                          RefusalReason, RejectMeaning, TransportKind, Verdict)
+                                                          RefusalReason, RejectMeaning, Verdict)
 from tests.core.test_guard import KEY, ask, block_words, ready_ctx, ready_state
 from tests.support.builders import START, make_snapshot, make_wctx
 from tests.support.fake_clock import FakeClock
@@ -136,7 +136,9 @@ BASE = write.write_begin(ask(), make_wctx(ready_state(), ready_ctx()))
 
 
 def awaiting(request: ReadRegisters | WriteRegisters) -> WriteState:
-    return replace(BASE, pending=Transact(PlannedRequest("config", request)))
+    """A state awaiting `request`: an FC16 is awaited only while SENDING (W8), a read in any other phase."""
+    kind = WritePhase.SENDING if isinstance(request, WriteRegisters) else BASE.kind
+    return replace(BASE, kind=kind, pending=Transact(PlannedRequest("config", request)))
 
 
 @pytest.mark.parametrize("inp, kind", [
@@ -281,7 +283,7 @@ TIMINGS = [(profile_id, transport) for profile_id in ("anj_4000w_24v_p1", "cvte_
 
 
 @pytest.mark.parametrize("profile_id, transport", TIMINGS, ids=[f"{p}-{t}" for p, t in TIMINGS])
-def test_a_silent_inverter_gets_one_read_back_after_the_quiet_gap(profile_id: str, transport: TransportKind) -> None:
+def test_a_silent_inverter_gets_one_read_back_after_the_quiet_gap(profile_id: str, transport: str) -> None:
     timing = shipped_profile(profile_id).timing                    # the family's timing on the test profile
     ctx = ready_ctx(replace(MINI_PROFILE, timing=timing), transport=transport)
     driver = Run((None, LinkError.TIMEOUT, LinkError.TIMEOUT), ctx=ctx)    # a second read-back would read 20.0 A

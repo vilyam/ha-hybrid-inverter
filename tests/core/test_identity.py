@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 
 from custom_components.hybrid_inverter.core.effects import Log
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS, ascii_words
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
 from custom_components.hybrid_inverter.core.identity import (IDENTITY_EXEC, IdentityCtx, Resolution, classify,
                                                               compare, identity_step, resolve, resolve_pinned)
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile

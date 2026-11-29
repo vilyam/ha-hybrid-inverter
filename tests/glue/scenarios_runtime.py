@@ -26,11 +26,15 @@ from homeassistant.helpers import translation
 from modbus_connection import ModbusTimeoutError
 from modbus_connection.mock import MockModbusUnit
 
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from custom_components.hybrid_inverter.core.transport import Link
+from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink, SerialLink
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter import diagnostics
 from custom_components.hybrid_inverter.const import DOMAIN
 from custom_components.hybrid_inverter.core.canon import SERIAL
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.entities import build_specs, wanted_registry
 from custom_components.hybrid_inverter.core.entry import entry_data
 from custom_components.hybrid_inverter.core.guard import writable_keys
@@ -39,8 +43,8 @@ from custom_components.hybrid_inverter.core.identity import classify, resolve
 from custom_components.hybrid_inverter.core.keys import OPT_CONTROL_LEVEL, OPT_LIVE_INTERVAL_S
 from custom_components.hybrid_inverter.core.options import defaults
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile
-from custom_components.hybrid_inverter.core.state import Identity, InstallFacts, LinkSpec, ReadingKind
-from custom_components.hybrid_inverter.core.types import ControlLevel, Platform, SupportLevel, TransportKind
+from custom_components.hybrid_inverter.core.state import Identity, InstallFacts, ReadingKind
+from custom_components.hybrid_inverter.core.types import ControlLevel, Platform, SupportLevel
 from custom_components.hybrid_inverter.runtime import InverterRuntime, ha_error, live_runtime
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from tests.support.fake_clock import FakeClock
@@ -59,7 +63,7 @@ class Harness(Protocol):
     hass: Any
     clock: FakeClock
 
-    def unit(self, link: LinkSpec) -> MockModbusUnit:
+    def unit(self, link: Link) -> MockModbusUnit:
         """The in-memory device behind a link (its unit id on its endpoint)."""
 
     async def async_add(self, data: Mapping[str, Any], options: Mapping[str, Any], *, unique_id: str, title: str,
@@ -82,7 +86,7 @@ class Harness(Protocol):
 @cache
 def catalogue() -> Catalogue:
     """The shipped catalogue."""
-    return build_catalogue(read_profile_documents(PROFILES))
+    return build_catalogue(read_profile_documents(PROFILES), EXTENSIONS)
 
 
 def registers(fixture: str) -> dict[str, dict[str, int]]:
@@ -110,21 +114,22 @@ class Plan:
     options: dict[str, Any]
     unique_id: str
     title: str
-    link: LinkSpec
+    link: Link
     profile: Profile
 
 
-def plan(fixture: str, *, link: LinkSpec | None = None, level: ControlLevel = ControlLevel.MONITOR,
+def plan(fixture: str, *, link: Link | None = None, level: ControlLevel = ControlLevel.MONITOR,
          has_pv: bool = False, for_diagnostics: bool = False, **options: Any) -> Plan:
     """The entry of a fixture: its pins, identity and every option, explicitly (INV21)."""
     family_id, identity = identify(fixture)
     profile_id = None if for_diagnostics else resolve(identity, catalogue(), family_id).profile_id
     profile = profile_of(catalogue(), profile_id or family_id)
     assert profile is not None
-    link = link or LinkSpec(TransportKind.SERIAL, 1, port=PORT)
+    link = link or SerialLink(1, port=PORT)
     facts = InstallFacts(has_pv)
     stored = {**defaults(profile, facts), OPT_CONTROL_LEVEL: str(level), **options}
-    return Plan(fixture, entry_data(link, identity, family_id, profile_id, facts), stored, identity.serial,
+    return Plan(fixture, entry_data(link, TRANSPORTS[link.transport], identity, family_id, profile_id, facts), stored,
+                identity.serial,
                 profile.naming.model, link, profile)
 
 
@@ -288,7 +293,7 @@ async def endpoint_timing_follows_its_holders(h: Harness) -> None:
     """One timing per endpoint: the first holder's; an SMG entry deleted, the CVTE entry left runs CVTE's timing."""
     smg, first = await add(h, "smg_m1")
     assert h.unit(first.link).required_timeout == 1.5
-    cvte, second = await add(h, "cvte_6k5", link=LinkSpec(TransportKind.SERIAL, 2, port=PORT))
+    cvte, second = await add(h, "cvte_6k5", link=SerialLink(2, port=PORT))
     assert h.unit(second.link).required_timeout == 1.5          # the holder's timing, not its own
     await h.hass.config_entries.async_remove(smg.entry_id)
     await settle(h)
@@ -298,14 +303,14 @@ async def endpoint_timing_follows_its_holders(h: Harness) -> None:
     assert h.unit(second.link).message_spacing == second.profile.timing.message_spacing_s
     await h.hass.config_entries.async_remove(cvte.entry_id)
     await settle(h)
-    _, third = await add(h, "smg_m2", link=LinkSpec(TransportKind.SERIAL, 3, port=PORT))
+    _, third = await add(h, "smg_m2", link=SerialLink(3, port=PORT))
     assert h.unit(third.link).required_timeout == 1.5           # a deleted entry's timing never outlives it
 
 
 async def dead_unit_on_a_live_bus_is_never_recycled(h: Harness) -> None:
     """Unit 2 is silent while unit 1 answers on the same port: unit 2's link goes down and is never recycled."""
     live, _ = await add(h, "smg_m1")
-    dead_link = LinkSpec(TransportKind.SERIAL, 2, port=PORT)
+    dead_link = SerialLink(2, port=PORT)
     found = plan("smg_m2", link=dead_link)
     h.unit(dead_link).fail_requests(ModbusTimeoutError())
     dead = await h.async_add(found.data, found.options, unique_id=found.unique_id, title=found.title)
@@ -663,7 +668,7 @@ async def flow_steps_reach_the_current_runtime(h: Harness) -> None:
 
 async def diagnostics_redact_and_show_the_endpoint(h: Harness) -> None:
     """The serial masked everywhere, the host hidden, the raw dump read, the endpoint record's values."""
-    link = LinkSpec(TransportKind.RTU_OVER_TCP, 1, host="gateway.example", tcp_port=8899)
+    link = RtuOverTcpLink(1, host="gateway.example", tcp_port=8899)
     entry, found = await ready(h, "smg_m1", link=link)
     dumped = await diagnostics.async_get_config_entry_diagnostics(h.hass, entry)
     text = json.dumps(dumped)

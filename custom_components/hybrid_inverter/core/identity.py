@@ -8,7 +8,8 @@ from types import MappingProxyType
 from typing import Literal
 
 from .canon import RATED_POWER, SERIAL
-from .effects import Effect, Engine, Log, Response
+from .effects import Effect, Log, Response
+from .engine import Engine
 from .fsm import Executable
 from .expr import evaluate
 from .profile import Catalogue, IdentityPlan, Profile

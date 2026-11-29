@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import entities
 from custom_components.hybrid_inverter.core.profile import Profile
@@ -30,7 +31,7 @@ FRESH_INSTALL = STATUS | ENERGY | EVENTS_AND_SUMMARIES | SETTINGS
 
 def shipped() -> list[Profile]:
     """Every shipped model and family view."""
-    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES))
+    catalogue = catalogue_module.build_catalogue(catalogue_files.read_profile_documents(PROFILES), EXTENSIONS)
     return [*catalogue.families.values(), *catalogue.models.values()]
 
 

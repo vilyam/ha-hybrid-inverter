@@ -6,7 +6,8 @@ from types import MappingProxyType
 
 import pytest
 
-from custom_components.hybrid_inverter.core.effects import Log, Persist, PlannedRequest, PortError, ReadRegisters
+from custom_components.hybrid_inverter.core.effects import Log, Persist, PlannedRequest, PortError
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.state import LockKind, LockState
 from custom_components.hybrid_inverter.core.types import ActionKind, Actor, LinkError, LockReason
 from tests.shell.fakes import BLOCK, LIVE, STATUS, FakeOps, bounded, harness, ready_state, settle

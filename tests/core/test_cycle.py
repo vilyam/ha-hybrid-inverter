@@ -8,10 +8,12 @@ from typing import Any
 import pytest
 
 from custom_components.hybrid_inverter.core.cycle import bit_transitions, plan_action, reduce_action, reduce_cycle
-from custom_components.hybrid_inverter.core.effects import (Log, Persist, PlannedRequest, PortError, ReadRegisters,
-                                                             RecycleLink, TxFailed, TxOk, TxResult)
+from custom_components.hybrid_inverter.core.effects import (Log, Persist, PlannedRequest, PortError, RecycleLink,
+                                                            TxFailed, TxOk, TxResult)
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.energy import reset_energy
-from custom_components.hybrid_inverter.core.engine import MODBUS_BLOCKS, ascii_words
+from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
 from custom_components.hybrid_inverter.core.identity import classify
 from custom_components.hybrid_inverter.core.profile import Profile, StatusWord
 from custom_components.hybrid_inverter.core.state import (REQUEST_LOG_CAP, BlockKind, BlockState, CounterKind,
@@ -280,8 +282,8 @@ def test_a_fault_word_fires_fault_events() -> None:
 def test_every_request_is_recorded_and_the_ring_is_capped() -> None:
     snapshot, _ = reduce(confirmed(), reply("live"), fail("pv", LinkError.REJECTED, code=2))
     first, second = snapshot.state.requests
-    assert (first.fc, first.address, first.count, first.result, first.code, first.latency_ms) == (3, 100, 11, "ok",
-                                                                                                    None, 300)
+    assert (dict(first.request), first.result, first.code, first.latency_ms) == (
+        {"fc": 3, "address": 100, "count": 11}, "ok", None, 300)
     assert (second.result, second.code, second.latency_ms) == ("rejected", 2, 1500)
     state = snapshot.state
     for i in range(60):

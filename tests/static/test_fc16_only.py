@@ -11,7 +11,7 @@ from . import PACKAGE, code_uses, package_files, parse, rel
 
 OTHER_WRITES = frozenset({"write_register", "write_coil", "write_coils", "mask_write_register",
                           "read_write_registers", "write_file_record"})
-PORT_FILE = PACKAGE / "shell" / "port.py"
+PORT_FILE = PACKAGE / "transports" / "ha_modbus.py"            # the one adapter of Home Assistant's ModbusUnit
 PORT_API = frozenset({"connected", "transact", "recycle"})
 UNIT_CALLS = frozenset({"read_holding_registers", "write_registers", "require_timeout", "set_message_spacing",
                         "disconnect", "connected"})
@@ -27,7 +27,7 @@ def _unit_port() -> ast.ClassDef:
     for node in ast.walk(parse(PORT_FILE)):
         if isinstance(node, ast.ClassDef) and node.name == "UnitPort":
             return node
-    pytest.fail("shell/port.py defines no UnitPort")
+    pytest.fail("transports/ha_modbus.py defines no UnitPort")
 
 
 def test_unit_port_api() -> None:

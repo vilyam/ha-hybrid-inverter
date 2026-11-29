@@ -17,14 +17,16 @@ from typing import Any
 
 import pytest
 
+from tests.support.transports import COLLECTOR, MODBUS_TCP, RTU_OVER_TCP, SERIAL
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core import write
-from custom_components.hybrid_inverter.core.effects import (CallerCancelled, Check, Shutdown, Transact, WriteInput,
-                                                             WriteRegisters)
+from custom_components.hybrid_inverter.core.effects import CallerCancelled, Check, Shutdown, Transact, WriteInput
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import WriteRegisters
 from custom_components.hybrid_inverter.core.fsm import Executable, FsmError
 from custom_components.hybrid_inverter.core.state import (Ctx, DeviceState, IdentityKind, LinkKind, LockKind,
                                                           LockState, WriteCtx, WriteEvent, WritePhase, WriteState)
-from custom_components.hybrid_inverter.core.types import (ControlLevel, Instant, LinkError, LockReason,
-                                                          RefusalReason, TransportKind, Verdict)
+from custom_components.hybrid_inverter.core.types import (ControlLevel, Instant, LinkError, LockReason, RefusalReason,
+                                                          Verdict)
 from tests.core.test_guard import KEY, ask, ready_ctx, ready_state
 from tests.core.test_write import WRITTEN, Reply, Run
 from tests.support.builders import START, make_wctx
@@ -235,14 +237,14 @@ def walk(step: Step, ctx: Ctx) -> Walk:
 # read-back trees the 5.0 s deadline leaves), and every distinct execution (a path ended by a cancellation is one
 # execution whatever would have followed). With the 2.5 s link timeout of the TCP kinds a failed read-back ends at
 # 2.8 s at the earliest and another could not end before the deadline, so W19 never happens there.
-EXPECTED = {TransportKind.SERIAL: (31, 2_674, frozenset()),
-            TransportKind.RTU_OVER_TCP: (23, 1_727, frozenset({"W19"})),
-            TransportKind.MODBUS_TCP: (23, 1_727, frozenset({"W19"})),
-            TransportKind.COLLECTOR: (23, 1_727, frozenset({"W19"}))}
+EXPECTED = {SERIAL.kind: (31, 2_674, frozenset()),
+            RTU_OVER_TCP.kind: (23, 1_727, frozenset({"W19"})),
+            MODBUS_TCP.kind: (23, 1_727, frozenset({"W19"})),
+            COLLECTOR.kind: (23, 1_727, frozenset({"W19"}))}
 
 
-@pytest.mark.parametrize("transport", list(TransportKind), ids=str)
-def test_every_path_with_every_cancellation_and_change_ends_in_one_sound_verdict(transport: TransportKind) -> None:
+@pytest.mark.parametrize("transport", list(TRANSPORTS), ids=str)
+def test_every_path_with_every_cancellation_and_change_ends_in_one_sound_verdict(transport: str) -> None:
     found = walk(write.write_step, ready_ctx(transport=transport))
     assert not found.problems, f"{len(found.problems)} problems, e.g.\n" + "\n".join(found.problems[:10])
     plain, executions, never = EXPECTED[transport]

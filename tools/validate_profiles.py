@@ -21,6 +21,7 @@ if __name__ == "__main__":
     from _core import bootstrap
     bootstrap()
 
+from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, problems  # noqa: E402
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile  # noqa: E402
 from custom_components.hybrid_inverter.core.types import SupportLevel  # noqa: E402
@@ -85,11 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--research", type=Path, help="a model research JSON (a list of model records)")
     args = parser.parse_args(argv)
     docs = read_profile_documents(PROFILES)
-    found = list(problems(docs))
+    found = list(problems(docs, EXTENSIONS))
     if args.research is None:
         print(NOTICE)
     elif not found:
-        found += research_problems(build_catalogue(docs), json.loads(args.research.read_text(encoding="utf-8")))
+        found += research_problems(build_catalogue(docs, EXTENSIONS), json.loads(args.research.read_text(encoding="utf-8")))
     for problem in found:
         print(problem)
     print(f"{len(docs)} profile documents: {len(found)} problems")
