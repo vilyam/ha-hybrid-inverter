@@ -5,7 +5,8 @@ Their ports carry the requests of the engines that speak `modbus` (engines.modbu
 modbus_connection's unit: FC03 for reads, FC16 for writes and nothing else, with the endpoint's link timing set
 once, before the first request (INV3, INV14). Nothing here waits or gives up on a request by itself: the link
 timeout is the library's (INV13). `classify_exception` is the one place where the library's failures become
-`LinkError`s.
+`LinkError`s. modbus_connection is imported where a port is opened or a failure classified, so the transports'
+pure side (forms, texts, link defaults) loads without it, as the tools and the profile validation need.
 """
 from __future__ import annotations
 
@@ -14,11 +15,8 @@ from abc import abstractmethod
 from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
-
-from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusExceptionError, ModbusProtocolError,
-                               ModbusSerialParams, ModbusTcpParams, ModbusTimeoutError, ModbusUnit)
 
 from ..core.effects import Port, PortError, Request, Response
 from ..core.engine import Engine
@@ -33,6 +31,9 @@ from ..shell.log import logged
 from .fields import (BAUDRATE, BYTESIZE, DEVICE_ID, EXAMPLE_HOST, HOST, LINK_SECTION, PARITY, PORT, RTU_UNITS, STOPBITS,
                      TCP_PORT, TCP_PORTS, diagnosis, get, host, netloc, number, socket_url, text)
 
+if TYPE_CHECKING:
+    from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
+
 MODBUS = "modbus"                    # the language of ReadRegisters and WriteRegisters (Engine.speaks)
 PARITIES: Mapping[str, str] = {"N": "none", "E": "even", "O": "odd"}      # stored -> form option
 _STORED_PARITY = {option: stored for stored, option in PARITIES.items()}
@@ -44,10 +45,6 @@ _SOCKET_SCHEME = "socket"            # a typed socket:// port is RTU over TCP
 _ERRNO_KINDS: tuple[tuple[int, LinkError], ...] = (
     (errno.EBUSY, LinkError.PORT_BUSY), (errno.EADDRINUSE, LinkError.PORT_BUSY),
     (errno.ENOENT, LinkError.PORT_MISSING), (errno.EACCES, LinkError.PORT_ACCESS))
-# modbus_connection's classes, a subclass before its base (MC:exceptions.py L47-75)
-_CLASS_KINDS: tuple[tuple[type[BaseException], LinkError], ...] = (
-    (ModbusTimeoutError, LinkError.TIMEOUT), (ModbusProtocolError, LinkError.PROTOCOL),
-    (ClientClosedError, LinkError.CLOSED), (ModbusConnectionError, LinkError.CONNECTION))
 _IN_USE = "device_in_use"            # HA's modbus: the endpoint is open with other line settings (connection.py L134-143)
 _NOT_READY = "ConfigEntryNotReady"   # an ESPHome serial proxy that is not ready yet, matched by class name
 
@@ -66,10 +63,16 @@ def _chain(exc: BaseException) -> list[BaseException]:
 
 def _by_class(exc: BaseException) -> PortError | None:
     """The PortError that one exception's class means, or None."""
+    from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusExceptionError,
+                                   ModbusProtocolError, ModbusTimeoutError)
     if isinstance(exc, ModbusExceptionError):
         code = exc.exception_code
         return PortError(LinkError.REJECTED, int(code) if isinstance(code, int) else None)
-    for cls, kind in _CLASS_KINDS:
+    # modbus_connection's classes, a subclass before its base (MC:exceptions.py L47-75)
+    kinds: tuple[tuple[type[BaseException], LinkError], ...] = (
+        (ModbusTimeoutError, LinkError.TIMEOUT), (ModbusProtocolError, LinkError.PROTOCOL),
+        (ClientClosedError, LinkError.CLOSED), (ModbusConnectionError, LinkError.CONNECTION))
+    for cls, kind in kinds:
         if isinstance(exc, cls):
             return PortError(kind)
     return PortError(LinkError.CONNECTION) if type(exc).__name__ == _NOT_READY else None
@@ -289,6 +292,7 @@ class Serial(_HomeAssistantModbus):
         return replace(link, port=await host_.serial_by_id(link.port or ""))
 
     def params(self, link: Link) -> ModbusSerialParams:
+        from modbus_connection import ModbusSerialParams
         assert isinstance(link, SerialLink)
         return ModbusSerialParams(device=link.port, baudrate=link.baudrate, bytesize=link.bytesize,
                                   parity=link.parity, stopbits=link.stopbits, framer="rtu")
@@ -351,6 +355,7 @@ class RtuOverTcp(_Gateway):
     def params(self, link: Link) -> ModbusSerialParams:
         # RTU over TCP is a serial link on a socket:// device (HA:components/modbus/connection.py L40-58), its host
         # lower-cased like the endpoint key
+        from modbus_connection import ModbusSerialParams
         assert isinstance(link, RtuOverTcpLink) and link.host and link.tcp_port is not None
         return ModbusSerialParams(device=socket_url(link.host.lower(), link.tcp_port), baudrate=_SOCKET_BAUDRATE,
                                   framer="rtu")
@@ -370,5 +375,6 @@ class ModbusTcp(_Gateway):
 
     def params(self, link: Link) -> ModbusTcpParams:
         # Modbus TCP takes no framer (MC:_client.py L62-101 deprecates it)
+        from modbus_connection import ModbusTcpParams
         assert isinstance(link, ModbusTcpLink)
         return ModbusTcpParams(host=link.host, port=link.tcp_port)
