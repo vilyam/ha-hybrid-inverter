@@ -203,17 +203,20 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
 
 ### The vendor's Wi-Fi collector (beta)
 
-SMG-II inverters sold with a SmartESS («Wi-Fi Plug Pro», EyeBond) collector can stay on it: choose «Vendor Wi-Fi
-collector (SmartESS, EyeBond; beta)». Home Assistant listens on a TCP port (8899) and tells the collector, by a UDP message to its port 58899,
-to dial in instead of the vendor cloud; the collector then carries the inverter's Modbus frames unchanged.
+SMG-II inverters sold with the vendor's Wi-Fi collector (SmartESS «Wi-Fi Plug Pro», or an older EyeBond dongle) can
+stay on it: choose «Vendor Wi-Fi collector (SmartESS, EyeBond; beta)». Home Assistant listens on a TCP port (8899)
+and tells the collector, by a UDP message to its port 58899, to dial in instead of the vendor cloud. Both protocols
+of these collectors work, and the integration tells them apart on each connection: AT text lines with the
+inverter's Modbus frames unchanged, or the older framed protocol, whose tunnel to the inverter it finds itself.
 
 - While Home Assistant holds the collector, **the SmartESS app shows no data**; there is no relay to the cloud yet.
 - Home Assistant must be **reachable on that port in the local network**: Home Assistant OS and a container with
   host networking are; a container in bridge mode is not.
 - The collector is found by a broadcast. Behind another VLAN, or with **several collectors**, give each entry its
   collector's IP address and **its own listener port**.
-- **Beta:** the protocol facts come from measurements published by the Svitgrid project; the collector path has not
-  met our own test inverter yet. A report on how it works for you is the most useful feedback.
+- **Beta:** the protocol facts come from what the Svitgrid project and andreas-glaser/ha-dessmonitor published from
+  their hardware; the collector path has not met our own test inverter yet. A report on how it works for you is the
+  most useful feedback.
 
 ## Transports
 
@@ -515,8 +518,8 @@ last four characters, hosts are hidden, and the serial registers of the raw read
 - **The CVTE 3KU profile is experimental and read-only**, with the open points listed under
   [Supported inverters](#supported-inverters), the total PV power encoding among them.
 - **UPS-window brownouts** read as «absent» ([Grid and outages](#grid-and-outages)).
-- **The vendor's Wi-Fi collector is beta:** it keeps the SmartESS app without data while Home Assistant holds it,
-  and only the SmartESS (AT text plus bare RTU) collectors are known to work; older framed EyeBond dongles are not.
+- **The vendor's Wi-Fi collector is beta:** the SmartESS app gets no data while Home Assistant holds the collector,
+  and neither of its protocols has met our own test inverter yet.
 - **DTR/RTS.** Some inverters answer only while the adapter asserts DTR or RTS, and Home Assistant's Modbus
   connection offers no setting for those lines; use an adapter that asserts them, or tie them.
 - **Diagnostics download only for a loaded entry.** An entry that failed to set up offers no download in the

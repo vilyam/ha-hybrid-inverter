@@ -989,25 +989,49 @@ same device is its own link and makes the port busy.
 
 ### 7.8 Collector links
 
-A vendor Wi-Fi collector (SmartESS «Wi-Fi Plug Pro», EyeBond) is a TCP client that dials its cloud. The UDP message
-`set>server=<address>:<port>;` to its port 58899 points it at us instead, and it dials in within about a second. Its
-socket carries AT text lines and bare Modbus RTU, with no transaction id and strictly one exchange at a time; a
-collector told to re-point while it is connected redials. These are the measurements of the Svitgrid project
-(`docs/anenji-eybond-at.md` of `svitgrid/home-assistant-svitgrid`, MIT); no code of it is used.
+A vendor Wi-Fi collector is a TCP client that dials its cloud. The UDP command `set>server=<address>:<port>;` to its
+port 58899 points it at us instead, and it dials in within about a second; firmware differs in the line end it
+expects after the semicolon (none, CRLF or LF), so the announces try them in turn and keep the one that worked. A
+collector told to re-point while it is connected redials. On the socket it speaks one of two protocols.
 
-- The collector dials us, so Home Assistant's shared Modbus connection cannot carry it. `shell/collector.py` is
-  its link library: `CollectorListener` (one TCP listener per port for the process, the newest connection is the
+- **AT lines and bare RTU** (SmartESS «Wi-Fi Plug Pro»). AT text lines end at CRLF; Modbus RTU frames carry no
+  transaction id and go strictly one at a time, so the reply to a request is the next frame. These are the
+  measurements of the Svitgrid project (`docs/anenji-eybond-at.md` of `svitgrid/home-assistant-svitgrid`, MIT).
+- **The framed protocol** (older EyeBond dongles): an eight-byte header (transaction id, device code, length, address,
+  function). We send a heartbeat (function 1: the UTC time and our interval) at once and then every interval, and
+  the collector answers with its product number and a device code. Function 4 forwards a payload, here an RTU frame
+  with its CRC, through a tunnel named by (device code, address), and the answer comes back under the same
+  transaction id. Collectors seen tunnelling Modbus report device code 1 or 258 and answer through code 1 on address
+  255, the collector's own serial port; the reported code and the unit's own address are the fallbacks. These and
+  the three line ends are the facts of `andreas-glaser/ha-dessmonitor` (MIT); that a framed collector may speak
+  first, AT lines ahead of its first frame, is a fact of the ha-eybond-local sources (MPL-2.0). No code of either is
+  used.
+
+The link itself:
+
+- The collector dials us, so Home Assistant's shared Modbus connection cannot carry it. `shell/collector.py` is its
+  link library: `CollectorListener` (one TCP listener per port for the process; the newest connection is the
   session) and `CollectorUnit`, the part of a ModbusUnit `UnitPort` uses (FC03, FC16, the timeout and the spacing),
   raising the library's exception classes, so the port, R-SEQ, LINK and the diagnoses are unchanged. The frames are
-  `core/rtu.py`. For this transport the unit holds the link timeout (INV13).
-- The reply to a request is the next frame. A frame that does not answer it (CRC, unit, function, size, an AT line),
-  and a request that timed out, whose reply could still arrive, end the session; the next request announces again.
+  `core/rtu.py` and `core/collector_frame.py`. For this transport the unit holds the link timeout (INV13).
+- **Telling the protocols apart.** A new connection gets a heartbeat whose transaction id reads, as RTU, as unit 255
+  with function 0, which no inverter takes. A framed collector answers it or speaks first; nothing framed within
+  `IDENTIFY_S` (2 s) means AT lines and bare RTU. No announce goes out meanwhile, and the whole wait stays inside
+  `CONNECT_WAIT_S`.
+- **Bare RTU.** A frame that does not answer the request (CRC, unit, function, size), and a request that timed out,
+  whose reply could still arrive, end the session; the next request announces again. AT lines are skipped.
+- **Framed.** A timeout keeps the session, since a late answer is discarded by its transaction id, and sends a
+  heartbeat at once: no frame within `BEAT_WAIT_S` (10 s) after a heartbeat ends the session. The first request for
+  a unit tries the likely tunnels in turn, each but the last waiting twice the link timeout, so that a late answer
+  still proves its tunnel and the collector, busy on its serial port until then, does not lose the next request. A
+  reply, even a Modbus refusal, proves a tunnel; the listener keeps it per (device code, unit) for the process. The
+  trial runs once per collector and unit in a run, so the budgets of `core.entry` leave it out.
 - The announce goes out only while a request waits for a session: to the collector's address when the entry has
   one, else as a broadcast, every 3 s for at most 10 s (`_OPEN_S` allows for it). The address announced is Home
   Assistant's source address towards the collector (the `network` component).
 - One listener port serves one collector: its endpoint key is `collector://:<port>`, and an entry and its flow
   probes share the listener. Several collectors need an address and a port each.
-- Not yet: a relay that keeps the vendor app fed, and the older framed EyeBond protocol.
+- Not yet: a relay that keeps the vendor app fed.
 
 ## 8. The write path
 

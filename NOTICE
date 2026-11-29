@@ -13,10 +13,16 @@ SMG-II classic register map (profiles/families/smg_classic_v1.json and its model
   - The EyeBond local SMG profiles of the ha-eybond-local project, licensed under the Mozilla Public License 2.0:
     facts only (field definitions of the supported models); no file of that project is included.
 
-Vendor Wi-Fi collector link (shell/collector.py, core/rtu.py)
+Vendor Wi-Fi collector link (shell/collector.py, core/rtu.py, core/collector_frame.py)
   - The measurements of the collector protocol in docs/anenji-eybond-at.md of the Svitgrid project,
     https://github.com/svitgrid/home-assistant-svitgrid, licensed under the MIT License: facts only (the UDP
-    re-point command, the framing and the serialisation); no code or text of that project is included.
+    re-point command, the AT-line and bare RTU framing and the serialisation).
+  - The local collector code of andreas-glaser/ha-dessmonitor, https://github.com/andreas-glaser/ha-dessmonitor,
+    licensed under the MIT License: facts only (the framed protocol's header, heartbeat and forward frames, the
+    tunnel device codes and addresses, and the line ends of the re-point command).
+  - The collector transport of the ha-eybond-local project, licensed under the Mozilla Public License 2.0: facts
+    only (that a framed collector may speak first, AT lines ahead of its first frame).
+  No code or text of these projects is included.
 
 CVTE 3KU register map (profiles/families/cvte_3ku_v1.json and its models)
   - The community register map docs/registers-map.md of the ESPHome project GamesterUnknown/ESPHome_JSDSolar_inverter,

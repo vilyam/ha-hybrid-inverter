@@ -11,7 +11,7 @@
       "cannot_connect_tcp": "Could not connect to {host}:{tcp_port}.",
       "collector_port_busy": "Port {tcp_port} is in use on Home Assistant, or not allowed: choose another listener port.",
       "device_exception": "The device answered with Modbus error {code}. Codes 4–6 mean the inverter could not serve the request just then (a failure, a long operation or busy): try again in a minute. Another code: this model is probably not supported, or the address is wrong.",
-      "garbled_collector": "The collector's answers are garbled; it may speak another protocol than the SmartESS one.",
+      "garbled_collector": "The collector's answers are garbled; it may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
       "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
       "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
@@ -20,7 +20,7 @@
       "no_answer_collector": "The collector dialled in, but the inverter behind it stopped answering. Check the address {device_id} and that the collector sits firmly in the inverter.",
       "no_answer_serial": "The port opened, but the inverter stopped answering. Check the cable, the speed {baudrate} and the address {device_id}.",
       "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
-      "no_modbus_collector": "The collector dialled in, but no Modbus frame came back. This collector may speak another protocol than the SmartESS one; send the developers its model and the app you use.",
+      "no_modbus_collector": "The collector dialled in, but the inverter behind it never answered. Check the address {device_id} and that the collector sits firmly in the inverter; if it still fails, the collector may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "port_access": "No access to the port.",
@@ -41,7 +41,7 @@
           "host": "Only when the collector cannot hear the broadcast (another VLAN), or when there are several collectors: its IP address.",
           "tcp_port": "The TCP port Home Assistant listens on; usually 8899. Several collectors need a port each."
         },
-        "description": "Home Assistant listens on the TCP port below and tells the collector to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. Home Assistant must be reachable on this port in your local network.",
+        "description": "Home Assistant listens on the TCP port below and tells the collector to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. SmartESS collectors and the older EyeBond ones both work; the integration tells them apart itself. Home Assistant must be reachable on this port in your local network.",
         "sections": {
           "link": {
             "data": {

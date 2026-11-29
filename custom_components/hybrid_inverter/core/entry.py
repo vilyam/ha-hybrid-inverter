@@ -24,7 +24,8 @@ _GAP_MARGIN_S = 1.5                    # DEVELOPING §9.3: what the gap allows b
 # Home Assistant's modbus connection opens a Modbus TCP socket within tmodbus's connect timeout, 10 s, not within the
 # request timeout (MC:tmodbus/__init__.py L240-249); a serial port and RTU over TCP open within the request timeout.
 # A poll and a write open the link only with their first request: later ones never reconnect (DEVELOPING §7.2).
-# A collector dials in after our announce: a request waits for it up to shell.collector.CONNECT_WAIT_S.
+# A collector dials in after our announce: a request waits for it, and for its protocol to be told apart, up to
+# shell.collector.CONNECT_WAIT_S. A framed collector's tunnel trial runs once per collector and unit in a run (§7.8).
 _OPEN_S: Mapping[TransportKind, float] = MappingProxyType({TransportKind.MODBUS_TCP: 10.0,
                                                           TransportKind.COLLECTOR: 10.0})
 
