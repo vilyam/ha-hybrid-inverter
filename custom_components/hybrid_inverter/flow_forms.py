@@ -102,6 +102,11 @@ def transport_schema(transport: TransportKind, suggested: Mapping[str, Any] | No
     if transport == TransportKind.SERIAL:
         return probatio.Schema({_field(DATA_PORT, values): SerialPortSelector(),
                                 probatio.Required(_LINK_SECTION): line})
+    if transport == TransportKind.COLLECTOR:        # the listener port first; the collector's address is optional
+        host = values.get(DATA_HOST)
+        optional = probatio.Optional(DATA_HOST) if host is None else probatio.Optional(DATA_HOST, default=host)
+        return probatio.Schema({**_number(DATA_TCP_PORT, values, defaults), optional: TextSelector(),
+                                probatio.Required(_LINK_SECTION): line})
     return probatio.Schema({_field(DATA_HOST, values): TextSelector(), **_number(DATA_TCP_PORT, values, defaults),
                             probatio.Required(_LINK_SECTION): line})
 
@@ -135,6 +140,10 @@ def _host(text: str) -> str:
 def link_from_input(transport: TransportKind, user_input: Mapping[str, Any]) -> LinkSpec:
     """Form values to a link; a typed socket:// port becomes RTU over TCP (ValueError if it does not parse)."""
     line = user_input[_LINK_SECTION]
+    if transport == TransportKind.COLLECTOR:
+        typed = (user_input.get(DATA_HOST) or "").strip()
+        return LinkSpec(transport, line[DATA_DEVICE_ID], host=_host(typed) if typed else None,
+                        tcp_port=user_input[DATA_TCP_PORT])
     if transport != TransportKind.SERIAL:
         return LinkSpec(transport, line[DATA_DEVICE_ID], host=_host(user_input[DATA_HOST]),
                         tcp_port=user_input[DATA_TCP_PORT])

@@ -237,7 +237,8 @@ def walk(step: Step, ctx: Ctx) -> Walk:
 # 2.8 s at the earliest and another could not end before the deadline, so W19 never happens there.
 EXPECTED = {TransportKind.SERIAL: (31, 2_674, frozenset()),
             TransportKind.RTU_OVER_TCP: (23, 1_727, frozenset({"W19"})),
-            TransportKind.MODBUS_TCP: (23, 1_727, frozenset({"W19"}))}
+            TransportKind.MODBUS_TCP: (23, 1_727, frozenset({"W19"})),
+            TransportKind.COLLECTOR: (23, 1_727, frozenset({"W19"}))}
 
 
 @pytest.mark.parametrize("transport", list(TransportKind), ids=str)

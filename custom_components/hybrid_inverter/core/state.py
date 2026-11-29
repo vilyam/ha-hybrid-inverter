@@ -373,7 +373,12 @@ def socket_url(host: str, port: int) -> str:
 
 
 def endpoint_key(link: LinkSpec) -> str:
-    """Return the key of the link's endpoint: the serial path, its socket URL or `tcp://host:port`."""
+    """Return the key of the link's endpoint: the serial path, its socket URL, `tcp://host:port`, or a collector
+    listener's `collector://:port` (one collector per listener port, DEVELOPING §7.8)."""
+    if link.transport == TransportKind.COLLECTOR:
+        if link.tcp_port is None:
+            raise ValueError("a collector link needs a listener port")
+        return f"collector://:{link.tcp_port}"
     if link.transport == TransportKind.SERIAL:
         if not link.port:
             raise ValueError("a serial link needs a port")

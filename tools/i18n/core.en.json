@@ -9,12 +9,14 @@
         "menu_options": {
           "serial": "Cable to a COM or USB port",
           "rtu_over_tcp": "Network converter (transparent mode)",
-          "modbus_tcp": "Modbus TCP gateway"
+          "modbus_tcp": "Modbus TCP gateway",
+          "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)"
         },
         "menu_option_descriptions": {
           "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
           "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
-          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter."
+          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
+          "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud."
         }
       },
       "serial": {
@@ -58,6 +60,13 @@
             "data_description": {"device_id": "The inverter's address on the line, 1–247; usually 1."}
           }
         }
+      },
+      "collector": {
+        "title": "Vendor Wi-Fi collector",
+        "description": "Home Assistant listens on the TCP port below and tells the collector to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. Home Assistant must be reachable on this port in your local network.",
+        "data": {"tcp_port": "Listener port", "host": "Collector address (optional)"},
+        "data_description": {"tcp_port": "The TCP port Home Assistant listens on; usually 8899. Several collectors need a port each.", "host": "Only when the collector cannot hear the broadcast (another VLAN), or when there are several collectors: its IP address."},
+        "sections": {"link": {"name": "Link settings", "data": {"device_id": "Modbus address"}, "data_description": {"device_id": "The inverter's address behind the collector, 1–247; usually 1."}}}
       },
       "modbus_tcp": {
         "title": "Modbus TCP gateway",
@@ -109,12 +118,14 @@
         "menu_options": {
           "serial": "Cable to a COM or USB port",
           "rtu_over_tcp": "Network converter (transparent mode)",
-          "modbus_tcp": "Modbus TCP gateway"
+          "modbus_tcp": "Modbus TCP gateway",
+          "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)"
         },
         "menu_option_descriptions": {
           "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
           "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
-          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter."
+          "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
+          "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud."
         }
       }
     },
@@ -134,6 +145,11 @@
       "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
       "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
+      "cannot_connect_collector": "No collector dialled in to port {tcp_port}. Check that the collector is in the inverter and online in your network, that Home Assistant is reachable on this port (a container needs host networking), and, behind another VLAN, give the collector's address.",
+      "no_answer_collector": "The collector dialled in, but the inverter behind it stopped answering. Check the address {device_id} and that the collector sits firmly in the inverter.",
+      "no_modbus_collector": "The collector dialled in, but no Modbus frame came back. This collector may speak another protocol than the SmartESS one; send the developers its model and the app you use.",
+      "garbled_collector": "The collector's answers are garbled; it may speak another protocol than the SmartESS one.",
+      "collector_port_busy": "Port {tcp_port} is in use on Home Assistant, or not allowed: choose another listener port.",
       "device_exception": "The device answered with Modbus error {code}. Codes 4–6 mean the inverter could not serve the request just then (a failure, a long operation or busy): try again in a minute. Another code: this model is probably not supported, or the address is wrong.",
       "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
       "invalid_address": "The address could not be read. Example: {example_url}.",

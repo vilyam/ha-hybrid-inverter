@@ -987,6 +987,28 @@ same device is its own link and makes the port busy.
 - **Publishing:** every snapshot committed outside a poll is published exactly once, after its other effects;
   nothing after the latch.
 
+### 7.8 Collector links
+
+A vendor Wi-Fi collector (SmartESS «Wi-Fi Plug Pro», EyeBond) is a TCP client that dials its cloud. The UDP message
+`set>server=<address>:<port>;` to its port 58899 points it at us instead, and it dials in within about a second. Its
+socket carries AT text lines and bare Modbus RTU, with no transaction id and strictly one exchange at a time; a
+collector told to re-point while it is connected redials. These are the measurements of the Svitgrid project
+(`docs/anenji-eybond-at.md` of `svitgrid/home-assistant-svitgrid`, MIT); no code of it is used.
+
+- The collector dials us, so Home Assistant's shared Modbus connection cannot carry it. `shell/collector.py` is
+  its link library: `CollectorListener` (one TCP listener per port for the process, the newest connection is the
+  session) and `CollectorUnit`, the part of a ModbusUnit `UnitPort` uses (FC03, FC16, the timeout and the spacing),
+  raising the library's exception classes, so the port, R-SEQ, LINK and the diagnoses are unchanged. The frames are
+  `core/rtu.py`. For this transport the unit holds the link timeout (INV13).
+- The reply to a request is the next frame. A frame that does not answer it (CRC, unit, function, size, an AT line),
+  and a request that timed out, whose reply could still arrive, end the session; the next request announces again.
+- The announce goes out only while a request waits for a session: to the collector's address when the entry has
+  one, else as a broadcast, every 3 s for at most 10 s (`_OPEN_S` allows for it). The address announced is Home
+  Assistant's source address towards the collector (the `network` component).
+- One listener port serves one collector: its endpoint key is `collector://:<port>`, and an entry and its flow
+  probes share the listener. Several collectors need an address and a port each.
+- Not yet: a relay that keeps the vendor app fed, and the older framed EyeBond protocol.
+
 ## 8. The write path
 
 ### 8.1 Sequence

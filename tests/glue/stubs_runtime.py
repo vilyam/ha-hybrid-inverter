@@ -5,7 +5,8 @@ glue relies on mirrors Home Assistant 2026.11.2 and cites it as ``HA:<file> L<li
 container. Defined here: ``homeassistant.util.uuid``, ``.helpers.storage`` (the Store), ``.helpers.update_coordinator``,
 ``.helpers.entity``, ``.helpers.entity_platform`` (with the entity platform, plugged into the kernel's platform
 driver), ``.helpers.entity_registry``, ``.helpers.device_registry``, ``.helpers.issue_registry``,
-``.helpers.translation``, the six entity platforms, ``.components.modbus`` and ``.components.usb``. Deliberate
+``.helpers.translation``, the six entity platforms, ``.components.modbus``, ``.components.usb`` and
+``.components.network``. Deliberate
 simplifications: a refresh has no debouncer; the modbus stub keeps one in-memory connection per endpoint for the
 life of the instance (a device keeps its registers across reloads), while it counts holds and raises
 ``device_in_use`` as Home Assistant does; entity ids are ``<platform>.inverter_<key>`` with Home Assistant's ``_2``
@@ -1442,6 +1443,14 @@ def get_serial_by_id(dev_path: str) -> str:
     return dev_path
 
 
+# =============================================================== homeassistant.components.network
+
+async def async_get_source_ip(hass: k.HomeAssistant, target_ip: str | None = None) -> str:
+    """The source address towards `target_ip` (HA:components/network/__init__.py L75-104): the loopback here, where a
+    test's collector dials in from the same host."""
+    return "127.0.0.1"
+
+
 # =============================================================== the modules
 
 def _package(name: str, **attrs: object) -> Any:
@@ -1480,4 +1489,5 @@ MODULES = (
              async_get_temporary_unit=async_get_temporary_unit),
     _package("homeassistant.components.usb", async_is_serial_port_present=async_is_serial_port_present,
              get_serial_by_id=get_serial_by_id),
+    _package("homeassistant.components.network", async_get_source_ip=async_get_source_ip),
 )

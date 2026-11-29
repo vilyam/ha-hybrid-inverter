@@ -28,6 +28,7 @@ class TransportKind(StrEnum):
     SERIAL = "serial"
     RTU_OVER_TCP = "rtu_over_tcp"
     MODBUS_TCP = "modbus_tcp"
+    COLLECTOR = "collector"          # the vendor's Wi-Fi collector, which dials us (DEVELOPING §7.8)
 
 
 class SupportLevel(StrEnum):
@@ -260,6 +261,11 @@ class FlowError(StrEnum):
     NO_MODBUS_TCP = "no_modbus_tcp"
     GARBLED_SERIAL = "garbled_serial"
     GARBLED_TCP = "garbled_tcp"
+    CANNOT_CONNECT_COLLECTOR = "cannot_connect_collector"
+    NO_ANSWER_COLLECTOR = "no_answer_collector"
+    NO_MODBUS_COLLECTOR = "no_modbus_collector"
+    GARBLED_COLLECTOR = "garbled_collector"
+    COLLECTOR_PORT_BUSY = "collector_port_busy"
     DEVICE_EXCEPTION = "device_exception"
     IDENTITY_EMPTY = "identity_empty"
     INVALID_ADDRESS = "invalid_address"

@@ -32,7 +32,8 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.data_entry_flow import InvalidData, UnknownFlow, section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
-from modbus_connection import ModbusConnectionError, ModbusExceptionError, ModbusProtocolError, ModbusTimeoutError
+from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusExceptionError, ModbusProtocolError,
+                               ModbusTimeoutError)
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
 from custom_components.hybrid_inverter import config_flow, flow_forms, ha_port
@@ -59,6 +60,7 @@ from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, F
 from custom_components.hybrid_inverter.runtime import InverterRuntime, live_runtime
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from custom_components.hybrid_inverter.shell.clock import SystemClock
+from custom_components.hybrid_inverter.core.state import endpoint_key
 from custom_components.hybrid_inverter.shell.port import link_params
 from tests.support.builders import make_state
 
@@ -107,11 +109,11 @@ class FakeModbus:
 
     def unit(self, link: LinkSpec) -> MockModbusUnit:
         """The device behind a link."""
-        return self.unit_of(link_params(link), link.device_id)
+        return self.unit_of(_params(link), link.device_id)
 
     def holds(self, link: LinkSpec) -> int:
         """How many holds the link's endpoint has (entries and flows)."""
-        return int(self._endpoint(link_params(link))[2])
+        return int(self._endpoint(_params(link))[2])
 
     def _hold(self, params: Any) -> Callable[[], Awaitable[None]]:
         shared = self._endpoint(params)
@@ -136,6 +138,26 @@ class FakeModbus:
             yield self.unit_of(params, unit_id)
         finally:
             await release()
+
+    def collector_unit(self, hass: Any, entry: Any, link: LinkSpec) -> MockModbusUnit:
+        """`ha_port.collector_unit`: the collector listener's device, held until the entry unloads."""
+        return self.get_unit(hass, entry, _params(link), link.device_id)
+
+    def temporary_collector(self, hass: Any, link: LinkSpec) -> Any:
+        """`ha_port.temporary_collector`: a flow's hold on the collector listener for the context."""
+        return self.temporary_unit(hass, _params(link), link.device_id)
+
+
+@dataclass(frozen=True)
+class _CollectorParams:
+    """What a collector link is to the bench: one endpoint per listener port."""
+
+    endpoint: str
+
+
+def _params(link: LinkSpec) -> Any:
+    """The bench's endpoint parameters of a link: HA's modbus ones, or a collector listener's."""
+    return _CollectorParams(endpoint_key(link)) if link.transport == TransportKind.COLLECTOR else link_params(link)
 
 
 @dataclass
@@ -168,6 +190,7 @@ class NoWaitClock(SystemClock):
 def patched(modbus: FakeModbus, ports: Ports) -> Iterator[None]:
     """Put the in-memory connections and ports behind `ha_port` by dotted path (DEVELOPING §3.9), and the clock."""
     with patch.multiple(ha_port, async_get_unit=modbus.get_unit, async_get_temporary_unit=modbus.temporary_unit,
+                        collector_unit=modbus.collector_unit, temporary_collector=modbus.temporary_collector,
                         async_port_present=ports.present_now, async_canonical_port=ports.canonical), \
             patch.object(flow_forms, "SystemClock", NoWaitClock):
         yield
@@ -468,6 +491,11 @@ def tcp_form(tcp_port: int, device_id: int = 1, host: str = GATEWAY) -> dict[str
     return {"host": host, "tcp_port": tcp_port, "link": {"device_id": device_id}}
 
 
+def collector_form(tcp_port: int, device_id: int = 1, host: str | None = None) -> dict[str, Any]:
+    """A collector form's values: the listener port, and the collector's address only when one is typed."""
+    return {"tcp_port": tcp_port, "link": {"device_id": device_id}, **({"host": host} if host else {})}
+
+
 def shown(result: Mapping[str, Any]) -> dict[str, Any]:
     """What a transport form shows: every field's value, the `link` section's fields too."""
     values: dict[str, Any] = {}
@@ -574,7 +602,7 @@ async def config_full_model_on_a_usb_port(bench: Bench) -> None:
     unit = bench.modbus.unit(link)
     unit.load_raw(registers("smg_m2"))
     walk = await config(bench)
-    assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp"]
+    assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp", "collector"]
     await walk.pick("F1", "serial")
     result = await probe_to_result(walk, serial_form(), edges=("F4", "F5", "F10"))
     assert result["step_id"] == "confirm_full" and shown(result) == {"has_pv": True}
@@ -818,6 +846,9 @@ PROBE_ERRORS: tuple[tuple[Any, TransportKind, FlowError], ...] = (
     (OSError(errno.ENOENT, "gone"), TransportKind.SERIAL, FlowError.PORT_MISSING),
     (ModbusConnectionError("down"), TransportKind.SERIAL, FlowError.CANNOT_CONNECT_SERIAL),
     (ModbusConnectionError("down"), TransportKind.RTU_OVER_TCP, FlowError.CANNOT_CONNECT_TCP),
+    (ClientClosedError("no collector dialled in"), TransportKind.COLLECTOR, FlowError.CANNOT_CONNECT_COLLECTOR),
+    (OSError(errno.EADDRINUSE, "in use"), TransportKind.COLLECTOR, FlowError.COLLECTOR_PORT_BUSY),
+    (ModbusTimeoutError(), TransportKind.COLLECTOR, FlowError.NO_MODBUS_COLLECTOR),
     (ModbusTimeoutError(), TransportKind.MODBUS_TCP, FlowError.NO_MODBUS_TCP),
     (ModbusExceptionError(4), TransportKind.SERIAL, FlowError.DEVICE_EXCEPTION),
     (RuntimeError("a bug below the port"), TransportKind.SERIAL, FlowError.UNKNOWN),
@@ -828,8 +859,10 @@ LATE_ERRORS: tuple[tuple[Any, TransportKind, FlowError], ...] = (
     (ModbusTimeoutError(), TransportKind.RTU_OVER_TCP, FlowError.NO_ANSWER_TCP),
     (ModbusProtocolError("garbage"), TransportKind.SERIAL, FlowError.GARBLED_SERIAL),
     (ModbusProtocolError("garbage"), TransportKind.MODBUS_TCP, FlowError.GARBLED_TCP),
+    (ModbusTimeoutError(), TransportKind.COLLECTOR, FlowError.NO_ANSWER_COLLECTOR),
+    (ModbusProtocolError("garbage"), TransportKind.COLLECTOR, FlowError.GARBLED_COLLECTOR),
 )
-_TCP_PORTS = {TransportKind.RTU_OVER_TCP: 8899, TransportKind.MODBUS_TCP: 502}
+_TCP_PORTS = {TransportKind.RTU_OVER_TCP: 8899, TransportKind.MODBUS_TCP: 502, TransportKind.COLLECTOR: 8899}
 
 
 def _case(transport: TransportKind, device_id: int) -> tuple[LinkSpec, dict[str, Any]]:
@@ -837,6 +870,8 @@ def _case(transport: TransportKind, device_id: int) -> tuple[LinkSpec, dict[str,
     if transport == TransportKind.SERIAL:
         return LinkSpec(transport, device_id, port=BY_ID), serial_form(device_id=device_id)
     port = _TCP_PORTS[transport]
+    if transport == TransportKind.COLLECTOR:          # no collector address: a broadcast
+        return LinkSpec(transport, device_id, tcp_port=port), collector_form(port, device_id)
     return LinkSpec(transport, device_id, host=GATEWAY, tcp_port=port), tcp_form(port, device_id)
 
 
@@ -925,7 +960,7 @@ async def reconfigure_to_another_port(bench: Bench) -> None:
     runtime = rt(entry)
     bench.modbus.unit(LinkSpec(TransportKind.SERIAL, 1, port=OTHER_PORT)).load_raw(registers("smg_m2"))
     walk = await reconfigure(bench, entry)
-    assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp"]
+    assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp", "collector"]
     result = await walk.pick("R1", "serial")
     assert shown(result) == {"port": BY_ID, "baudrate": 9600, "device_id": 1, "bytesize": 8, "parity": "none",
                              "stopbits": 1}

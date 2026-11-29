@@ -117,6 +117,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
     async_step_serial = partialmethod(_form, TransportKind.SERIAL)
     async_step_rtu_over_tcp = partialmethod(_form, TransportKind.RTU_OVER_TCP)
     async_step_modbus_tcp = partialmethod(_form, TransportKind.MODBUS_TCP)
+    async_step_collector = partialmethod(_form, TransportKind.COLLECTOR)
 
     async def _show_form(self, values: dict[str, Any] | None, errors: dict[str, str] | None = None,
                          link: LinkSpec | None = None, code: int | None = None) -> ConfigFlowResult:

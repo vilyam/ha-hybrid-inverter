@@ -277,7 +277,7 @@ def test_not_sent_is_cancelled_with_nothing_spent() -> None:
 # --------------------------------------------------------------------- read-back attempts and the deadline
 
 TIMINGS = [(profile_id, transport) for profile_id in ("anj_4000w_24v_p1", "cvte_3ku_6k5")
-           for transport in TransportKind]
+           for transport in sorted(shipped_profile(profile_id).transports)]     # what each family offers
 
 
 @pytest.mark.parametrize("profile_id, transport", TIMINGS, ids=[f"{p}-{t}" for p, t in TIMINGS])

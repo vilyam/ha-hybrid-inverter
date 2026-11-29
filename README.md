@@ -68,7 +68,7 @@ Anenji-focused fork `jul-ienfr/home-assistant-dess-monitor-local`) reads SMG-II 
 speaks the PI30 and PI18 text protocols. An ESP32 with **esphome-smg-ii** (`syssi/esphome-smg-ii`), or one in place
 of the stock collector (`MultiMote/esphome-anenji-4200`), is the do-it-yourself way.
 This integration is for a cable from the inverter to the computer that runs Home Assistant, a Modbus gateway or
-an ESPHome serial proxy: no vendor collector and no cloud.
+an ESPHome serial proxy, or the stock collector itself (beta): no cloud.
 
 ## Safety notice
 
@@ -201,6 +201,20 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
 - A **Modbus TCP ↔ RTU gateway** translates Modbus TCP to the inverter's RTU: choose «Modbus TCP gateway».
 - Wire the converter's RS232 side to the inverter exactly as a PC would be wired (table above).
 
+### The vendor's Wi-Fi collector (beta)
+
+SMG-II inverters sold with a SmartESS («Wi-Fi Plug Pro», EyeBond) collector can stay on it: choose «Vendor Wi-Fi
+collector (SmartESS, EyeBond; beta)». Home Assistant listens on a TCP port (8899) and tells the collector, by a UDP message to its port 58899,
+to dial in instead of the vendor cloud; the collector then carries the inverter's Modbus frames unchanged.
+
+- While Home Assistant holds the collector, **the SmartESS app shows no data**; there is no relay to the cloud yet.
+- Home Assistant must be **reachable on that port in the local network**: Home Assistant OS and a container with
+  host networking are; a container in bridge mode is not.
+- The collector is found by a broadcast. Behind another VLAN, or with **several collectors**, give each entry its
+  collector's IP address and **its own listener port**.
+- **Beta:** the protocol facts come from measurements published by the Svitgrid project; the collector path has not
+  met our own test inverter yet. A report on how it works for you is the most useful feedback.
+
 ## Transports
 
 | Setup choice | For | Fields |
@@ -208,6 +222,7 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
 | Cable to a COM or USB port | a USB-RS232, RS485 or 3.3 V TTL adapter, a built-in serial port, or an ESPHome serial proxy that Home Assistant lists | port; collapsed «Link settings»: speed, Modbus address (1–247), data bits, parity, stop bits |
 | Network converter (transparent mode) | Modbus RTU over a TCP socket | host (a name such as `converter.local` survives a router restart), TCP port (8899); address (1–247) |
 | Modbus TCP gateway | Modbus TCP to RTU | host, TCP port (502); address (1–255; 0, the broadcast address, is refused) |
+| Vendor Wi-Fi collector (SmartESS, EyeBond; beta) | a SmartESS / EyeBond collector in the inverter, which dials Home Assistant | listener port (8899), the collector's address (optional); address (1–247) |
 
 - A USB adapter's `/dev/ttyUSB…` or `/dev/ttyACM…` path is stored as its stable `/dev/serial/by-id/…` alias, so the
   entry survives a reboot that renumbers the adapters. A path typed by hand is checked for existence first.
@@ -221,7 +236,7 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
 ## Install
 
 Home Assistant 2026.11.0 or newer is required. The integration has no Python requirements of its own: it uses
-Home Assistant's built-in `modbus` and `usb` components.
+Home Assistant's built-in `modbus`, `usb` and `network` components.
 
 **Marketplace (HACS).** Open the repository with the Marketplace button at the top of this page, or in Home
 Assistant go to Settings → Marketplace → ⋮ → Custom repositories and add `https://github.com/vilyam/ha-hybrid-inverter` with the
@@ -500,6 +515,8 @@ last four characters, hosts are hidden, and the serial registers of the raw read
 - **The CVTE 3KU profile is experimental and read-only**, with the open points listed under
   [Supported inverters](#supported-inverters), the total PV power encoding among them.
 - **UPS-window brownouts** read as «absent» ([Grid and outages](#grid-and-outages)).
+- **The vendor's Wi-Fi collector is beta:** it keeps the SmartESS app without data while Home Assistant holds it,
+  and only the SmartESS (AT text plus bare RTU) collectors are known to work; older framed EyeBond dongles are not.
 - **DTR/RTS.** Some inverters answer only while the adapter asserts DTR or RTS, and Home Assistant's Modbus
   connection offers no setting for those lines; use an adapter that asserts them, or tie them.
 - **Diagnostics download only for a loaded entry.** An entry that failed to set up offers no download in the

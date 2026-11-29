@@ -2,6 +2,14 @@
 
 All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a release tag equals its version.
 
+## [Unreleased]
+
+### Features
+
+- **The vendor's Wi-Fi collector (beta).** SMG-II inverters with a SmartESS («Wi-Fi Plug Pro», EyeBond) collector
+  connect without a cable: Home Assistant listens on a TCP port and tells the collector to dial in instead of the
+  vendor cloud. While it does, the SmartESS app shows no data. One collector per listener port.
+
 ## [0.5.0] - 2026-11-29
 
 The first public release, a beta. Reading is safe on every supported inverter, and nothing is written until you

@@ -27,7 +27,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # errno anywhere behind the failure names the port's problem; the first match wins, so EBUSY beats the others
 _ERRNO_KINDS: tuple[tuple[int, LinkError], ...] = (
-    (errno.EBUSY, LinkError.PORT_BUSY), (errno.ENOENT, LinkError.PORT_MISSING), (errno.EACCES, LinkError.PORT_ACCESS))
+    (errno.EBUSY, LinkError.PORT_BUSY), (errno.EADDRINUSE, LinkError.PORT_BUSY),
+    (errno.ENOENT, LinkError.PORT_MISSING), (errno.EACCES, LinkError.PORT_ACCESS))
 # modbus_connection's classes, a subclass before its base (MC:exceptions.py L47-75)
 _CLASS_KINDS: tuple[tuple[type[BaseException], LinkError], ...] = (
     (ModbusTimeoutError, LinkError.TIMEOUT), (ModbusProtocolError, LinkError.PROTOCOL),

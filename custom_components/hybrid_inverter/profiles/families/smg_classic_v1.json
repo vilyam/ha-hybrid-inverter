@@ -1,15 +1,15 @@
 {
   "schema": 1, "kind": "family", "id": "smg_classic_v1", "version": 1, "engine": "modbus_blocks", "probe_order": 10,
-  "transports": ["serial", "rtu_over_tcp", "modbus_tcp"],
+  "transports": ["serial", "rtu_over_tcp", "modbus_tcp", "collector"],
   "sources": [
     {"id": "esphome_smg_ii", "title": "esphome-smg-ii register notes", "url": "https://github.com/syssi/esphome-smg-ii", "licence": "Apache-2.0"},
     {"id": "eybond_profiles", "title": "EyeBond local SMG profiles", "licence": "MPL-2.0 (facts only)"},
     {"id": "project_reads", "title": "read-only captures of this project on ANL-4200T-24L-W and ANJ-4000W-24V units"}],
   "naming": {"manufacturer": "SMG-II", "model": "Classic · {variant}"},
   "link": {"baudrate": 9600, "bytesize": 8, "parity": "N", "stopbits": 1, "device_id": 1,
-           "tcp_ports": {"rtu_over_tcp": 8899, "modbus_tcp": 502}},
+           "tcp_ports": {"rtu_over_tcp": 8899, "modbus_tcp": 502, "collector": 8899}},
   "timing": {"message_spacing_s": 0.15, "response_timeout_s": 1.5,
-             "transport_allowance_s": {"serial": 0.0, "rtu_over_tcp": 1.0, "modbus_tcp": 1.0}, "quiet_after_failure_s": null,
+             "transport_allowance_s": {"serial": 0.0, "rtu_over_tcp": 1.0, "modbus_tcp": 1.0, "collector": 1.0}, "quiet_after_failure_s": null,
              "settle_s": 0.3, "readback_attempts": 3, "readback_gap_s": 0.5, "verify_deadline_s": 5.0, "write_spacing_s": 5.0,
              "status_s": 15, "identity_s": 3600, "stop_grace_s": 8.0, "max_slow_per_cycle": 3, "healthy_cycle_s": 2.5},
   "identity": {

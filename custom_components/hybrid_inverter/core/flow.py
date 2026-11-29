@@ -20,20 +20,25 @@ from .types import FlowError, LinkError, SupportLevel, TransportKind
 # no Modbus frame came back: the bytes, if any, were no reply of any probed family
 _SILENT = frozenset({LinkError.TIMEOUT, LinkError.PROTOCOL, LinkError.IMPLAUSIBLE})
 # LinkError -> (serial, TCP kinds) error; the port errors of a TCP link mean its socket could not be opened
-_DIAGNOSES: Mapping[LinkError, tuple[FlowError, FlowError]] = MappingProxyType({
-    LinkError.TIMEOUT: (FlowError.NO_ANSWER_SERIAL, FlowError.NO_ANSWER_TCP),
-    LinkError.CONNECTION: (FlowError.CANNOT_CONNECT_SERIAL, FlowError.CANNOT_CONNECT_TCP),
-    LinkError.CLOSED: (FlowError.CANNOT_CONNECT_SERIAL, FlowError.CANNOT_CONNECT_TCP),
-    LinkError.PORT_MISSING: (FlowError.PORT_MISSING, FlowError.CANNOT_CONNECT_TCP),
-    LinkError.PORT_ACCESS: (FlowError.PORT_ACCESS, FlowError.CANNOT_CONNECT_TCP),
-    LinkError.PORT_BUSY: (FlowError.PORT_BUSY, FlowError.PORT_BUSY),
-    LinkError.CONFLICT: (FlowError.LINK_SETTINGS_CONFLICT, FlowError.LINK_SETTINGS_CONFLICT),
-    LinkError.PROTOCOL: (FlowError.GARBLED_SERIAL, FlowError.GARBLED_TCP),
-    LinkError.IMPLAUSIBLE: (FlowError.GARBLED_SERIAL, FlowError.GARBLED_TCP),
-    LinkError.REJECTED: (FlowError.DEVICE_EXCEPTION, FlowError.DEVICE_EXCEPTION),
-    LinkError.UNKNOWN: (FlowError.UNKNOWN, FlowError.UNKNOWN),
+# per error: (a serial line, a TCP converter or gateway, a collector that dials us)
+_DIAGNOSES: Mapping[LinkError, tuple[FlowError, FlowError, FlowError]] = MappingProxyType({
+    LinkError.TIMEOUT: (FlowError.NO_ANSWER_SERIAL, FlowError.NO_ANSWER_TCP, FlowError.NO_ANSWER_COLLECTOR),
+    LinkError.CONNECTION: (FlowError.CANNOT_CONNECT_SERIAL, FlowError.CANNOT_CONNECT_TCP,
+                           FlowError.CANNOT_CONNECT_COLLECTOR),
+    LinkError.CLOSED: (FlowError.CANNOT_CONNECT_SERIAL, FlowError.CANNOT_CONNECT_TCP,
+                       FlowError.CANNOT_CONNECT_COLLECTOR),
+    LinkError.PORT_MISSING: (FlowError.PORT_MISSING, FlowError.CANNOT_CONNECT_TCP,
+                             FlowError.CANNOT_CONNECT_COLLECTOR),
+    LinkError.PORT_ACCESS: (FlowError.PORT_ACCESS, FlowError.CANNOT_CONNECT_TCP, FlowError.COLLECTOR_PORT_BUSY),
+    LinkError.PORT_BUSY: (FlowError.PORT_BUSY, FlowError.PORT_BUSY, FlowError.COLLECTOR_PORT_BUSY),
+    LinkError.CONFLICT: (FlowError.LINK_SETTINGS_CONFLICT,) * 3,
+    LinkError.PROTOCOL: (FlowError.GARBLED_SERIAL, FlowError.GARBLED_TCP, FlowError.GARBLED_COLLECTOR),
+    LinkError.IMPLAUSIBLE: (FlowError.GARBLED_SERIAL, FlowError.GARBLED_TCP, FlowError.GARBLED_COLLECTOR),
+    LinkError.REJECTED: (FlowError.DEVICE_EXCEPTION,) * 3,
+    LinkError.UNKNOWN: (FlowError.UNKNOWN,) * 3,
 })
-_NO_MODBUS = (FlowError.NO_MODBUS_SERIAL, FlowError.NO_MODBUS_TCP)
+_NO_MODBUS = (FlowError.NO_MODBUS_SERIAL, FlowError.NO_MODBUS_TCP, FlowError.NO_MODBUS_COLLECTOR)
+_SIDE: Mapping[TransportKind, int] = MappingProxyType({TransportKind.SERIAL: 0, TransportKind.COLLECTOR: 2})
 
 
 def no_modbus_answer(results: tuple[TxResult, ...]) -> bool:
@@ -43,7 +48,7 @@ def no_modbus_answer(results: tuple[TxResult, ...]) -> bool:
 
 def diagnosis_key(error: LinkError, transport: TransportKind, *, frame_seen: bool) -> FlowError:
     """The flow error that explains a failed probe; total over every error, transport and `frame_seen`."""
-    side = 0 if transport == TransportKind.SERIAL else 1
+    side = _SIDE.get(transport, 1)
     if not frame_seen and error in _SILENT:
         return _NO_MODBUS[side]
     return _DIAGNOSES[error][side]

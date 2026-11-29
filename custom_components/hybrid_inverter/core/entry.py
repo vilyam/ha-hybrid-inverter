@@ -24,7 +24,9 @@ _GAP_MARGIN_S = 1.5                    # DEVELOPING §9.3: what the gap allows b
 # Home Assistant's modbus connection opens a Modbus TCP socket within tmodbus's connect timeout, 10 s, not within the
 # request timeout (MC:tmodbus/__init__.py L240-249); a serial port and RTU over TCP open within the request timeout.
 # A poll and a write open the link only with their first request: later ones never reconnect (DEVELOPING §7.2).
-_OPEN_S: Mapping[TransportKind, float] = MappingProxyType({TransportKind.MODBUS_TCP: 10.0})
+# A collector dials in after our announce: a request waits for it up to shell.collector.CONNECT_WAIT_S.
+_OPEN_S: Mapping[TransportKind, float] = MappingProxyType({TransportKind.MODBUS_TCP: 10.0,
+                                                          TransportKind.COLLECTOR: 10.0})
 
 
 class EntryError(ValueError):
@@ -60,6 +62,9 @@ def _link(data: Mapping[str, Any]) -> LinkSpec:
     except ValueError as err:
         raise EntryError(f"{DATA_TRANSPORT} names no transport") from err
     device_id = _int(data, DATA_DEVICE_ID, *unit_ids(transport))
+    if transport == TransportKind.COLLECTOR:      # the collector's address is optional: without it, a broadcast
+        host = _get(data, DATA_HOST, (str, type(None)))
+        return LinkSpec(transport, device_id, host=host or None, tcp_port=_ranged(data, DATA_TCP_PORT))
     if transport != TransportKind.SERIAL:
         return LinkSpec(transport, device_id, host=_text(data, DATA_HOST), tcp_port=_ranged(data, DATA_TCP_PORT))
     parity = _text(data, DATA_PARITY)
