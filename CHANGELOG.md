@@ -2,7 +2,7 @@
 
 All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a release tag equals its version.
 
-## [0.5.0] - 2026-11-28
+## [0.5.0] - 2026-11-29
 
 The first public release, a beta. Reading is safe on every supported inverter, and nothing is written until you
 allow it. The register maps come from real SMG-II units and from published community notes; the CVTE 3KU profile
