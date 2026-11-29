@@ -64,8 +64,10 @@
 До тих самих інверторів SMG-II є й інші шляхи в Home Assistant. Якщо у вашого лишився штатний Wi-Fi-модуль
 (SmartESS, SmartValue, DESSMonitor) і кабель тягнути не хочеться, **EyeBond Local** (`groove-max/ha-eybond-local`
 на GitHub) читає інвертор і керує ним через цей модуль; [Svitgrid](https://svitgrid.app/) під'єднує той самий
-модуль або вже наявні сенсори до свого застосунку на телефоні (потрібен акаунт Svitgrid). ESP32 з
-**esphome-smg-ii** (`syssi/esphome-smg-ii`) — шлях «зроби сам». Ця інтеграція — для кабелю від інвертора до
+модуль або вже наявні сенсори до свого застосунку на телефоні (потрібен акаунт Svitgrid). **DESS Monitor Local**
+(`Antoxa1081/home-assistant-dess-monitor-local` і форк під Anenji `jul-ienfr/home-assistant-dess-monitor-local`)
+читає SMG-II через TCP або модуль, а ще вміє текстові протоколи PI30 і PI18. ESP32 з **esphome-smg-ii**
+(`syssi/esphome-smg-ii`) або на місці штатного модуля (`MultiMote/esphome-anenji-4200`) — шлях «зроби сам». Ця інтеграція — для кабелю від інвертора до
 комп'ютера з Home Assistant, Modbus-шлюзу чи ESPHome serial proxy: без модуля виробника й без хмари.
 
 ## Безпека

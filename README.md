@@ -63,7 +63,10 @@ The same SMG-II inverters have other ways into Home Assistant. If yours still ha
 (SmartESS, SmartValue, DESSMonitor) and you would rather not run a cable, **EyeBond Local**
 (`groove-max/ha-eybond-local` on GitHub) reads and controls the inverter through that collector;
 [Svitgrid](https://svitgrid.app/) connects the same collector, or sensors you already have, to its phone app (it
-needs a Svitgrid account). An ESP32 with **esphome-smg-ii** (`syssi/esphome-smg-ii`) is the do-it-yourself way.
+needs a Svitgrid account). **DESS Monitor Local** (`Antoxa1081/home-assistant-dess-monitor-local`, with an
+Anenji-focused fork `jul-ienfr/home-assistant-dess-monitor-local`) reads SMG-II over TCP or the collector and also
+speaks the PI30 and PI18 text protocols. An ESP32 with **esphome-smg-ii** (`syssi/esphome-smg-ii`), or one in place
+of the stock collector (`MultiMote/esphome-anenji-4200`), is the do-it-yourself way.
 This integration is for a cable from the inverter to the computer that runs Home Assistant, a Modbus gateway or
 an ESPHome serial proxy: no vendor collector and no cloud.
 
