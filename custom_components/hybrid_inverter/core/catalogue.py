@@ -7,7 +7,8 @@ problem is not built. A problem reads `<document id>: <rule> <path>: <what>`, an
 family's problems. V16, the cross-check against private research, belongs to tools/validate_profiles.py.
 
 The family's engine owns its part of every document (DEVELOPING §2.4): what a block reads, what a location looks
-like, its own top-level fields and rules. The engines come from the composition root, as `Extensions`.
+like, its own top-level fields and rules; the transports own the link fields they read. Both come from the composition
+root, as `Extensions`.
 """
 from __future__ import annotations
 
@@ -19,15 +20,16 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from .blocks import holders
 from .canon import CANON, SERIAL
-from .engine import Engine, Problem
+from .engine import Block, Engine, Location, Problem
 from .expr import ExprError, KeyInfo, Pred, parse as parse_expr
 from .extensions import Extensions
-from .profile import (BatterySourceSpec, Block, Catalogue, CatalogueError, ChannelSpec, Counter, EnergyPolicy, EnumMap,
+from .profile import (BatterySourceSpec, Catalogue, CatalogueError, ChannelSpec, Counter, EnergyPolicy, EnumMap,
                       Fallback, FlagSpec, GridPolicy, Hardware, IdentityPlan, IdField, LinkDefaults, ModeRule, Naming,
                       PortNote, Profile, Range, Rule, SettingSpec, Source, StatusWord, Timing, WritePolicy)
 from .types import (BatterySource, Cadence, Cap, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
-                    SupportReason, Tier)
+                    SupportReason, Tier, is_int)
 from .validation import catalogue_problems, profile_problems
 
 _METADATA = frozenset({"schema", "kind", "id", "version", "extends"})
@@ -69,15 +71,11 @@ def _merge_value(name: str, old: Any, new: Any) -> Any:
 
 
 # ------------------------------------------------------------ the field reference (DEVELOPING §4.3) and its V1 check
-def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
 _PRIMITIVES: Mapping[str, Callable[[Any], bool]] = MappingProxyType({
-    "int": _is_int, "num": lambda v: _is_int(v) or isinstance(v, float), "bool": lambda v: isinstance(v, bool),
+    "int": is_int, "num": lambda v: is_int(v) or isinstance(v, float), "bool": lambda v: isinstance(v, bool),
     "str": lambda v: isinstance(v, str) and v != "", "any": lambda v: True,
-    "pair": lambda v: isinstance(v, list) and len(v) == 2 and all(_is_int(x) or isinstance(x, float) for x in v),
-    "span": lambda v: isinstance(v, list) and len(v) == 2 and all(_is_int(x) for x in v)})
+    "pair": lambda v: isinstance(v, list) and len(v) == 2 and all(is_int(x) or isinstance(x, float) for x in v),
+    "span": lambda v: isinstance(v, list) and len(v) == 2 and all(is_int(x) for x in v)})
 _LOCATION = "loc"                                   # the field kind whose check and V1 text are the engine's
 _CHOICES: Mapping[str, tuple[str, ...]] = MappingProxyType({name: tuple(choice) for name, choice in {
     "cadence": Cadence, "kind": Kind, "tier": Tier, "risk": Risk, "cap": Cap, "note": Note, "numbering": Numbering,
@@ -92,7 +90,7 @@ _MODEL_OWN = "extends:str support:support match:{[int]} hardware:hardware? rules
 _TEXTS = {
     "family": _FAMILY, "merged": f"{_FAMILY} {_MODEL_OWN}",
     "source": "id:str title:str url:str? licence:str?", "naming": "manufacturer:str model:str model_id:str?",
-    "link": "tcp_ports:{int}?",                     # and the fields the transports read (Transport.defaults_fields)
+    "link": "tcp_ports:{int}?",                     # and the value fields of the transports' links (Field.family)
     "timing": "message_spacing_s:num response_timeout_s:num transport_allowance_s:{num} quiet_after_failure_s:num? "
               "settle_s:num readback_attempts:int readback_gap_s:num verify_deadline_s:num write_spacing_s:num "
               "status_s:num identity_s:num stop_grace_s:num max_slow_per_cycle:int healthy_cycle_s:num",
@@ -131,12 +129,12 @@ SCHEMA: Schema = _objects(_TEXTS)                # the engine-neutral document s
 FLOAT_ANNOTATIONS = ("float", "float | None")   # the annotations (a string: PEP 563) of a float field
 
 
-def document_schema(engine: Engine, extensions: Extensions) -> Schema:
+def document_schema(engine: Engine, extensions: Extensions[Any]) -> Schema:
     """The whole document schema of a family of `engine`: its blocks' and its own fields joined in, and the `link`
-    fields every registered transport reads, each optional (the transports judge them, V1; §2.4)."""
+    values every registered transport's link reads, each optional (the transports judge them, V1; §2.4)."""
     own = engine.schema
-    reads = {name: kind for transport in extensions.transports.values()
-             for name, kind in transport.defaults_fields.items()}
+    reads = {name: "int" if field.kind == "number" else "str" for transport in extensions.transports.values()
+             for name, field in transport.link.fields() if field.family == "value"}
     texts = {**_TEXTS, **own.objects,
              "block": f"{_TEXTS['block']} {own.block}", "fixed_block": f"{_TEXTS['fixed_block']} {own.block}",
              "family": f"{_TEXTS['family']} {own.fields}", "merged": f"{_TEXTS['merged']} {own.fields}",
@@ -206,23 +204,31 @@ def _present(value: Any) -> Any:
     return [_present(item) for item in value] if isinstance(value, list) else value
 
 
-def _located[T](engine: Engine, cls: type[T], item: Mapping[str, Any], blocks: tuple[Block, ...], **given: Any) -> T:
+def _holder(at: Location, blocks: tuple[Block[Any], ...]) -> str:
+    """The one block that holds a location, "" for none or several (V3 reports both)."""
+    found = holders(at, blocks)
+    return found[0] if len(found) == 1 else ""
+
+
+def _located[T](engine: Engine, cls: type[T], item: Mapping[str, Any], blocks: tuple[Block[Any], ...],
+                **given: Any) -> T:
     at = engine.location(item["at"])
     assert at is not None                         # V1 passed: the engine parses every location of the document
-    found = engine.holders(at, blocks)
-    return _make(cls, item, at=at, block=found[0] if len(found) == 1 else "", **given)
+    return _make(cls, item, at=at, block=_holder(at, blocks), **given)
 
 
-def _blocks(engine: Engine, items: Any, canaries: Mapping[str, Pred | None] | None = None) -> tuple[Block, ...]:
-    return tuple(engine.block(b, Cadence(b["cadence"]), (canaries or {}).get(b["key"])) for b in items)
+def _blocks(engine: Engine, items: Any,
+            canaries: Mapping[str, Pred | None] | None = None) -> tuple[Block[Any], ...]:
+    return tuple(_make(engine.block_type, b, cadence=Cadence(b["cadence"]), canary=(canaries or {}).get(b["key"]))
+                 for b in items)
 
 
-def _fixed_blocks(engine: Engine, items: Any, cadence: Cadence) -> tuple[Block, ...]:
+def _fixed_blocks(engine: Engine, items: Any, cadence: Cadence) -> tuple[Block[Any], ...]:
     """Identity or probe blocks: read whole, with the cadence of their place and no canary."""
-    return tuple(engine.block(b, cadence, None) for b in items)
+    return tuple(_make(engine.block_type, b, cadence=cadence, canary=None) for b in items)
 
 
-def _setting(engine: Engine, s: Mapping[str, Any], blocks: tuple[Block, ...]) -> SettingSpec:
+def _setting(engine: Engine, s: Mapping[str, Any], blocks: tuple[Block[Any], ...]) -> SettingSpec:
     w = s.get("write")
     write = None if w is None else _make(
         WritePolicy, w, tier=Tier(w["tier"]), risk=Risk(w.get("risk", "none")),
@@ -266,10 +272,10 @@ def _identity_plan(engine: Engine, plan: Mapping[str, Any], parse: _Parse) -> Id
     fallbacks = tuple(Fallback(parse("V9", f.get("when"), numeric, f"identity.fallbacks[{n}].when"),
                                SupportLevel(f["support"]), SupportReason(f["reason"]))
                       for n, f in enumerate(plan["fallbacks"]))
-    fields = {name: IdField(name, at) for name, raw in plan["fields"].items()
+    blocks = _fixed_blocks(engine, plan["blocks"], Cadence.IDENTITY)
+    fields = {name: IdField(name, at, _holder(at, blocks)) for name, raw in plan["fields"].items()
               if (at := engine.location(raw)) is not None}
-    return _make(IdentityPlan, plan, blocks=_fixed_blocks(engine, plan["blocks"], Cadence.IDENTITY),
-                 empty_fields=tuple(plan["empty_fields"]),
+    return _make(IdentityPlan, plan, blocks=blocks, empty_fields=tuple(plan["empty_fields"]),
                  match_fields=tuple(plan["match_fields"]), accept=accept, fields=_frozen(fields), fallbacks=fallbacks)
 
 
@@ -288,7 +294,7 @@ def _per_transport(values: Mapping[str, Any], convert: Callable[[Any], Any],
     return _frozen({name: convert(value) for name, value in values.items() if name in known})
 
 
-def _status_words(engine: Engine, d: Mapping[str, Any], bare: tuple[Block, ...]) -> tuple[StatusWord, ...]:
+def _status_words(engine: Engine, d: Mapping[str, Any], bare: tuple[Block[Any], ...]) -> tuple[StatusWord, ...]:
     return tuple(_located(engine, StatusWord, w, bare, numbering=Numbering(w["numbering"]),
                           bits=tuple((b["bit"], b["key"]) for b in w["bits"]))
                  for w in d.get("status_words", ()))
@@ -353,8 +359,8 @@ def _construct(engine: Engine, d: Mapping[str, Any], digest: str, model: bool, o
         flags=tuple(_make(FlagSpec, f) for f in d.get("flags", ())), rules=_rules(d, values, parse),
         mode_rules=_mode_rules(d, values, parse), grid=_grid(d["grid"]), energy=_energy(d["energy"]),
         exceptions=_frozen({int(code): RejectMeaning(m) for code, m in d["exceptions"].items() if code.isdecimal()}),
-        warnings_without_pv=frozenset(d.get("warnings_without_pv", ())), specifics=engine.specifics(d))
-    return dataclasses.replace(built, unwritable=engine.unwritable(built))
+        warnings_without_pv=frozenset(d.get("warnings_without_pv", ())))
+    return dataclasses.replace(built, unwritable=engine.unwritable(built, d))
 
 
 # ---------------------------------------------------------------------------------------------------- catalogue
@@ -363,7 +369,7 @@ def _digest(document: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Extensions,
+def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Extensions[Any],
           named: Any) -> tuple[Profile | None, list[Problem]]:
     """A family view (own None) or a merged model (`own` its document), and its problems. The family's engine,
     `named`, comes first, since the rest of the document is read the way it says (a model cannot change it)."""
@@ -385,7 +391,7 @@ def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Ext
     return profile, [*found, *profile_problems(profile, plain, own and _present(own), engine, extensions)]
 
 
-def _build(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> tuple[Catalogue, tuple[str, ...]]:
+def _build(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -> tuple[Catalogue, tuple[str, ...]]:
     out: list[str] = []
     by_id: dict[str, Mapping[str, Any]] = {}
     for name, doc in docs.items():
@@ -416,12 +422,12 @@ def _build(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> tup
     return Catalogue(_frozen(views), _frozen(built)), tuple(dict.fromkeys(out))
 
 
-def problems(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> tuple[str, ...]:
+def problems(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -> tuple[str, ...]:
     """Every problem of the profile documents (V1-V15, V17), all at once; () when the catalogue builds."""
     return _build(docs, extensions)[1]
 
 
-def build_catalogue(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions) -> Catalogue:
+def build_catalogue(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -> Catalogue:
     """The catalogue of every family view and model profile; raises CatalogueError with every problem."""
     catalogue, found = _build(docs, extensions)
     if found:

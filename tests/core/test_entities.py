@@ -27,6 +27,7 @@ from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import shipped_ids
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
+from custom_components.hybrid_inverter.core.blocks import decode
 
 PACKAGE = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter"
 SHIPPED = shipped_ids()
@@ -61,7 +62,7 @@ def snapshot_of(profile: Profile, regs: dict[int, int], ctx: Ctx, at: Instant = 
     """A healthy snapshot of a register image: LINK up, identity confirmed, every block read at `at`."""
     blocks = (*profile.identity.blocks, *profile.blocks)
     responses = {b.key: tuple(regs.get(a, 0) for a in range(b.start, b.start + b.count)) for b in blocks}
-    decoded = ctx.engine.decode(profile, responses)
+    decoded = decode(profile, responses)
     base = make_state(profile)
     state = make_state(profile, link=LinkState(LinkKind.UP), identity=replace(base.identity, kind=IdentityKind.CONFIRMED),
                        blocks={b.key: BlockState(BlockKind.WAITING, ok_mono=at.mono) for b in profile.blocks},

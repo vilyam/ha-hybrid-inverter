@@ -1,52 +1,99 @@
-"""The engine contract (DEVELOPING §2.4): what the framework asks of a device protocol, and the value arithmetic
-that every engine shares.
+"""The engine contract (DEVELOPING §2.4): what the framework asks of a device protocol.
 
-An engine is a stateless class: every method is a pure function of its arguments, and one instance serves every
-profile of its kind (a family document names it in `engine`). It owns its part of the profile documents (what a
-block reads, where a value sits, its own top-level fields and catalogue rules), its requests and replies, and, for
-the links that carry bytes, its frames. The core holds locations, blocks, requests and replies only as values it
-hands back to the engine. A new protocol is a new subclass, registered by the composition root (`extensions.py`):
-nothing in the core changes.
+An engine is a stateless class: one instance serves every profile of its kind (a family document names it in
+`engine`), registered by the composition root (`extensions.py`); nothing in the core changes for a new one. It owns
+its part of the profile documents (its block fields, its location grammar, its own top-level fields and catalogue
+rules), the requests it sends and, for the links that carry bytes, its frames. Its values know themselves: a `Block`
+its request and how to read its reply, a `Location` what it holds and how it is written. Every engine's replies are
+then planned, judged and decoded the same way, in `core/blocks.py`.
+
+Every block and location of a profile is made by its engine (`Engine.block_type`, `Engine.location`), so a block is
+only ever asked about the locations of its own engine: the type parameter of `Block` names them.
 """
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
-    from .effects import Decoded, PlannedRequest, Request, Response
+    from .effects import Request, Response
     from .expr import Pred
-    from .profile import Block, ChannelSpec, EnumMap, Profile
-    from .types import Cadence, Value
+    from .profile import Profile
+    from .types import Cadence
 
 type Problem = tuple[str, str, str]                      # (rule, path, what) of one catalogue problem
 
 
-class Location:
-    """Where a value sits in what the blocks read: an engine's own frozen dataclass subclasses it."""
+@dataclass(frozen=True, slots=True)
+class Location(ABC):
+    """Where a value sits in what the blocks read: an engine's own frozen dataclass subclasses it, with `text` and
+    `width` as properties (a dataclass field of either name would take the abstract property as its default).
+    `str(location)` is how the documentation shows it."""
 
-    __slots__ = ()
+    @property
+    @abstractmethod
+    def text(self) -> bool:
+        """Whether it holds text rather than a number (V10: the serial is text, a match field is not)."""
+
+    @property
+    @abstractmethod
+    def width(self) -> int:
+        """How many bits a status word at it has (V4)."""
+
+    @abstractmethod
+    def write(self, raw: int, scale: float, reply: Response) -> Request:
+        """The request that writes `raw`, in units of `scale`, here; `reply` is the fresh reply of the setting's own
+        block, for a setter that sends more than this one value. ValueError when it cannot be written."""
+
+
+@dataclass(frozen=True, slots=True)
+class Block[L: Location](ABC):
+    """What one request reads: an engine's own frozen dataclass subclasses it, its own fields keyword-only and named
+    as its documents name them (the catalogue fills them by name, `Schema.block` spells them)."""
+
+    key: str
+    cadence: Cadence
+    optional: bool = False
+    canary: Pred | None = None
+    absent: ClassVar[frozenset[int]] = frozenset()       # the refusal codes that mean «the device has no such block»
+
+    @abstractmethod
+    def request(self) -> Request:
+        """The one request that reads it."""
+
+    @abstractmethod
+    def fits(self, reply: Response) -> bool:
+        """Whether a reply has its shape; `raw` is asked only about replies that fit."""
+
+    @abstractmethod
+    def holds(self, at: L) -> bool:
+        """Whether every part of a location lies in what it reads."""
+
+    @abstractmethod
+    def raw(self, reply: Response, at: L, scale: float) -> int | str | None:
+        """The raw at a location it holds, in units of `scale` (1.0 for a status word or an identity field); None
+        when the reply does not carry it."""
 
 
 @dataclass(frozen=True, slots=True)
 class Schema:
     """An engine's part of the profile documents (DEVELOPING §4.3), in the notation of the field reference."""
 
-    block: str                                            # the fields of a block that say what it reads
+    block: str                                            # its block type's own fields, as its documents spell them
     fields: str = ""                                      # the engine's own top-level fields
     objects: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))   # their object kinds
     location: str = "must be a location"                  # the V1 text of a location that does not parse
 
 
 class Refused(Exception):
-    """The device refused a request; `code` is its protocol's refusal code, None when the protocol has none."""
+    """The device refused a request; `code` is its protocol's refusal code (a protocol with one refusal, as a text
+    protocol's NAK, names it with a number of its own)."""
 
-    def __init__(self, code: int | None = None) -> None:
-        super().__init__("refused" if code is None else f"refused with code {code}")
+    def __init__(self, code: int) -> None:
+        super().__init__(f"refused with code {code}")
         self.code = code
 
 
@@ -71,106 +118,25 @@ class Frames(ABC):
 
 
 class Engine(ABC):
-    """A device protocol (DEVELOPING §2.4): a subclass sets the class attributes and implements the methods."""
+    """A device protocol (DEVELOPING §2.4): a subclass sets the class attributes and parses its locations."""
 
     kind: ClassVar[str]                                    # the `engine` a family document names
-    speaks: ClassVar[str]                                  # its requests' language: a link that maps a library's
-    #                                                        requests carries the engines that speak its language
     schema: ClassVar[Schema]
-    absent: ClassVar[frozenset[int | None]] = frozenset()  # refusal codes meaning «the device has no such block»
-    frames: ClassVar[Frames | None] = None                 # None: only links that speak its requests carry it
+    block_type: ClassVar[type[Block[Any]]]                 # its blocks; the catalogue fills one per block object
+    requests: ClassVar[frozenset[type[Request]]] = frozenset()   # the requests its blocks and locations send: a link
+    #                                                        that maps a library's requests carries the engines whose
+    #                                                        requests it maps
+    frames: ClassVar[Frames | None] = None                 # its bytes on a byte link; None: only library links carry it
 
-    # ---------------------------------------------------------------- the profile documents
     @abstractmethod
     def location(self, value: Any) -> Location | None:
         """A location from its document form; None when it is malformed (V1)."""
 
-    @abstractmethod
-    def block(self, item: Mapping[str, Any], cadence: Cadence, canary: Pred | None) -> Block:
-        """A block from its shape-valid document object, with its cadence and its parsed canary."""
-
-    @abstractmethod
-    def holders(self, at: Location, blocks: Iterable[Block]) -> list[str]:
-        """The keys of the blocks that read every part of a location."""
-
-    @abstractmethod
-    def is_text(self, at: Location) -> bool:
-        """Whether a location holds text rather than a number."""
-
-    @abstractmethod
-    def bits(self, at: Location) -> int:
-        """How many bits a status word at this location has."""
-
-    def specifics(self, document: Mapping[str, Any]) -> object:
-        """The engine's own part of a built profile, from its own top-level fields; None when it has none."""
-        return None
-
-    def unwritable(self, profile: Profile) -> frozenset[str]:
-        """The settings the engine never writes whatever their policy: a second line of defence (§8.2)."""
+    def unwritable(self, profile: Profile, document: Mapping[str, Any]) -> frozenset[str]:
+        """The settings it never writes whatever their policy, from its own fields of the null-free document: a
+        second line of defence (§8.2)."""
         return frozenset()
 
-    def problems(self, profile: Profile) -> Iterator[Problem]:
-        """The engine's own catalogue rules on a built profile."""
+    def problems(self, profile: Profile, document: Mapping[str, Any]) -> Iterator[Problem]:
+        """Its own catalogue rules on a built profile and its null-free document."""
         return iter(())
-
-    # ---------------------------------------------------------------- reading and writing
-    @abstractmethod
-    def plan(self, profile: Profile, keys: tuple[str, ...]) -> tuple[PlannedRequest, ...]:
-        """Requests that read the named blocks whole, in the given order."""
-
-    @abstractmethod
-    def plausible(self, profile: Profile, planned: PlannedRequest, response: Response) -> bool:
-        """Whether a reply fits its request: its size and its block's canary (a write's acknowledgement always)."""
-
-    @abstractmethod
-    def decode(self, profile: Profile, responses: Mapping[str, Response]) -> Decoded:
-        """What the replies of whole blocks (by block key) decode to."""
-
-    @abstractmethod
-    def read_for(self, profile: Profile, key: str) -> PlannedRequest:
-        """The request that reads a setting's block."""
-
-    @abstractmethod
-    def encode_write(self, profile: Profile, key: str, raw: int) -> Request:
-        """The request that writes one setting's raw; ValueError when the raw cannot be sent."""
-
-    # ---------------------------------------------------------------- what the core records and shows
-    @abstractmethod
-    def describe(self, request: Request) -> Mapping[str, int | str]:
-        """A request as the diagnostics' request ring shows it."""
-
-    def where(self, at: Location) -> Mapping[str, int | str]:
-        """A location as the settings export shows it."""
-        return MappingProxyType({})
-
-    def dump(self, response: Response) -> Any:
-        """A block's reply as the raw dump keeps it (JSON-ready)."""
-        return response
-
-    def redact(self, profile: Profile, key: str, dumped: Any, hidden: Iterable[Location]) -> Any:
-        """A block's raw dump with whatever it holds at the `hidden` locations blanked."""
-        return dumped
-
-
-# ---------------------------------------------------------------- the value arithmetic every engine shares
-
-def scale_places(scale: float) -> int:
-    """The decimals of a scale: 0.1 has one, 0.01 two, an integral scale none."""
-    exponent = Decimal(str(scale)).normalize().as_tuple().exponent
-    return -exponent if isinstance(exponent, int) and exponent < 0 else 0
-
-
-def scaled(raw: int, scale: float) -> int | float:
-    """raw x scale with exactly the decimals of the scale (0.1 gives one); an integral scale gives an int."""
-    places = scale_places(scale)
-    return round(raw * scale, places) if places else round(raw * scale)
-
-
-def channel_value(spec: ChannelSpec, found: int | str, enums: Mapping[str, EnumMap]) -> Value:
-    """A channel's engineering value of a raw: a text as it is, an enum's slug (None unmapped), else raw x scale."""
-    if isinstance(found, str):
-        return found
-    if spec.enum is not None:
-        table = enums.get(spec.enum)
-        return table.slug(found) if table is not None else None
-    return scaled(found, spec.scale)

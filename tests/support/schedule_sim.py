@@ -37,6 +37,7 @@ from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Co
 from tests.support.builders import make_ctx, make_state
 from tests.support.fake_clock import FakeClock
 from tests.support.fixtures import fixtures_of, identity_of, shipped_ids
+from custom_components.hybrid_inverter.core.blocks import plausible as core_plausible
 
 REQUEST_S = 0.3          # one request at 9600 baud (DEVELOPING §7.3)
 HA_OFFSET_S = 0.05       # the earliest sub-second offset of HA's poll timer (HA:helpers/event.py L87)
@@ -147,7 +148,7 @@ def poll(state: DeviceState, ctx: Ctx, device: Device, clock: FakeClock, endpoin
          ) -> tuple[Snapshot, tuple[Effect, ...], tuple[TxResult, ...]]:
     """One poll as the shell runs it: plan, R-SEQ (the engine's canaries by default), reduce when it ended."""
     now = clock.now()
-    check = plausible or partial(ctx.engine.plausible, ctx.profile)
+    check = plausible or partial(core_plausible, ctx.profile)
     results = run_plan(plan_cycle(state, now, ctx), device, clock, plausible=check, link_timeout_s=ctx.link_timeout_s,
                        quiet_s=ctx.quiet_s, endpoint=endpoint)
     later = clock.now()

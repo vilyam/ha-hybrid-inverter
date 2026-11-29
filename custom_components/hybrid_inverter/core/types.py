@@ -7,6 +7,11 @@ from enum import StrEnum
 type Value = int | float | str | bool | None
 
 
+def is_int(value: object) -> bool:
+    """Whether a value is an int and no bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 @dataclass(frozen=True, slots=True)
 class Instant:
     """One reading of the clock: `mono` for durations, `wall` (epoch seconds, UTC) for stamps."""
@@ -157,6 +162,8 @@ QUIETS: frozenset[LinkError] = frozenset(
 )
 # LINK takes `fail` only for a cycle that got no reply at all; an implausible reply is a reply
 LINK_FAILS: frozenset[LinkError] = ABORTS - {LinkError.IMPLAUSIBLE}
+# no frame came back: the bytes, if any, were no reply of any probed family (a transport's silent diagnosis)
+SILENT: frozenset[LinkError] = frozenset({LinkError.TIMEOUT, LinkError.PROTOCOL, LinkError.IMPLAUSIBLE})
 
 
 class RejectMeaning(StrEnum):

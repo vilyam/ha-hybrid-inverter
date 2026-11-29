@@ -16,7 +16,7 @@ from typing import Literal
 
 from .budget import budget_check, next_allowed_wall
 from .canon import CANON
-from .engine import scaled
+from .blocks import scaled
 from .i18n import fmt_local_time, fmt_setting, lcd_program
 from .expr import Pred, derive_bounds, evaluate, keys
 from .profile import ChannelSpec, EnumMap, ModeRule, Profile, Rule, SettingSpec

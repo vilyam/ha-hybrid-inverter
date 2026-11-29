@@ -34,7 +34,7 @@ from .core.profile import Catalogue, CatalogueError, Profile
 from .core.state import EntryView
 from .core.types import SupportLevel
 from .extensions import EXTENSIONS
-from .ha_port import async_open_port, hold_endpoint, transport_of
+from .ha_port import async_open_port, hold_endpoint
 from .registry import async_reconcile_entities
 from .runtime import InverterConfigEntry, InverterRuntime, async_catalogue, export_folder, ha_error, read_entry
 from .shell.clock import SystemClock
@@ -51,10 +51,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: InverterConfigEntry) -> 
     profile, support = _profile(catalogue, view)
     options = effective(entry.options, profile)
     endpoint, timing = hold_endpoint(hass, entry, view.link, link_timing(profile, view.link.transport))
-    engine = EXTENSIONS.engines[profile.engine]
-    ctx = make_ctx(profile, engine, support, view, options, timing, dt_util.get_default_time_zone(),
-                   transport_of(view.link))
-    port = await async_open_port(hass, entry, view.link, engine, timing)
+    ctx = make_ctx(profile, support, view, options, timing, dt_util.get_default_time_zone(),
+                   EXTENSIONS.transport_of(view.link).opening_s)
+    port = await async_open_port(hass, entry, view.link, EXTENSIONS.engines[profile.engine], timing)
     clock = SystemClock(ctx.tz)
     persistence = StatePersistence(hass, entry.entry_id)
     now = clock.now()

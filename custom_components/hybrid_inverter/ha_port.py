@@ -25,11 +25,10 @@ from homeassistant.exceptions import ConfigEntryError
 from .const import DOMAIN
 from .core.effects import Port, PortError
 from .core.engine import Engine
-from .core.transport import Link, Transport
+from .core.transport import Link
 from .core.types import LinkError
 from .extensions import EXTENSIONS
 from .runtime import ha_error
-from .shell.connect import Connector
 from .shell.port import EndpointRecord
 
 _ENDPOINTS = "endpoints"                          # hass.data[DOMAIN][_ENDPOINTS][endpoint key]
@@ -88,25 +87,14 @@ def probe_host(hass: HomeAssistant) -> HaHost:
     return HaHost(hass, f"probe-{next(_PROBES)}")
 
 
-def transport_of(link: Link) -> Transport:
-    """The registered transport a link belongs to."""
-    return EXTENSIONS.transports[link.transport]
-
-
-def connector_of(link: Link) -> Connector:
-    """The I/O side of a link's transport: every registered transport implements both (DEVELOPING §2.4)."""
-    found = transport_of(link)
-    assert isinstance(found, Connector), found.kind
-    return found
-
-
 async def async_open_port(hass: HomeAssistant, entry: ConfigEntry, link: Link, engine: Engine,
                           timing: tuple[float, float]) -> Port:
     """The entry's port, opened by its transport and held until the entry unloads; ConfigEntryError when the
     endpoint is open with other settings."""
     stack = AsyncExitStack()
     try:
-        port = await stack.enter_async_context(connector_of(link).open(link, engine, entry_host(hass, entry), timing))
+        port = await stack.enter_async_context(
+            EXTENSIONS.transport_of(link).open(link, engine, entry_host(hass, entry), timing))
     except PortError as err:
         await stack.aclose()
         if err.kind == LinkError.CONFLICT:                        # open with other line settings

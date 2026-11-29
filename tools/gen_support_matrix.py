@@ -30,7 +30,6 @@ from custom_components.hybrid_inverter.core.i18n import NO_VALUE, fmt_setting  #
 from custom_components.hybrid_inverter.core.profile import (  # noqa: E402
     Catalogue, CatalogueError, Profile, SettingSpec, WritePolicy)
 from custom_components.hybrid_inverter.core.types import ControlLevel, SupportLevel, Tier  # noqa: E402
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec  # noqa: E402
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -147,9 +146,16 @@ def _sources(profile: Profile, inherited: frozenset[str] = frozenset()) -> list[
 
 
 def _locations(family: Profile) -> str:
-    return ", ".join(f"`{name}` {field.at.address}" + (f" ({field.at.words} registers of text)"
-                                                      if field.at.codec == Codec.ASCII else "")
-                     for name, field in family.identity.fields.items())
+    """The identity fields where they sit, as the family's engine shows its locations (`str`)."""
+    return ", ".join(f"`{name}` {field.at}" for name, field in family.identity.fields.items())
+
+
+def _line(link: Mapping[str, Any]) -> str:
+    """The family's serial line settings and address, from the link defaults it gives."""
+    serial = ("baudrate", "bytesize", "parity", "stopbits")
+    parts = ([f"line {link['baudrate']} {link['bytesize']}{link['parity']}{link['stopbits']}"]
+             if all(name in link for name in serial) else [])
+    return ", ".join([*parts, *([f"address {link['device_id']}"] if "device_id" in link else [])])
 
 
 def _family(family: Profile, documents: Documents) -> list[str]:
@@ -158,10 +164,9 @@ def _family(family: Profile, documents: Documents) -> list[str]:
     fallbacks = [("any other identity" if when is None else f"`{when}`", en["support"][row.support], f"`{row.reason}`")
                  for row, when in zip(family.identity.fallbacks, _conditions(documents, family), strict=True)]
     return [f"## `{family.id}`: {family.naming.manufacturer}", "",
-            f"Probe order {family.probe_order} · transports: {', '.join(sorted(family.transports))} · line "
-            f"{link['baudrate']} {link['bytesize']}{link['parity']}{link['stopbits']}, address {link['device_id']} · "
-            f"TCP ports: "
-            f"{ports}.", "",
+            " · ".join([f"Probe order {family.probe_order}", f"transports: {', '.join(sorted(family.transports))}",
+                        *([_line(link)] if _line(link) else []), *([f"TCP ports: {ports}"] if ports else [])]) + ".",
+            "",
             f"Identity registers: {_locations(family)}.", "",
             *_table(("Identity that no model matches (the first row that holds wins)", "Support", "Reason"), fallbacks),
             "", "Sources:", "", *_sources(family), ""]

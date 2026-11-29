@@ -26,15 +26,12 @@ from homeassistant.helpers import translation
 from modbus_connection import ModbusTimeoutError
 from modbus_connection.mock import MockModbusUnit
 
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink, SerialLink
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter import diagnostics
 from custom_components.hybrid_inverter.const import DOMAIN
 from custom_components.hybrid_inverter.core.canon import SERIAL
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.entities import build_specs, wanted_registry
 from custom_components.hybrid_inverter.core.entry import entry_data
 from custom_components.hybrid_inverter.core.guard import writable_keys
@@ -48,6 +45,7 @@ from custom_components.hybrid_inverter.core.types import ControlLevel, Platform,
 from custom_components.hybrid_inverter.runtime import InverterRuntime, ha_error, live_runtime
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from tests.support.fake_clock import FakeClock
+from tests.support.links import rtu_over_tcp_link, serial_link
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -99,7 +97,7 @@ def identify(fixture: str) -> tuple[str, Identity]:
     regs = {int(a): v for a, v in registers(fixture)["holding"].items()}
     for family in sorted(catalogue().families.values(), key=lambda p: p.probe_order):
         reading = classify({b.key: tuple(regs.get(b.start + i, 0) for i in range(b.count))
-                            for b in family.identity.blocks}, family, MODBUS_BLOCKS)
+                            for b in family.identity.blocks}, family)
         if reading.kind == ReadingKind.VALID and reading.identity is not None:
             return family.id, reading.identity
     raise AssertionError(f"{fixture} has no valid identity")
@@ -125,10 +123,10 @@ def plan(fixture: str, *, link: Link | None = None, level: ControlLevel = Contro
     profile_id = None if for_diagnostics else resolve(identity, catalogue(), family_id).profile_id
     profile = profile_of(catalogue(), profile_id or family_id)
     assert profile is not None
-    link = link or SerialLink(1, port=PORT)
+    link = link or serial_link(1, port=PORT)
     facts = InstallFacts(has_pv)
     stored = {**defaults(profile, facts), OPT_CONTROL_LEVEL: str(level), **options}
-    return Plan(fixture, entry_data(link, TRANSPORTS[link.transport], identity, family_id, profile_id, facts), stored,
+    return Plan(fixture, entry_data(link, identity, family_id, profile_id, facts), stored,
                 identity.serial,
                 profile.naming.model, link, profile)
 
@@ -293,7 +291,7 @@ async def endpoint_timing_follows_its_holders(h: Harness) -> None:
     """One timing per endpoint: the first holder's; an SMG entry deleted, the CVTE entry left runs CVTE's timing."""
     smg, first = await add(h, "smg_m1")
     assert h.unit(first.link).required_timeout == 1.5
-    cvte, second = await add(h, "cvte_6k5", link=SerialLink(2, port=PORT))
+    cvte, second = await add(h, "cvte_6k5", link=serial_link(2, port=PORT))
     assert h.unit(second.link).required_timeout == 1.5          # the holder's timing, not its own
     await h.hass.config_entries.async_remove(smg.entry_id)
     await settle(h)
@@ -303,14 +301,14 @@ async def endpoint_timing_follows_its_holders(h: Harness) -> None:
     assert h.unit(second.link).message_spacing == second.profile.timing.message_spacing_s
     await h.hass.config_entries.async_remove(cvte.entry_id)
     await settle(h)
-    _, third = await add(h, "smg_m2", link=SerialLink(3, port=PORT))
+    _, third = await add(h, "smg_m2", link=serial_link(3, port=PORT))
     assert h.unit(third.link).required_timeout == 1.5           # a deleted entry's timing never outlives it
 
 
 async def dead_unit_on_a_live_bus_is_never_recycled(h: Harness) -> None:
     """Unit 2 is silent while unit 1 answers on the same port: unit 2's link goes down and is never recycled."""
     live, _ = await add(h, "smg_m1")
-    dead_link = SerialLink(2, port=PORT)
+    dead_link = serial_link(2, port=PORT)
     found = plan("smg_m2", link=dead_link)
     h.unit(dead_link).fail_requests(ModbusTimeoutError())
     dead = await h.async_add(found.data, found.options, unique_id=found.unique_id, title=found.title)
@@ -668,7 +666,7 @@ async def flow_steps_reach_the_current_runtime(h: Harness) -> None:
 
 async def diagnostics_redact_and_show_the_endpoint(h: Harness) -> None:
     """The serial masked everywhere, the host hidden, the raw dump read, the endpoint record's values."""
-    link = RtuOverTcpLink(1, host="gateway.example", tcp_port=8899)
+    link = rtu_over_tcp_link(1, host="gateway.example", tcp_port=8899)
     entry, found = await ready(h, "smg_m1", link=link)
     dumped = await diagnostics.async_get_config_entry_diagnostics(h.hass, entry)
     text = json.dumps(dumped)
@@ -678,8 +676,7 @@ async def diagnostics_redact_and_show_the_endpoint(h: Harness) -> None:
     assert endpoint["holders"] == 1 and endpoint["timing"] == [2.5, found.profile.timing.message_spacing_s]
     assert endpoint["epoch"] >= 1 and "quiet_until_mono" in endpoint
     assert set(dumped["raw"]) >= {b.key for b in found.profile.blocks}
-    serial = found.profile.identity.fields[SERIAL].at
-    assert set(dumped["raw"]["id_serial"][: serial.words]) == {0}
+    assert dumped["raw"][found.profile.identity.fields[SERIAL].block] == "**REDACTED**"     # the serial's block
 
 
 # ================================================================ translations at runtime

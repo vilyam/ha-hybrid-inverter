@@ -10,7 +10,7 @@ from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Literal
 
 from . import keys
-from .engine import scale_places
+from .blocks import scale_places
 from .profile import EnumMap, SettingSpec
 from .state import ActionResult, Refusal, WriteResult
 from .types import (ActionKind, BatterySource, ControlLevel, FlowError, GridWindow, IssueKind, LinkDownCause, Note,

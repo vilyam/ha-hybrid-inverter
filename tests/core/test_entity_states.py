@@ -24,7 +24,6 @@ from typing import Any
 
 import pytest
 
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import entities
@@ -38,6 +37,7 @@ from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Co
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, make_ctx, make_snapshot, make_state
 from tests.support.mini_profile import MINI_PROFILE
+from custom_components.hybrid_inverter.core.blocks import decode
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
 WORDS = range(0x10000)
@@ -169,7 +169,7 @@ def test_every_value_of_a_channel(profile: Profile, key: str) -> None:
     enum_raws = tuple(raw for raw, _ in profile.enums[channel.enum].values) if channel.enum else ()
     for word in (0, 1, 0x7FFF, 0x8000, 0xFFFF, *enum_raws):
         regs = [word if block.start + i in (channel.at.address, channel.at.low) else 0 for i in range(block.count)]
-        found = MODBUS_BLOCKS.decode(profile, {block.key: tuple(regs)}).values[key]
+        found = decode(profile, {block.key: tuple(regs)}).values[key]
         raw = word << 16 | word if channel.at.codec == Codec.U32 else _signed(word) if channel.at.codec == Codec.S16 \
             else word
         assert found == pytest.approx(_decoded(channel, raw, profile)), (key, word)

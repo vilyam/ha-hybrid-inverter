@@ -27,6 +27,7 @@ from custom_components.hybrid_inverter.core.types import (Actor, Cadence, Contro
 from tests.support.builders import START, make_ctx, make_state, make_wctx
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.fixtures import shipped_profile
+from custom_components.hybrid_inverter.core.blocks import decode
 
 KEY = "max_ac_charge_current"            # MINI: number, control tier, unverified, 20-600 step 10, cap charge current
 R = RefusalReason
@@ -48,7 +49,7 @@ def ready_ctx(profile: Profile = MINI_PROFILE, **options: Any) -> Ctx:
 def ready_state(profile: Profile = MINI_PROFILE, registers: Mapping[int, int] = MINI_REGISTERS, *,
                 at: Instant = START, **over: Any) -> DeviceState:
     """Identity confirmed, LINK up, every block read at `at` from `registers` and ingested; `over` replaces fields."""
-    decoded = ready_ctx(profile).engine.decode(
+    decoded = decode(
         profile, {b.key: block_words(profile, b.key, registers) for b in profile.blocks})
     state = make_state(profile)
     fields = dict(
@@ -62,7 +63,7 @@ def ready_state(profile: Profile = MINI_PROFILE, registers: Mapping[int, int] = 
 def pre_read(profile: Profile = MINI_PROFILE, registers: Mapping[int, int] = MINI_REGISTERS,
              block: str = "config") -> Mapping[str, int]:
     """The setting raws a pre-read of `block` gives."""
-    return ready_ctx(profile).engine.decode(profile, {block: block_words(profile, block, registers)}).settings
+    return decode(profile, {block: block_words(profile, block, registers)}).settings
 
 
 def ask(value: object = 30.0, key: str = KEY, actor: Actor = Actor.ADMIN, at: Instant = START) -> WriteRequest:

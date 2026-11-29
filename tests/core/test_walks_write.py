@@ -31,6 +31,7 @@ from tests.core.test_guard import KEY, ask, ready_ctx, ready_state
 from tests.core.test_write import WRITTEN, Reply, Run
 from tests.support.builders import START, make_wctx
 from tests.support.fake_clock import FakeClock
+from custom_components.hybrid_inverter.core.blocks import plan as plan_reads
 
 PRE_READS: tuple[Reply, ...] = (None, WRITTEN, {202: 250}, LinkError.TIMEOUT)
 FC16_REPLIES: tuple[Reply, ...] = (None, LinkError.TIMEOUT, (LinkError.REJECTED, 1), (LinkError.REJECTED, 3),
@@ -263,8 +264,10 @@ def test_a_terminal_has_no_further_step() -> None:
 
 def _fc16_before_the_pre_read(ws: WriteState, e: WriteEvent, c: WriteCtx) -> tuple[WriteState, tuple[()]]:
     """The behavioural mutant of DEVELOPING §6.1: W5 puts the FC16 out instead of the pre-read."""
-    fc16 = replace(c.runtime.engine.read_for(c.runtime.profile, KEY), key=f"write:{KEY}",
-                   request=c.runtime.engine.encode_write(c.runtime.profile, KEY, ws.raw))
+    profile = c.runtime.profile
+    spec = profile.settings[KEY]
+    fc16 = replace(plan_reads(profile, (spec.block,))[0], key=f"write:{KEY}",
+                   request=spec.at.write(ws.raw, spec.scale, None))
     return replace(ws, kind=WritePhase.PRE_READING, pending=Transact(fc16)), ()
 
 

@@ -8,8 +8,8 @@ from types import MappingProxyType
 from typing import Literal
 
 from .canon import RATED_POWER, SERIAL
+from .blocks import decode
 from .effects import Effect, Log, Response
-from .engine import Engine
 from .fsm import Executable
 from .expr import evaluate
 from .profile import Catalogue, IdentityPlan, Profile
@@ -28,11 +28,11 @@ def _numbers(fields: Mapping[str, int | str]) -> dict[str, int]:
     return {name: value for name, value in fields.items() if isinstance(value, int)}
 
 
-def classify(responses: Mapping[str, Response], profile: Profile, engine: Engine) -> IdentityReading:
-    """Classify the identity group's replies, decoded by the profile's engine: EMPTY, IMPLAUSIBLE (pattern, `accept`,
+def classify(responses: Mapping[str, Response], profile: Profile) -> IdentityReading:
+    """Classify the identity group's replies, decoded through its blocks: EMPTY, IMPLAUSIBLE (pattern, `accept`,
     a field unread) or VALID."""
     plan = profile.identity
-    fields = engine.decode(profile, responses).identity
+    fields = decode(profile, responses).identity
     serial = fields.get(SERIAL)
     serial = serial if isinstance(serial, str) else ""
     if not serial and all(fields.get(name) == 0 for name in plan.empty_fields):

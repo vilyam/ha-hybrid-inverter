@@ -37,14 +37,12 @@ from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusE
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
 from tests.support.transports import COLLECTOR, MODBUS_TCP, RTU_OVER_TCP, SERIAL
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter import config_flow, flow_forms, ha_port
 from custom_components.hybrid_inverter.const import DOMAIN
 from custom_components.hybrid_inverter.core import tables
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.entry import entry_data
 from custom_components.hybrid_inverter.core.fsm import Machine
 from custom_components.hybrid_inverter.core.i18n import consent_variant, flow_error_key
@@ -68,6 +66,7 @@ from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.transports.collector import Collector, CollectorLink
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.builders import make_state
+from tests.support.links import collector_link, modbus_tcp_link, rtu_over_tcp_link, serial_link
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -247,7 +246,7 @@ def identify(fixture: str) -> tuple[str, Identity]:
     regs = {int(a): v for a, v in registers(fixture)["holding"].items()}
     for family in sorted(catalogue().families.values(), key=lambda p: p.probe_order):
         reading = classify({b.key: tuple(regs.get(b.start + i, 0) for i in range(b.count))
-                            for b in family.identity.blocks}, family, MODBUS_BLOCKS)
+                            for b in family.identity.blocks}, family)
         if reading.kind == ReadingKind.VALID and reading.identity is not None:
             return family.id, reading.identity
     raise AssertionError(f"{fixture} has no valid identity")
@@ -271,9 +270,9 @@ def plan(fixture: str, *, link: Link | None = None, for_diagnostics: bool = Fals
     profile_id = None if for_diagnostics else resolve(identity, catalogue(), family_id).profile_id
     profile = profile_of(catalogue(), profile_id or family_id)
     assert profile is not None
-    link = link or SerialLink(1, port=BY_ID)
+    link = link or serial_link(1, port=BY_ID)
     facts = InstallFacts(has_pv=True)
-    return Plan(entry_data(link, TRANSPORTS[link.transport], identity, family_id, profile_id, facts),
+    return Plan(entry_data(link, identity, family_id, profile_id, facts),
                 {**defaults(profile, facts), **options},
                 identity.serial, profile.naming.model, link, profile)
 
@@ -609,7 +608,7 @@ async def run_checked(name: str, bench: Bench, caplog: pytest.LogCaptureFixture)
 @scenario("F1", "F4", "F5", "F10", "F11")
 async def config_full_model_on_a_usb_port(bench: Bench) -> None:
     """Model 2 on a USB port: SMG is probed first, reads only, stops at its valid identity; every option stored."""
-    link = SerialLink(1, port=BY_ID)
+    link = serial_link(1, port=BY_ID)
     unit = bench.modbus.unit(link)
     unit.load_raw(registers("smg_m2"))
     walk = await config(bench)
@@ -625,7 +624,7 @@ async def config_full_model_on_a_usb_port(bench: Bench) -> None:
     entry: ConfigEntry = result["result"]
     found, facts = plan("smg_m2"), InstallFacts(has_pv=False)
     assert entry.unique_id == "10000000000002" and entry.title == found.title
-    assert dict(entry.data) == entry_data(link, SERIAL, identify("smg_m2")[1], SMG, "anj_4000w_24v_p1", facts)
+    assert dict(entry.data) == entry_data(link, identify("smg_m2")[1], SMG, "anj_4000w_24v_p1", facts)
     assert dict(entry.options) == defaults(found.profile, facts)          # INV21: every option, explicitly
     assert entry.options[OPT_IGNORED_WARNINGS] == ["pv_low_voltage"]       # muted without panels
     assert entry.data["parity"] == "N" and bench.ports.checked == [PORT]
@@ -637,7 +636,7 @@ async def config_full_model_on_a_usb_port(bench: Bench) -> None:
 async def config_tries_smg_then_cvte(bench: Bench) -> None:
     """A CVTE unit: SMG reads zeros (EMPTY), then CVTE reads a valid identity: the experimental confirm, which shows
     the CVTE identity in the same rows as an SMG one (its variant, and the model's rated power)."""
-    unit = bench.modbus.unit(SerialLink(1, port=BY_ID))
+    unit = bench.modbus.unit(serial_link(1, port=BY_ID))
     unit.load_raw(registers("cvte_6k5"))
     walk = await config(bench)
     await walk.pick("F1", "serial")
@@ -654,7 +653,7 @@ async def config_tries_smg_then_cvte(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F10", "F18")
 async def config_monitor_model_then_close(bench: Bench) -> None:
     """A known variant with an unknown model code: monitor support on the family view; closing adds nothing."""
-    bench.modbus.unit(SerialLink(1, port=BY_ID)).load_raw(registers("smg_m2", r171=12345))
+    bench.modbus.unit(serial_link(1, port=BY_ID)).load_raw(registers("smg_m2", r171=12345))
     walk = await config(bench)
     await walk.pick("F1", "serial")
     result = await probe_to_result(walk, serial_form(), edges=("F4", "F5", "F10"))
@@ -666,7 +665,7 @@ async def config_monitor_model_then_close(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F9", "F12")
 async def config_unsupported_added_for_diagnostics(bench: Bench) -> None:
     """Layout 2 is unsupported: the menu shows the values; the diagnostics entry pins the family only, and loads."""
-    bench.modbus.unit(SerialLink(1, port=BY_ID)).load_raw(registers("smg_m2", r184=2))
+    bench.modbus.unit(serial_link(1, port=BY_ID)).load_raw(registers("smg_m2", r184=2))
     walk = await config(bench)
     await walk.pick("F1", "serial")
     result = await probe_to_result(walk, serial_form(), edges=("F4", "F5", "F9"))
@@ -682,7 +681,7 @@ async def config_unsupported_added_for_diagnostics(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F9", "F13")
 async def config_unsupported_finish(bench: Bench) -> None:
     """`finish` adds nothing."""
-    bench.modbus.unit(SerialLink(1, port=BY_ID)).load_raw(registers("smg_m2", r184=4))
+    bench.modbus.unit(serial_link(1, port=BY_ID)).load_raw(registers("smg_m2", r184=4))
     walk = await config(bench)
     await walk.pick("F1", "serial")
     await probe_to_result(walk, serial_form(), edges=("F4", "F5", "F9"))
@@ -693,7 +692,7 @@ async def config_unsupported_finish(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F9", "F19")
 async def config_unsupported_closed(bench: Bench) -> None:
     """Closing the unsupported menu adds nothing."""
-    bench.modbus.unit(SerialLink(1, port=BY_ID)).load_raw(registers("smg_m2", r184=2))
+    bench.modbus.unit(serial_link(1, port=BY_ID)).load_raw(registers("smg_m2", r184=2))
     walk = await config(bench)
     await walk.pick("F1", "serial")
     await probe_to_result(walk, serial_form(), edges=("F4", "F5", "F9"))
@@ -706,7 +705,7 @@ async def config_already_configured(bench: Bench) -> None:
     """The serial is another entry's: abort, the existing entry unchanged (its link changes only by Reconfigure)."""
     entry, _ = await add(bench, "smg_m2")
     before, runtime = dict(entry.data), rt(entry)
-    gateway = RtuOverTcpLink(1, host=GATEWAY, tcp_port=8899)
+    gateway = rtu_over_tcp_link(1, host=GATEWAY, tcp_port=8899)
     bench.modbus.unit(gateway).load_raw(registers("smg_m2"))
     walk = await config(bench)
     await walk.pick("F1", "rtu_over_tcp")
@@ -718,7 +717,7 @@ async def config_already_configured(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F6", "F15")
 async def config_no_modbus_answer(bench: Bench) -> None:
     """No family got a Modbus frame: `no_modbus_serial` with the line's values; the form keeps them; close."""
-    bench.modbus.unit(SerialLink(7, port=BY_ID)).fail_requests(ModbusTimeoutError())
+    bench.modbus.unit(serial_link(7, port=BY_ID)).fail_requests(ModbusTimeoutError())
     walk = await config(bench)
     await walk.pick("F1", "serial")
     result = await probe_to_result(walk, serial_form(device_id=7, baudrate=19200), edges=("F4", "F5", "F6"))
@@ -761,7 +760,7 @@ async def config_a_gateway_host_that_is_no_host(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F10", "F11")
 async def config_socket_url_in_the_serial_form(bench: Bench) -> None:
     """A typed socket:// port is RTU over TCP: no presence check; stored as host and TCP port."""
-    bench.modbus.unit(RtuOverTcpLink(1, host=GATEWAY, tcp_port=8899)).load_raw(
+    bench.modbus.unit(rtu_over_tcp_link(1, host=GATEWAY, tcp_port=8899)).load_raw(
         registers("smg_m1"))
     walk = await config(bench)
     await walk.pick("F1", "serial")
@@ -776,7 +775,7 @@ async def config_socket_url_in_the_serial_form(bench: Bench) -> None:
 async def config_other_url_skips_the_presence_check(bench: Bench) -> None:
     """An rfc2217:// port goes to the probe without a presence check (HA reports URLs only from scanners)."""
     url = f"rfc2217://{GATEWAY}:4000"
-    bench.modbus.unit(SerialLink(1, port=url)).load_raw(registers("smg_m1"))
+    bench.modbus.unit(serial_link(1, port=url)).load_raw(registers("smg_m1"))
     walk = await config(bench)
     await walk.pick("F1", "serial")
     await probe_to_result(walk, serial_form(url), edges=("F4", "F5", "F10"))
@@ -787,7 +786,7 @@ async def config_other_url_skips_the_presence_check(bench: Bench) -> None:
 @scenario("F1", "F2", "F4", "F5", "F10", "F11")
 async def config_modbus_tcp_gateway(bench: Bench) -> None:
     """A Modbus TCP gateway: unit ids 1-255 (0 refused); the entry stores host and port."""
-    bench.modbus.unit(ModbusTcpLink(255, host=GATEWAY, tcp_port=502)).load_raw(
+    bench.modbus.unit(modbus_tcp_link(255, host=GATEWAY, tcp_port=502)).load_raw(
         registers("smg_m1"))
     walk = await config(bench)
     result = await walk.pick("F1", "modbus_tcp")
@@ -801,7 +800,7 @@ async def config_modbus_tcp_gateway(bench: Bench) -> None:
 @scenario("F1", "F4", "F16")
 async def config_closed_during_the_probe(bench: Bench) -> None:
     """Closing cancels the probe task: the request cut in flight sets the quiet gap; the temporary unit is released."""
-    link = SerialLink(1, port=BY_ID)
+    link = serial_link(1, port=BY_ID)
     unit, entered, gate = bench.modbus.unit(link), asyncio.Event(), asyncio.Event()
 
     async def held_read(address: int, count: int) -> list[int]:
@@ -825,7 +824,7 @@ async def config_closed_during_the_probe(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F17")
 async def config_closed_at_the_result(bench: Bench) -> None:
     """The dialog can close between the progress and the result step."""
-    bench.modbus.unit(SerialLink(1, port=BY_ID)).load_raw(registers("smg_m2"))
+    bench.modbus.unit(serial_link(1, port=BY_ID)).load_raw(registers("smg_m2"))
     walk = await config(bench)
     await walk.pick("F1", "serial")
     await walk.submit("F4", serial_form())
@@ -837,7 +836,7 @@ async def config_closed_at_the_result(bench: Bench) -> None:
 @scenario("F1", "F4", "F5", "F6", "F4", "F5", "F10")
 async def config_line_settings_of_a_shared_port(bench: Bench) -> None:
     """A port another entry holds at other line settings: `link_settings_conflict`, and the form now shows them."""
-    held = SerialLink(1, port=BY_ID, baudrate=19200)
+    held = serial_link(1, port=BY_ID, baudrate=19200)
     await add(bench, "smg_m1", link=held)
     bench.modbus.unit(replace(held, device_id=2)).load_raw(registers("smg_m2"))
     walk = await config(bench)
@@ -879,11 +878,11 @@ _TCP_PORTS = {RTU_OVER_TCP.kind: 8899, MODBUS_TCP.kind: 502, COLLECTOR.kind: 889
 def _case(transport: str, device_id: int) -> tuple[Link, dict[str, Any]]:
     """The link and the form values of one diagnosis case (its own unit id, so its own device)."""
     if transport == SERIAL.kind:
-        return SerialLink(device_id, port=BY_ID), serial_form(device_id=device_id)
+        return serial_link(device_id, port=BY_ID), serial_form(device_id=device_id)
     port = _TCP_PORTS[transport]
     if transport == COLLECTOR.kind:          # no collector address: a broadcast
-        return CollectorLink(device_id, tcp_port=port), collector_form(port, device_id)
-    gateway = RtuOverTcpLink if transport == RTU_OVER_TCP.kind else ModbusTcpLink
+        return collector_link(device_id, tcp_port=port), collector_form(port, device_id)
+    gateway = rtu_over_tcp_link if transport == RTU_OVER_TCP.kind else modbus_tcp_link
     return gateway(device_id, host=GATEWAY, tcp_port=port), tcp_form(port, device_id)
 
 
@@ -933,8 +932,8 @@ async def config_with_a_damaged_catalogue(bench: Bench) -> None:
 @scenario("R1", "R3", "R4", "R8")
 async def reconfigure_a_gateway_entry(bench: Bench) -> None:
     """A gateway entry's form shows its host, port and unit id; a new host merges into the entry."""
-    entry, _ = await add(bench, "smg_m2", link=RtuOverTcpLink(1, host=GATEWAY, tcp_port=8899))
-    moved = RtuOverTcpLink(1, host="converter2.local", tcp_port=8899)
+    entry, _ = await add(bench, "smg_m2", link=rtu_over_tcp_link(1, host=GATEWAY, tcp_port=8899))
+    moved = rtu_over_tcp_link(1, host="converter2.local", tcp_port=8899)
     bench.modbus.unit(moved).load_raw(registers("smg_m2"))
     walk = await reconfigure(bench, entry)
     result = await walk.pick("R1", "rtu_over_tcp")
@@ -947,7 +946,7 @@ async def reconfigure_a_gateway_entry(bench: Bench) -> None:
 @scenario("O2", "O17", "O25", "R1", "R3", "R4", "R8")
 async def a_damaged_entry_says_why_and_reconfigure_mends_it(bench: Bench) -> None:
     """Unreadable entry data: the hub offers the status, which says what to do; Reconfigure writes a whole link."""
-    found = plan("smg_m2", link=SerialLink(1, port=OTHER_PORT))
+    found = plan("smg_m2", link=serial_link(1, port=OTHER_PORT))
     bench.modbus.unit(found.link).load_raw(registers("smg_m2"))
     entry = await bench.async_add(replace(found, data={**found.data, "parity": "X"}))
     assert entry.state is ConfigEntryState.SETUP_ERROR and entry.error_reason_translation_key == "invalid_entry"
@@ -970,7 +969,7 @@ async def reconfigure_to_another_port(bench: Bench) -> None:
     """The form is prefilled from the entry (parity as its slug); the entry stays loaded; success reloads it once."""
     entry, found = await add(bench, "smg_m2")
     runtime = rt(entry)
-    bench.modbus.unit(SerialLink(1, port=OTHER_PORT)).load_raw(registers("smg_m2"))
+    bench.modbus.unit(serial_link(1, port=OTHER_PORT)).load_raw(registers("smg_m2"))
     walk = await reconfigure(bench, entry)
     assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp", "collector"]
     result = await walk.pick("R1", "serial")
@@ -1000,7 +999,7 @@ async def reconfigure_to_a_model_renames_an_entry_named_by_its_profile(bench: Be
     pins the model; an entry the owner named keeps that name."""
     for fixture, title, expected in (("smg_m2", "Classic · 1", "ANJ-4000W-24V · P1"),
                                      ("smg_m1", "Garage", "Garage")):
-        found = plan(fixture, link=SerialLink(1, port=OTHER_PORT if title == "Garage" else BY_ID))
+        found = plan(fixture, link=serial_link(1, port=OTHER_PORT if title == "Garage" else BY_ID))
         bench.modbus.unit(found.link).load_raw(registers(fixture))
         entry = await bench.async_add(replace(found, data={**found.data, "profile_id": SMG}, title=title))
         walk = await reconfigure(bench, entry)
@@ -1015,7 +1014,7 @@ async def reconfigure_finds_another_inverter(bench: Bench) -> None:
     """A different serial aborts `different_inverter` (add it as a new entry); nothing changed."""
     entry, _ = await add(bench, "smg_m2")
     before, runtime = dict(entry.data), rt(entry)
-    bench.modbus.unit(SerialLink(1, port=OTHER_PORT)).load_raw(registers("smg_m1"))
+    bench.modbus.unit(serial_link(1, port=OTHER_PORT)).load_raw(registers("smg_m1"))
     walk = await reconfigure(bench, entry)
     await walk.pick("R1", "serial")
     await probe_to_result(walk, serial_form(OTHER_PORT), edges=("R3", "R4", "R6"))
@@ -1028,7 +1027,7 @@ async def reconfigure_finds_an_unsupported_one(bench: Bench) -> None:
     """The same serial with a variant we do not support: abort `unsupported`; the entry keeps its data."""
     entry, _ = await add(bench, "smg_m2")
     before = dict(entry.data)
-    bench.modbus.unit(SerialLink(1, port=OTHER_PORT)).load_raw(registers("smg_m2", r184=3))
+    bench.modbus.unit(serial_link(1, port=OTHER_PORT)).load_raw(registers("smg_m2", r184=3))
     walk = await reconfigure(bench, entry)
     await walk.pick("R1", "serial")
     await probe_to_result(walk, serial_form(OTHER_PORT), edges=("R3", "R4", "R7"))
@@ -1088,7 +1087,7 @@ async def reconfigure_closed_at_the_result(bench: Bench) -> None:
     """Closing at the result step changes nothing."""
     entry, _ = await add(bench, "smg_m2")
     before = dict(entry.data)
-    bench.modbus.unit(SerialLink(1, port=OTHER_PORT)).load_raw(registers("smg_m2"))
+    bench.modbus.unit(serial_link(1, port=OTHER_PORT)).load_raw(registers("smg_m2"))
     walk = await reconfigure(bench, entry)
     await walk.pick("R1", "serial")
     await walk.submit("R3", serial_form(OTHER_PORT))
@@ -1116,10 +1115,10 @@ async def options_every_variant_offers_its_menus(bench: Bench) -> None:
     for level in (ControlLevel.OWNER, ControlLevel.EXPERT):
         await set_level(bench, entry, level)
         assert await hub_variant(bench, entry) == f"init_{level}"
-    cvte, _ = await add(bench, "cvte_6k5", link=SerialLink(1, port=OTHER_PORT))
+    cvte, _ = await add(bench, "cvte_6k5", link=serial_link(1, port=OTHER_PORT))
     assert await hub_variant(bench, cvte) == "init_read_only"
     diagnostics, _ = await add(bench, "smg_m1", for_diagnostics=True,
-                               link=ModbusTcpLink(1, host=GATEWAY, tcp_port=502))
+                               link=modbus_tcp_link(1, host=GATEWAY, tcp_port=502))
     assert await hub_variant(bench, diagnostics) == "init_unsupported"
     await bench.hass.config_entries.async_unload(diagnostics.entry_id)
     assert await hub_variant(bench, diagnostics) == "init_unloaded"

@@ -20,16 +20,14 @@ import pytest
 
 from tests.support.transports import MODBUS_TCP, RTU_OVER_TCP
 from tests.support.transports import SERIAL as SERIAL_LINE
-from custom_components.hybrid_inverter.engines.modbus_blocks import ModbusBlocks
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.canon import SERIAL
 from custom_components.hybrid_inverter.core.catalogue import problems
 from custom_components.hybrid_inverter.core.effects import Port, PortError
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
-from custom_components.hybrid_inverter.extensions import ENGINES
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import location_raw
 from custom_components.hybrid_inverter.core.expr import evaluate
-from custom_components.hybrid_inverter.core.profile import Block
+from custom_components.hybrid_inverter.core.engine import Block
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, CounterKind, EffectiveOptions,
                                                           GridPhase, GridState, IdentityKind, IdentityState,
                                                           InstallFacts, LinkKind, LinkState, LockKind, LockState,
@@ -302,15 +300,6 @@ def test_make_ctx_applies_options_and_facts() -> None:
     assert make_ctx(family, support=SupportLevel.UNSUPPORTED).support == SupportLevel.UNSUPPORTED
     with pytest.raises(TypeError):
         make_ctx(MINI_PROFILE, no_such_option=1)
-
-
-def test_make_ctx_uses_the_real_engine_or_the_one_given() -> None:
-    class Own(ModbusBlocks):                     # an engine of its own: another instance of the same protocol
-        pass
-
-    own = Own()
-    assert make_ctx(MINI_PROFILE, engine=own).engine is own
-    assert make_ctx(MINI_PROFILE).engine is ENGINES["modbus_blocks"]
 
 
 def test_make_snapshot_and_make_wctx() -> None:

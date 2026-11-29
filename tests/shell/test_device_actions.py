@@ -13,6 +13,7 @@ from custom_components.hybrid_inverter.core.types import ActionKind, Actor, Link
 from tests.shell.fakes import BLOCK, LIVE, STATUS, FakeOps, bounded, harness, ready_state, settle
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.scripted_port import Reply
+from custom_components.hybrid_inverter.core.blocks import plan as plan_reads
 
 ID_SERIAL = ReadRegisters(0, 5)
 FIRMWARE = ReadRegisters(20, 4)          # MINI_PROFILE's probe block
@@ -116,15 +117,17 @@ async def test_unlock_and_reset_run_while_a_poll_holds_the_device_lock() -> None
 
 
 async def test_the_raw_dump_reads_every_identity_block_block_and_probe_block() -> None:
-    """One sequence under the device lock: the words of every block, keyed by block, replayable as registers."""
+    """One sequence under the device lock: the words of every block, keyed by block, replayable as registers; the
+    serial's block blanked whole."""
     h = harness()
     dump = await bounded(h.shell.async_raw_dump())
     assert h.port.requests() == list(DUMP)
     assert list(dump) == ["id_serial", "id_info", "live", "pv", "status", "config", "firmware"]
+    assert dump.pop(MINI_PROFILE.identity.fields["serial"].block) == "**REDACTED**"
     blocks = {b.key: b for b in (*MINI_PROFILE.identity.blocks, *MINI_PROFILE.blocks, *MINI_PROFILE.probe_blocks)}
     for key, words in dump.items():
         start = blocks[key].start
-        assert words == [MINI_REGISTERS.get(start + i, 0) for i in range(blocks[key].count)]
+        assert words == tuple(MINI_REGISTERS.get(start + i, 0) for i in range(blocks[key].count))
     assert h.ops.cycles == [] and h.sink.calls == [] and h.locks_free()
 
 
@@ -153,7 +156,7 @@ async def test_the_raw_dump_records_a_reply_that_fails_its_canary() -> None:
     """A block of another layout is the evidence the dump is read for: it is recorded, not an IMPLAUSIBLE abort."""
     h = harness(FakeOps(implausible={"live"}))
     dump = await bounded(h.shell.async_raw_dump())
-    assert dump["live"] == [MINI_REGISTERS.get(100 + i, 0) for i in range(11)] and len(dump) == 7
+    assert dump["live"] == tuple(MINI_REGISTERS.get(100 + i, 0) for i in range(11)) and len(dump) == 7
 
 
 async def test_the_raw_dump_waits_ten_seconds_at_most_for_the_device_lock() -> None:
@@ -188,8 +191,7 @@ async def test_a_raw_dump_stopped_by_the_latch_is_closed() -> None:
     await bounded(quiesce)
 
 
-async def test_a_raw_dump_uses_the_engine_plan_of_the_context() -> None:
-    """The dump's requests come from ctx.engine.plan: whole declared blocks only."""
-    h = harness()
-    planned = h.ctx.engine.plan(MINI_PROFILE, ("firmware",))
+async def test_a_raw_dump_reads_whole_declared_blocks() -> None:
+    """The dump's requests come from the core's plan: whole declared blocks only."""
+    planned = plan_reads(MINI_PROFILE, ("firmware",))
     assert planned == (PlannedRequest("firmware", FIRMWARE),)

@@ -49,7 +49,7 @@
     },
     "error": {
       "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
-      "device_exception": "The device answered with Modbus error {code}. Codes 4–6 mean the inverter could not serve the request just then (a failure, a long operation or busy): try again in a minute. Another code: this model is probably not supported, or the address is wrong.",
+      "device_exception": "The device refused the request with error code {code}. On a Modbus device, codes 4–6 mean the inverter could not serve it just then (a failure, a long operation or busy): try again in a minute. Otherwise this model is probably not supported, or the address is wrong.",
       "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
       "invalid_address": "The address could not be read. Example: {example_url}.",
       "unknown": "Unknown error; details are in the log."

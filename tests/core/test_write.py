@@ -30,6 +30,7 @@ from tests.support.builders import START, make_snapshot, make_wctx
 from tests.support.fake_clock import FakeClock
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.fixtures import shipped_profile
+from custom_components.hybrid_inverter.core.blocks import plan as plan_reads
 
 READ_S, ACK_S = 0.3, 0.2                # how long a read and an FC16 take when the inverter answers
 WRITTEN = {203: 300}                    # the image change a write of 30.0 A makes
@@ -209,8 +210,8 @@ def test_every_pending_action_in_turn() -> None:
     ws = driver.step(ws, SlotReady(START))
     assert ws.pending == AwaitDeviceLock()
     ws = driver.step(ws, DeviceLocked(START))
-    engine = driver.ctx.engine                                         # the mode rule's live block, then the setting's
-    assert ws.pending == Transact(engine.read_for(MINI_PROFILE, KEY), lead=engine.plan(MINI_PROFILE, ("live",)))
+    own = plan_reads(MINI_PROFILE, (MINI_PROFILE.settings[KEY].block,))[0]   # the mode rule's live block, then its own
+    assert ws.pending == Transact(own, lead=plan_reads(MINI_PROFILE, ("live",)))
     ws = driver.step(ws, driver.answer(ws, None))
     assert ws.kind == WritePhase.SENDING and ws.pending.not_before_mono is None
     assert ws.pending.planned == PlannedRequest(f"write:{KEY}", WriteRegisters(203, (300,)))

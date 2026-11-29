@@ -1,20 +1,21 @@
 """The I/O side of a transport (DEVELOPING §2.4): how it opens a port, and what the platform lends it to do so.
 
-A transport class implements `Connector` next to `core.transport.Transport`. It opens ports only through the `Host`
-it is handed, so it needs no Home Assistant code: the glue builds one host per holder (an entry, which keeps what it
-opens until it unloads, or a probe, for its reads) and injects it.
+A shipped transport is a `Connector`: the core's `Transport` with the I/O on top. It opens ports only through the
+`Host` it is handed, so it needs no Home Assistant code: the glue builds one host per holder (an entry, which keeps
+what it opens until it unloads, or a probe, for its reads) and injects it.
 """
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..core.transport import Link, Transport
+
 if TYPE_CHECKING:
     from ..core.effects import Port
     from ..core.engine import Engine
-    from ..core.transport import Link
 
 
 class Host(Protocol):
@@ -49,15 +50,15 @@ class LinkRefused(Exception):
         self.field, self.error = field, error
 
 
-class Connector(ABC):
-    """How a transport opens a port (DEVELOPING §2.4)."""
+class Connector[L: Link](Transport[L]):
+    """A transport with its I/O side (DEVELOPING §2.4): every shipped transport subclasses it."""
 
     @abstractmethod
-    def open(self, link: Link, engine: Engine, host: Host,
+    def open(self, link: L, engine: Engine, host: Host,
              timing: tuple[float, float]) -> AbstractAsyncContextManager[Port]:
         """The port to the device at `link` for `engine`'s requests, on the endpoint's (timeout, spacing), held for
         the context; `core.effects.PortError` when it cannot be opened."""
 
-    async def prepare(self, link: Link, host: Host) -> Link:
+    async def prepare(self, link: L, host: Host) -> Link:
         """The link a probe reads: checked on this host and made stable; LinkRefused when it cannot be used."""
         return link

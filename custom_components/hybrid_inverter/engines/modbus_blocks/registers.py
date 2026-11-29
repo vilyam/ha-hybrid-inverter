@@ -1,13 +1,16 @@
-"""Modbus registers (DEVELOPING §4.3): locations, the blocks that read them, the two requests, the register codecs and
-the engine's own part of a profile; pure."""
+"""Modbus registers (DEVELOPING §4.3): the register locations, the blocks that read them, the two requests, the
+register codecs and a document's never-write ranges; pure."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any, ClassVar, cast
 
-from ...core.engine import Location
-from ...core.profile import Block
+from ...core.effects import Request, Response
+from ...core.engine import Block, Location
+
+SPAN = 0x10000                                   # the register addresses run from 0 to SPAN - 1
 
 
 class Codec(StrEnum):
@@ -17,6 +20,26 @@ class Codec(StrEnum):
     S16 = "s16"
     U32 = "u32"
     ASCII = "ascii"
+
+
+# the raws one written register holds, by codec: a setting written with FC16 is one u16 or s16 register
+LIMITS: Mapping[Codec, tuple[int, int]] = {Codec.U16: (0, 0xFFFF), Codec.S16: (-0x8000, 0x7FFF)}
+
+
+@dataclass(frozen=True, slots=True)
+class ReadRegisters(Request):
+    """FC03 of one whole declared block."""
+
+    address: int
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class WriteRegisters(Request):
+    """FC16; one value per request."""
+
+    address: int
+    values: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,40 +59,55 @@ class Reg(Location):
             return self.address, self.low
         return tuple(range(self.address, self.address + (self.words if self.codec == Codec.ASCII else 1)))
 
+    @property
+    def text(self) -> bool:
+        return self.codec == Codec.ASCII
+
+    @property
+    def width(self) -> int:
+        return 32 if self.codec == Codec.U32 else 16
+
+    def write(self, raw: int, scale: float, reply: Response) -> WriteRegisters:
+        """FC16 of its one register (the raw is already in register units); ValueError for a raw one register of its
+        codec cannot hold."""
+        bounds = LIMITS.get(self.codec)
+        if bounds is None or not bounds[0] <= raw <= bounds[1]:
+            raise ValueError(f"the raw {raw} does not fit one {self.codec} register")
+        return WriteRegisters(self.address, (raw & 0xFFFF,))
+
+    def touches(self, ranges: Iterable[tuple[int, int]]) -> bool:
+        """Whether it lies, in part, inside one of the [first, last] ranges."""
+        return any(first <= word <= last for first, last in ranges for word in self.addresses)
+
+    def __str__(self) -> str:
+        """As the documentation shows it: its address, and a text's register count."""
+        return f"{self.address} ({self.words} registers of text)" if self.text else str(self.address)
+
 
 @dataclass(frozen=True, slots=True)
-class RegisterBlock(Block):
+class RegisterBlock(Block[Reg]):
     """A block read as one FC03 request: `count` registers from `start`."""
 
     start: int = field(kw_only=True)
     count: int = field(kw_only=True)
+    absent: ClassVar[frozenset[int]] = frozenset({2})   # ILLEGAL DATA ADDRESS: an optional block this model lacks
+
+    def request(self) -> ReadRegisters:
+        return ReadRegisters(self.start, self.count)
+
+    def fits(self, reply: Response) -> bool:
+        return isinstance(reply, tuple | list) and len(reply) == self.count
+
+    def holds(self, at: Reg) -> bool:
+        return all(self.start <= word < self.start + self.count for word in at.addresses)
+
+    def raw(self, reply: Response, at: Reg, scale: float) -> int | str | None:
+        return location_raw(at, dict(enumerate(cast("Sequence[int]", reply), self.start)))
 
 
-@dataclass(frozen=True, slots=True)
-class ReadRegisters:
-    """FC03 of one whole declared block."""
-
-    address: int
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
-class WriteRegisters:
-    """FC16; one value per request."""
-
-    address: int
-    values: tuple[int, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class RegisterSpecifics:
-    """The engine's own part of a profile: the register ranges no write may touch (`never_write`, sorted)."""
-
-    never_write: tuple[tuple[int, int], ...] = ()
-
-    def touches(self, at: Reg) -> bool:
-        """Whether a location lies, in part, inside a never-write range."""
-        return any(first <= word <= last for first, last in self.never_write for word in at.addresses)
+def never_write(document: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:
+    """A document's never-write ranges, [first, last] and sorted: no write may touch them (V7, §8.2)."""
+    return tuple(sorted((low, high) for item in document.get("never_write", ()) for low, high in item["ranges"]))
 
 
 def ascii_text(words: Iterable[int]) -> str:
@@ -89,9 +127,10 @@ def ascii_words(text: str, count: int) -> tuple[int, ...]:
 
 def location_raw(reg: Reg, regs: Mapping[int, int]) -> int | str | None:
     """The raw of a location (the one codec of every reader), or None when one of its registers was not read."""
-    words = [regs.get(address) for address in reg.addresses]
-    if None in words or reg.codec == Codec.U32 and len(words) != 2:
+    found = [regs.get(address) for address in reg.addresses]
+    if None in found or reg.codec == Codec.U32 and len(found) != 2:
         return None
+    words = cast("list[int]", found)
     if reg.codec == Codec.S16:
         return words[0] - 0x10000 if words[0] & 0x8000 else words[0]
     if reg.codec == Codec.U32:

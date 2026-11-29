@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from .budget import writes_today
 from .canon import SERIAL
+from .effects import TxFailed
 from .identity import resolve
 from .keys import DATA_IDENTITY
 from .profile import Catalogue, Profile
@@ -24,8 +25,9 @@ from .state import Ctx, EntryView, RequestRecord, Snapshot
 from .types import SupportReason
 
 if TYPE_CHECKING:
-    from .transport import Transport
+    from .effects import TxResult
     from .issues import IssueSpec
+    from .transport import Transport
 
 _REDACTED = "**REDACTED**"
 _MASK = "…"
@@ -88,9 +90,9 @@ def _field(key: str, item: Any, serials: list[str], private: Mapping[str, str]) 
     return _redacted(item, serials, private)
 
 
-def private_fields(transports: Iterable[Transport]) -> Mapping[str, str]:
+def private_fields(transports: Iterable[Transport[Any]]) -> Mapping[str, str]:
     """The link fields diagnostics hide, by key: a host is redacted, a serial port keeps its device name."""
-    return MappingProxyType({field.key: field.kind for transport in transports for field in transport.fields
+    return MappingProxyType({name: field.kind for transport in transports for name, field in transport.link.fields()
                              if field.kind in ("host", "serial_port")})
 
 
@@ -101,18 +103,18 @@ def redact(obj: Any, private: Mapping[str, str]) -> Any:
     return _redacted(obj, serials, private)
 
 
-def _plain(obj: Any) -> Any:
-    """JSON values of the core's dataclasses, enums, mappings, sets and tuples."""
+def plain(obj: Any) -> Any:
+    """JSON values of dataclasses (the core's and the engines'), enums, mappings, sets and tuples."""
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return {field.name: _plain(getattr(obj, field.name)) for field in dataclasses.fields(obj)}
+        return {field.name: plain(getattr(obj, field.name)) for field in dataclasses.fields(obj)}
     if isinstance(obj, Enum):
         return obj.value
     if isinstance(obj, Mapping):
-        return {str(key): _plain(item) for key, item in obj.items()}
+        return {str(key): plain(item) for key, item in obj.items()}
     if isinstance(obj, frozenset | set):
-        return sorted(_plain(item) for item in obj)
+        return sorted(plain(item) for item in obj)
     if isinstance(obj, list | tuple):
-        return [_plain(item) for item in obj]
+        return [plain(item) for item in obj]
     return obj
 
 
@@ -129,7 +131,7 @@ def _reason(profile: Profile, view: EntryView | None) -> str | None:
 def _profile(ctx: Ctx, view: EntryView | None) -> dict[str, Any]:
     p = ctx.profile
     return {"id": p.id, "version": p.version, "digest": p.digest, "family_id": p.family_id, "support": str(ctx.support),
-            "reason": _reason(p, view), "sources": _plain(p.sources),
+            "reason": _reason(p, view), "sources": plain(p.sources),
             "timing": {"link_timeout_s": ctx.link_timeout_s, "spacing_s": p.timing.message_spacing_s,
                        "quiet_s": ctx.quiet_s, "poll_budget_s": ctx.poll_budget_s,
                        "write_budget_s": ctx.write_budget_s, "max_gap_s": ctx.max_gap_s}}
@@ -148,45 +150,44 @@ def _range_block(profile: Profile) -> str | None:
 
 def _blocks(snap: Snapshot, ctx: Ctx) -> dict[str, Any]:
     return {key: {"state": str(b.kind), "fresh": block_fresh(snap.state, key, snap.at, ctx), "failures": b.failures,
-                  "last_error": _plain(b.last_error), "age_s": _age(snap, key)}
+                  "last_error": plain(b.last_error), "age_s": _age(snap, key)}
             for key, b in snap.state.blocks.items()}
 
 
 def _request(record: RequestRecord) -> dict[str, Any]:
-    """One request of the ring, the engine's description of it flat among the record's fields."""
-    return {"at_mono": record.at_mono, **_plain(dict(record.request)), "result": record.result, "code": record.code,
-            "latency_ms": record.latency_ms}
+    """One request of the ring: the request's class and its fields, then how it went."""
+    return {"at_mono": record.at_mono, "request": {"type": type(record.request).__name__, **plain(record.request)},
+            "result": record.result, "code": record.code, "latency_ms": record.latency_ms}
 
 
-def _raw(raw: Mapping[str, Any] | None, ctx: Ctx) -> dict[str, Any] | None:
-    """The raw dump with the serial of the identity plan blanked by the engine; a block's error text stays."""
-    if raw is None:
-        return None
-    profile = ctx.profile
-    hidden = (profile.identity.fields[SERIAL].at,)
-    return {key: _plain(ctx.engine.redact(profile, key, dumped, hidden)) for key, dumped in raw.items()}
+def dump_entry(profile: Profile, result: TxResult) -> Any:
+    """One block of the raw dump: its reply as it came, the serial's holder block blanked whole whatever its reply,
+    or the code of the device's refusal."""
+    if isinstance(result, TxFailed):
+        return "exception" if result.code is None else f"exception_{result.code:02d}"
+    return _REDACTED if result.key == profile.identity.fields[SERIAL].block else result.response
 
 
 def build_diagnostics(snap: Snapshot | None, view: EntryView | None, data: Mapping[str, Any],
                       options: Mapping[str, Any], raw: Mapping[str, Any] | None, ctx: Ctx | None,
                       issues: tuple[IssueSpec, ...], endpoint: Mapping[str, Any] | None) -> dict[str, Any]:
     """Each section of DEVELOPING §13 (pass the result to `redact`); without a runtime, the entry and its identity."""
-    stored = _plain(data.get(DATA_IDENTITY))
-    found: dict[str, Any] = {"entry": {"data": _plain(data), "options": _plain(options)}, "identity": {"stored": stored}}
+    stored = plain(data.get(DATA_IDENTITY))
+    found: dict[str, Any] = {"entry": {"data": plain(data), "options": plain(options)}, "identity": {"stored": stored}}
     if snap is None or ctx is None:
         return found
     state, profile = snap.state, ctx.profile
     found["profile"] = _profile(ctx, view)
-    found["identity"] = {"stored": stored, **_plain(state.identity), "read": _plain(state.identity_values)}
-    found["link"] = {**_plain(state.link), "endpoint": _plain(endpoint),
+    found["identity"] = {"stored": stored, **plain(state.identity), "read": plain(state.identity_values)}
+    found["link"] = {**plain(state.link), "endpoint": plain(endpoint),
                      "requests": [_request(record) for record in state.requests]}
     found["blocks"] = _blocks(snap, ctx)
-    found["values"] = {"values": _plain(state.values), "settings": _plain(state.settings),
-                       "status": _plain(state.status), "range_setting_age_s": _age(snap, _range_block(profile))}
-    found["grid"] = _plain(state.grid)
-    found["energy"] = _plain(state.energy)
-    found["writes"] = {"log": _plain(state.write_log), "locks": _plain(state.locks), "budget": _plain(state.budget),
-                       "writes_24h": writes_today(state.budget, snap.at), "writing": _plain(state.writing)}
-    found["issues"] = _plain(issues)
-    found["raw"] = _raw(raw, ctx)
+    found["values"] = {"values": plain(state.values), "settings": plain(state.settings),
+                       "status": plain(state.status), "range_setting_age_s": _age(snap, _range_block(profile))}
+    found["grid"] = plain(state.grid)
+    found["energy"] = plain(state.energy)
+    found["writes"] = {"log": plain(state.write_log), "locks": plain(state.locks), "budget": plain(state.budget),
+                       "writes_24h": writes_today(state.budget, snap.at), "writing": plain(state.writing)}
+    found["issues"] = plain(issues)
+    found["raw"] = plain(raw)
     return found

@@ -9,7 +9,7 @@ import pytest
 
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import RegisterBlock
 from custom_components.hybrid_inverter.core.effects import Log
-from custom_components.hybrid_inverter.core.profile import Block
+from custom_components.hybrid_inverter.core.engine import Block
 from custom_components.hybrid_inverter.core.schedule import BLOCK_EXEC, BlockCtx, block_step, plan_cycle
 from custom_components.hybrid_inverter.core.state import (BlockEvent, BlockKind, BlockState, Ctx, IdentityKind,
                                                           IdentityState, LinkKind, LinkState)
@@ -40,7 +40,7 @@ def expect(before: BlockState, event: BlockEvent, edge: str, *, live: int = 5, b
            **after: Any) -> tuple[object, ...]:
     """block_step takes `edge` and changes exactly the fields in `after`; returns the effects."""
     ctx = make_ctx(MINI_PROFILE, live_interval_s=live)
-    inner = BlockCtx(T, period_of(block, ctx), live, block.optional, block.key, ctx.engine.absent)
+    inner = BlockCtx(T, period_of(block, ctx), live, block.optional, block.key, block.absent)
     assert BLOCK_EXEC.step(before, event, inner).edge == edge
     new, effects = block_step(before, event, T, block, ctx)
     assert {name: getattr(new, name) for name in FIELDS if getattr(new, name) != getattr(before, name)} == after

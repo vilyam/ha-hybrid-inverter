@@ -6,7 +6,9 @@
 - engines/ (the device protocols) follow core/'s rules and import core.* and engines.* only.
 - shell/ adds SHELL_ADDS (the event loop, logging, files, the clock, ids, introspection for the log decorators and
   the Modbus library), never homeassistant, and loads no code dynamically; it imports core.* and shell.* only.
-- transports/ follow shell/'s rules and import core.*, shell.*, engines.* (the requests they map) and transports.*.
+- transports/ follow shell/'s rules, add TRANSPORT_ADDS (serialx, Home Assistant's serial layer, for a link that
+  carries an engine's frames on a serial port), and import core.*, shell.*, engines.* (the requests they map) and
+  transports.*.
 - the glue may import everything. Relative imports resolve to their ring.
 - nothing in the package imports the simulator or test tooling, and no test or tool needs hypothesis, PIL or PyYAML.
 """
@@ -25,6 +27,7 @@ PURE = frozenset({"__future__", "abc", "base64", "binascii", "bisect", "collecti
                   "statistics", "string", "struct", "textwrap", "types", "typing", "unicodedata", "urllib.parse",
                   "zlib"})
 SHELL_ADDS = frozenset({"asyncio", "inspect", "logging", "pathlib", "time", "uuid", "modbus_connection"})
+TRANSPORT_ADDS = frozenset({"serialx"})
 # what each ring's modules may import of the package, and which rings are pure (core/'s rules)
 LANDS: dict[str, frozenset[str]] = {"core": frozenset({"core"}), "engines": frozenset({"core", "engines"}),
                                     "shell": frozenset({"core", "shell"}),
@@ -90,6 +93,9 @@ def import_problem(ring: list[str], module: str, names: tuple[str, ...]) -> str 
         return None if landed in LANDS[own] else f"{own} imports only " + ", ".join(sorted(LANDS[own]))
     if own in PURE_RINGS:
         return None if permitted(module, names, PURE) else f"{own} imports only PURE"
+    if own == "transports":
+        allowed = PURE | SHELL_ADDS | TRANSPORT_ADDS
+        return None if permitted(module, names, allowed) else f"{own} imports only PURE, SHELL_ADDS and TRANSPORT_ADDS"
     return None if permitted(module, names, PURE | SHELL_ADDS) else f"{own} imports only PURE and SHELL_ADDS"
 
 

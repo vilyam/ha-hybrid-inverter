@@ -25,7 +25,6 @@ from modbus_connection.mock import MockModbusUnit
 
 import custom_components.hybrid_inverter as package
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import SerialLink
 from custom_components.hybrid_inverter import ha_port
 from custom_components.hybrid_inverter.const import DOMAIN, STORE_KEY
 from custom_components.hybrid_inverter.core.canon import UNRECORDED
@@ -39,6 +38,7 @@ from tests.glue import scenarios_runtime as sc
 from tests.glue import stubs_runtime as stubs
 from tests.glue import stubs_kernel
 from tests.support.fake_clock import FakeClock
+from tests.support.links import serial_link
 
 PACKAGE_LOGGER = "custom_components.hybrid_inverter"
 
@@ -187,7 +187,7 @@ async def test_a_damaged_catalogue_fails_setup_translated(h: StubHarness, monkey
 async def test_other_line_settings_on_a_held_port_conflict(h: StubHarness) -> None:
     """A second entry on a held port with another speed: link_settings_conflict (HA's device_in_use)."""
     await sc.add(h, "smg_m1")
-    other = sc.plan("smg_m2", link=SerialLink(2, port=sc.PORT, baudrate=19200))
+    other = sc.plan("smg_m2", link=serial_link(2, port=sc.PORT, baudrate=19200))
     entry = await h.async_add(other.data, other.options, unique_id=other.unique_id, title=other.title)
     assert entry.error_reason_translation_key == "link_settings_conflict"
     record = ha_port.endpoint_record(h.hass, other.link)

@@ -1,4 +1,5 @@
-"""The Modbus block engine: whole-block plans, codecs, scales and enums, canaries, read_for and FC16 encoding."""
+"""The Modbus block engine, read through the core's functions: whole-block plans, codecs, scales and enums,
+canaries, the register location and block, and one-word FC16 writes."""
 from __future__ import annotations
 
 import dataclasses
@@ -6,23 +7,19 @@ from types import MappingProxyType
 
 import pytest
 
+from custom_components.hybrid_inverter.core.blocks import decode, plan, plausible as is_plausible, scaled
 from custom_components.hybrid_inverter.core.effects import PlannedRequest
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
-from custom_components.hybrid_inverter.core.engine import scaled
-from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.core.profile import Profile
+from custom_components.hybrid_inverter.core.types import Cadence
 from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_text, ascii_words
-from custom_components.hybrid_inverter.core.profile import Profile, SettingSpec
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
-from custom_components.hybrid_inverter.core.types import Kind
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import (Codec, ReadRegisters, Reg, RegisterBlock,
+                                                                               WriteRegisters, ascii_text, ascii_words,
+                                                                               never_write)
+from custom_components.hybrid_inverter.extensions import ENGINES
 from tests.support.builders import fixture_regs
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.fixtures import shipped_profile
 from tests.support.schedule_sim import image_device
-
-ENGINE = MODBUS_BLOCKS
-
 
 def every_block(profile: Profile) -> tuple[str, ...]:
     return tuple(b.key for b in (*profile.identity.blocks, *profile.blocks, *profile.probe_blocks))
@@ -31,7 +28,7 @@ def every_block(profile: Profile) -> tuple[str, ...]:
 def read(profile: Profile, registers: dict[int, int], keys: tuple[str, ...] | None = None) -> dict[str, object]:
     """The replies of a register image to whole-block reads of `keys` (every block by default)."""
     device = image_device(registers)
-    return {planned.key: device(planned) for planned in ENGINE.plan(profile, keys or every_block(profile))}
+    return {planned.key: device(planned) for planned in plan(profile, keys or every_block(profile))}
 
 
 def test_the_registry_holds_the_one_engine() -> None:
@@ -39,19 +36,47 @@ def test_the_registry_holds_the_one_engine() -> None:
     assert MODBUS_BLOCKS.kind == "modbus_blocks"
 
 
+def test_the_engine_names_its_requests_and_its_block_type() -> None:
+    assert MODBUS_BLOCKS.requests == frozenset({ReadRegisters, WriteRegisters})
+    assert MODBUS_BLOCKS.block_type is RegisterBlock and MODBUS_BLOCKS.frames is not None
+
+
+def test_a_register_location_says_what_it_holds() -> None:
+    serial, word, wide = Reg(186, Codec.ASCII, 12), Reg(201), Reg(100, Codec.U32, low=101)
+    assert (serial.text, word.text, wide.text) == (True, False, False)
+    assert (word.width, wide.width) == (16, 32)
+    assert (serial.addresses, wide.addresses) == (tuple(range(186, 198)), (100, 101))
+    assert (str(serial), str(word), str(wide)) == ("186 (12 registers of text)", "201", "100")
+    assert wide.touches([(101, 101)]) and not word.touches([(202, 300), (0, 200)])
+
+
+def test_a_register_block_reads_its_registers_whole() -> None:
+    block = RegisterBlock("config", Cadence.SETTINGS, start=200, count=8)
+    assert block.request() == ReadRegisters(200, 8) and block.absent == frozenset({2})
+    assert block.fits(tuple(range(8))) and not block.fits(tuple(range(7))) and not block.fits(None)
+    assert block.holds(Reg(207)) and not block.holds(Reg(208)) and not block.holds(Reg(207, Codec.U32, low=208))
+    assert block.raw(tuple(range(8)), Reg(204), 0.1) == 4
+    assert block.raw(tuple(range(8)), Reg(204, Codec.U32, low=205), 1.0) == 4 << 16 | 5
+
+
+def test_the_never_write_ranges_come_sorted_from_the_document() -> None:
+    document = {"never_write": [{"key": "b", "ranges": [[600, 709]], "reason": "r"},
+                                {"key": "a", "ranges": [[300, 301], [5, 6]], "reason": "r"}]}
+    assert never_write(document) == ((5, 6), (300, 301), (600, 709)) and never_write({}) == ()
+
+
 def test_plans_read_whole_declared_blocks_in_order() -> None:
     keys = ("config", "id_serial", "live", "firmware")
-    plan = ENGINE.plan(MINI_PROFILE, keys)
+    planned = plan(MINI_PROFILE, keys)
     blocks = {b.key: b for b in (*MINI_PROFILE.blocks, *MINI_PROFILE.identity.blocks, *MINI_PROFILE.probe_blocks)}
-    assert [p.key for p in plan] == list(keys)
-    assert plan == tuple(PlannedRequest(k, ReadRegisters(blocks[k].start, blocks[k].count))
-                         for k in keys)
+    assert [p.key for p in planned] == list(keys)
+    assert planned == tuple(PlannedRequest(k, ReadRegisters(blocks[k].start, blocks[k].count)) for k in keys)
     with pytest.raises(KeyError):
-        ENGINE.plan(MINI_PROFILE, ("no_such_block",))
+        plan(MINI_PROFILE, ("no_such_block",))
 
 
 def test_decode_mini_image() -> None:
-    decoded = ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, dict(MINI_REGISTERS)))
+    decoded = decode(MINI_PROFILE, read(MINI_PROFILE, dict(MINI_REGISTERS)))
     assert dict(decoded.values) == {
         "mode": "line", "grid_voltage": 230.1, "grid_frequency": 50.0, "grid_power": 42, "output_voltage": 230.0,
         "output_power": 380, "battery_voltage": 26.5, "battery_current": 3.8, "battery_power": 100,
@@ -65,16 +90,16 @@ def test_decode_mini_image() -> None:
 
 
 def test_decode_takes_only_the_blocks_it_is_given() -> None:
-    decoded = ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, dict(MINI_REGISTERS), ("live",)))
+    decoded = decode(MINI_PROFILE, read(MINI_PROFILE, dict(MINI_REGISTERS), ("live",)))
     assert set(decoded.values) == {k for k, c in MINI_PROFILE.channels.items() if c.block == "live"}
     assert (dict(decoded.settings), dict(decoded.status), dict(decoded.identity)) == ({}, {}, {})
-    nothing = ENGINE.decode(MINI_PROFILE, {"elsewhere": (1, 2)})                # a key no block has
+    nothing = decode(MINI_PROFILE, {"elsewhere": (1, 2)})                # a key no block has
     assert (dict(nothing.values), dict(nothing.settings), dict(nothing.status), dict(nothing.identity)) == (
         {}, {}, {}, {})
 
 
 def test_scaled_values_carry_the_decimals_of_the_scale() -> None:
-    values = ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, {101: 2215, 102: 4997, 109: 97}, ("live",))).values
+    values = decode(MINI_PROFILE, read(MINI_PROFILE, {101: 2215, 102: 4997, 109: 97}, ("live",))).values
     assert (values["grid_voltage"], values["grid_frequency"], values["battery_soc"]) == (221.5, 49.97, 97)
     assert isinstance(values["battery_soc"], int) and isinstance(values["grid_voltage"], float)
     # the one scaling of a raw, shared with the setting decoder (guard.decode_setting)
@@ -84,7 +109,7 @@ def test_scaled_values_carry_the_decimals_of_the_scale() -> None:
 
 def test_s16_is_signed() -> None:
     image = {**MINI_REGISTERS, 103: 0xFFD3, 107: 0xFFF2, 108: 0x8000, 110: 0x7FFF}
-    values = ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, image, ("live",))).values
+    values = decode(MINI_PROFILE, read(MINI_PROFILE, image, ("live",))).values
     assert (values["grid_power"], values["battery_current"], values["battery_power"]) == (-45, -1.4, -32768)
     assert values["inverter_temperature"] == 32767
 
@@ -94,12 +119,12 @@ def test_u32_joins_the_high_word_first_in_either_address_order(hi: int, lo: int)
     channel = dataclasses.replace(MINI_PROFILE.channels["pv_power"], at=Reg(hi, Codec.U32, low=lo))
     channels = MappingProxyType({**MINI_PROFILE.channels, "pv_power": channel})
     profile = dataclasses.replace(MINI_PROFILE, channels=channels)
-    values = ENGINE.decode(profile, read(profile, {hi: 0x0001, lo: 0x0002}, ("pv",))).values
+    values = decode(profile, read(profile, {hi: 0x0001, lo: 0x0002}, ("pv",))).values
     assert values["pv_power"] == 0x0001_0002
 
 
 def test_the_mini_status_word_has_its_low_word_first_in_address_order() -> None:
-    status = ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, {130: 0x0010, 131: 0x0002}, ("status",))).status
+    status = decode(MINI_PROFILE, read(MINI_PROFILE, {130: 0x0010, 131: 0x0002}, ("status",))).status
     assert status["warning"] == 0x0002_0010
 
 
@@ -111,7 +136,7 @@ def _words(text: bytes, words: int) -> list[int]:
 @pytest.mark.parametrize("lead", [0, 2], ids=["trailing", "both ends"])
 def test_ascii_serials_drop_their_padding(pad: bytes, lead: int) -> None:
     image = dict(enumerate(_words((pad * lead + b"AB12").ljust(10, pad), 5), 0))
-    assert ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, image, ("id_serial",))).identity["serial"] == "AB12"
+    assert decode(MINI_PROFILE, read(MINI_PROFILE, image, ("id_serial",))).identity["serial"] == "AB12"
     assert ascii_text(_words((pad * lead + b"AB12").ljust(10, pad), 5)) == "AB12"
 
 
@@ -127,13 +152,13 @@ def test_the_ascii_codec_round_trips_two_characters_per_register(words: int) -> 
 
 
 def test_an_unmapped_enum_raw_decodes_to_none() -> None:
-    values = ENGINE.decode(MINI_PROFILE, read(MINI_PROFILE, {**MINI_REGISTERS, 100: 9}, ("live",))).values
+    values = decode(MINI_PROFILE, read(MINI_PROFILE, {**MINI_REGISTERS, 100: 9}, ("live",))).values
     assert "mode" in values and values["mode"] is None
 
 
 def plausible(profile: Profile, key: str, registers: dict[int, int]) -> bool:
-    (planned,) = ENGINE.plan(profile, (key,))
-    return ENGINE.plausible(profile, planned, image_device(registers)(planned))
+    (planned,) = plan(profile, (key,))
+    return is_plausible(profile, planned, image_device(registers)(planned))
 
 
 def test_canaries() -> None:
@@ -145,32 +170,27 @@ def test_canaries() -> None:
 
 
 def test_a_reply_of_the_wrong_length_is_implausible() -> None:
-    (planned,) = ENGINE.plan(MINI_PROFILE, ("pv",))
-    assert not ENGINE.plausible(MINI_PROFILE, planned, (0, 0, 0))
-    assert not ENGINE.plausible(MINI_PROFILE, planned, None)
+    (planned,) = plan(MINI_PROFILE, ("pv",))
+    assert not is_plausible(MINI_PROFILE, planned, (0, 0, 0))
+    assert not is_plausible(MINI_PROFILE, planned, None)
     write = PlannedRequest("write:bulk_charge_voltage", WriteRegisters(204, (280,)))
-    assert ENGINE.plausible(MINI_PROFILE, write, None)                   # an FC16 ack has no words
+    assert is_plausible(MINI_PROFILE, write, None)                       # an FC16 ack has no words
 
 
-def test_read_for_returns_the_containing_block() -> None:
-    assert ENGINE.read_for(MINI_PROFILE, "bulk_charge_voltage") == PlannedRequest(
-        "config", ReadRegisters(200, 8))
+def test_a_setting_is_read_by_its_own_block() -> None:
+    spec = MINI_PROFILE.settings["bulk_charge_voltage"]
+    assert plan(MINI_PROFILE, (spec.block,)) == (PlannedRequest("config", ReadRegisters(200, 8)),)
 
 
-def test_encode_write_gives_one_word_fc16() -> None:
-    assert ENGINE.encode_write(MINI_PROFILE, "bulk_charge_voltage", 280) == WriteRegisters(204, (280,))
-    assert ENGINE.encode_write(MINI_PROFILE, "output_source_priority", 0) == WriteRegisters(201, (0,))
-    signed = dataclasses.replace(MINI_PROFILE, settings=MappingProxyType({
-        "trim": SettingSpec("trim", Reg(210, Codec.S16), "config", Kind.NUMBER)}))
-    assert ENGINE.encode_write(signed, "trim", -2) == WriteRegisters(210, (0xFFFE,))
-    for profile, key, raw in ((MINI_PROFILE, "bulk_charge_voltage", 0x10000), (MINI_PROFILE, "bulk_charge_voltage", -1),
-                              (signed, "trim", 0x8000)):
+def test_a_register_writes_itself_as_one_word_fc16() -> None:
+    """The raw is in register units already: the scale and the pre-read reply change nothing for Modbus."""
+    assert MINI_PROFILE.settings["bulk_charge_voltage"].at.write(280, 0.1, None) == WriteRegisters(204, (280,))
+    assert MINI_PROFILE.settings["output_source_priority"].at.write(0, 1.0, (1, 2)) == WriteRegisters(201, (0,))
+    assert Reg(210, Codec.S16).write(-2, 1.0, None) == WriteRegisters(210, (0xFFFE,))
+    for at, raw in ((Reg(204), 0x10000), (Reg(204), -1), (Reg(210, Codec.S16), 0x8000),
+                    (Reg(210, Codec.U32, low=211), 1), (Reg(0, Codec.ASCII, 2), 1)):
         with pytest.raises(ValueError):
-            ENGINE.encode_write(profile, key, raw)
-    wide = dataclasses.replace(MINI_PROFILE, settings=MappingProxyType({
-        "wide": SettingSpec("wide", Reg(210, Codec.U32, low=211), "config", Kind.NUMBER)}))
-    with pytest.raises(ValueError):
-        ENGINE.encode_write(wide, "wide", 1)
+            at.write(raw, 1.0, None)
 
 
 # --------------------------------------------------------------------- the shipped profiles and their fixtures
@@ -193,7 +213,7 @@ SMG_M1_SETTINGS = {
 
 def test_decode_smg_m1_equals_the_research_table() -> None:
     profile = shipped_profile("anl_4200t_24l_w")
-    decoded = ENGINE.decode(profile, read(profile, fixture_regs("smg_m1")))
+    decoded = decode(profile, read(profile, fixture_regs("smg_m1")))
     assert {k: decoded.values.get(k, "missing") for k in SMG_M1_VALUES} == SMG_M1_VALUES
     assert {k: decoded.settings.get(k, "missing") for k in SMG_M1_SETTINGS} == SMG_M1_SETTINGS
     assert dict(decoded.status) == {"fault": 0, "warning": 0x40}         # u32 [100, 101] and [108, 109], high first
@@ -216,7 +236,7 @@ CVTE_6K5_SETTINGS = {"ac_input_range": 0, "parallel_mode": 0, "output_source_pri
 
 def test_cvte_6k5_decodes_every_channel_and_setting() -> None:
     profile = shipped_profile("cvte_3ku_6k5")
-    decoded = ENGINE.decode(profile, read(profile, fixture_regs("cvte_6k5")))
+    decoded = decode(profile, read(profile, fixture_regs("cvte_6k5")))
     assert set(decoded.values) == set(profile.channels) and set(decoded.settings) == set(profile.settings)
     assert {k: decoded.values[k] for k in CVTE_6K5_VALUES} == CVTE_6K5_VALUES
     assert {k: decoded.settings[k] for k in CVTE_6K5_SETTINGS} == CVTE_6K5_SETTINGS

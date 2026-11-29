@@ -16,6 +16,7 @@ from types import MappingProxyType
 from typing import Any
 
 from custom_components.hybrid_inverter.core import tables
+from custom_components.hybrid_inverter.core.ops import CORE_OPS
 from custom_components.hybrid_inverter.core.effects import (AwaitDeviceLock, AwaitUntil, AwaitWriteLock,
                                                             CallerCancelled, Check, CoreOps, DeviceLocked, Effect,
                                                             Persist, PlannedRequest, Response, Shutdown, SlotReady,
@@ -104,7 +105,8 @@ class FakeOps:
         """These reducers as the CoreOps the shell interprets."""
         return CoreOps(self.plan_cycle, self.plausible, self.reduce_cycle, self.write_begin, self.write_step,
                        self.write_finish, self.write_result, self.write_fallback, self.plan_action,
-                       self.reduce_action, self.unlock, self.reset_energy, self.to_persisted)
+                       self.reduce_action, self.unlock, self.reset_energy, self.to_persisted,
+                       CORE_OPS.plan_dump, CORE_OPS.dump_entry)
 
     # ------------------------------------------------------------ the poll and the actions
 

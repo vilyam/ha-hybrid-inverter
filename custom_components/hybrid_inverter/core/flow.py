@@ -9,24 +9,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .effects import TxFailed, TxResult
 from .identity import Resolution, resolve
 from .profile import Catalogue
 from .state import Identity, IdentityReading, ReadingKind
-from .types import FlowError, LinkError, SupportLevel
+from .types import SILENT, FlowError, LinkError, SupportLevel
 
 if TYPE_CHECKING:
     from .transport import Transport
 
-# no frame came back: the bytes, if any, were no reply of any probed family
-_SILENT = frozenset({LinkError.TIMEOUT, LinkError.PROTOCOL, LinkError.IMPLAUSIBLE})
-
 
 def no_reply(results: tuple[TxResult, ...]) -> bool:
     """True when no reply and no refusal arrived and every failure was a timeout, garbage or implausible."""
-    return all(isinstance(r, TxFailed) and r.error in _SILENT for r in results)
+    return all(isinstance(r, TxFailed) and r.error in SILENT for r in results)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +50,7 @@ def _found(family_id: str, identity: Identity, catalogue: Catalogue,
 
 
 def probe_outcome(per_family: Sequence[tuple[str, tuple[TxResult, ...], IdentityReading | None]],
-                  catalogue: Catalogue, transport: Transport,
+                  catalogue: Catalogue, transport: Transport[Any],
                   configured_serials: frozenset[str]) -> ProbeOutcome:
     """Decide a probe: the first VALID family wins; else identity_empty, device_exception, a transport error."""
     for family_id, _, reading in per_family:

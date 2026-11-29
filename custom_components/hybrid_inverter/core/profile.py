@@ -1,22 +1,22 @@
 """The profile schema: a family, or a model merged onto its family, as frozen values.
 
 What a block reads and where a value sits belong to the family's engine (core/engine.py): a block is the engine's
-own `Block` subclass and a location its own `Location`; everything else here is the same for every engine.
+own `Block` and a location its own `Location`; everything else here is the same for every engine.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .canon import daily_key
 from .expr import Pred
-from .types import (BatterySource, Cadence, Cap, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
-                    SupportReason, Tier)
+from .types import (BatterySource, Cap, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel, SupportReason,
+                    Tier)
 
 if TYPE_CHECKING:
-    from .engine import Location
+    from .engine import Block, Location
 
 _NO_SPECIALS: Mapping[int, str] = MappingProxyType({})
 
@@ -29,16 +29,6 @@ class Source:
     title: str
     url: str | None = None
     licence: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Block:
-    """A block: what one request reads; what it reads is in the engine's subclass."""
-
-    key: str
-    cadence: Cadence
-    optional: bool = False
-    canary: Pred | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,10 +239,11 @@ class Timing:
 
 @dataclass(frozen=True, slots=True)
 class IdField:
-    """An identity field and its location."""
+    """An identity field, its location and the identity block that holds it."""
 
     name: str
     at: Location
+    block: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +259,7 @@ class Fallback:
 class IdentityPlan:
     """How a family reads, accepts and resolves an identity; `fields` use the identity vocabulary (canon)."""
 
-    blocks: tuple[Block, ...]
+    blocks: tuple[Block[Any], ...]
     fields: Mapping[str, IdField]
     serial_pattern: str
     empty_fields: tuple[str, ...]
@@ -340,8 +331,8 @@ class Profile:
     timing: Timing
     identity: IdentityPlan
     match: Mapping[str, frozenset[int]]
-    blocks: tuple[Block, ...]
-    probe_blocks: tuple[Block, ...]
+    blocks: tuple[Block[Any], ...]
+    probe_blocks: tuple[Block[Any], ...]
     enums: Mapping[str, EnumMap]
     channels: Mapping[str, ChannelSpec]
     settings: Mapping[str, SettingSpec]
@@ -353,13 +344,16 @@ class Profile:
     energy: EnergyPolicy
     exceptions: Mapping[int, RejectMeaning]
     warnings_without_pv: frozenset[str]
-    specifics: object = None                       # the engine's own part (Engine.specifics)
     unwritable: frozenset[str] = frozenset()       # the settings the engine never writes (Engine.unwritable)
 
     @property
-    def every_block(self) -> tuple[Block, ...]:
+    def every_block(self) -> tuple[Block[Any], ...]:
         """Every block it can read: the identity group, the blocks, then the probe blocks (the raw dump's order)."""
         return (*self.identity.blocks, *self.blocks, *self.probe_blocks)
+
+    def block(self, key: str) -> Block[Any] | None:
+        """The block of a key among every block it can read; None for a key that names none (a write's)."""
+        return next((block for block in self.every_block if block.key == key), None)
 
     @property
     def warning_bits(self) -> tuple[str, ...]:

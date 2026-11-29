@@ -13,19 +13,19 @@ from types import MappingProxyType, ModuleType
 import pytest
 
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
 from tests.support.transports import SERIAL
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import RegisterBlock
 from custom_components.hybrid_inverter.core import effects, expr, fsm, keys, persist, profile, specs, state, types
 from custom_components.hybrid_inverter.core.profile import Fallback, GridPolicy, IdentityPlan, Profile, Timing
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, Ctx, DeviceState,
                                                           EffectiveOptions, GridPhase, GridState, Identity,
                                                           IdentityKind, IdentityState, LinkKind, LinkState)
-from custom_components.hybrid_inverter.transports.fields import socket_url
+from custom_components.hybrid_inverter.transports.common import socket_url
 from custom_components.hybrid_inverter.core.types import (ABORTS, LINK_FAILS, QUIETS, BatterySource, Cadence,
                                                           ControlLevel, Instant, LinkError, SupportLevel,
                                                           SupportReason)
+from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.links import modbus_tcp_link, rtu_over_tcp_link, serial_link
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = (types, fsm, effects, expr, profile, state, specs)
@@ -102,29 +102,32 @@ def test_socket_url_brackets_ipv6(host: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize("link, expected", [
-    (SerialLink(1, port="/dev/serial/by-id/usb-adapter"), "/dev/serial/by-id/usb-adapter"),
-    (RtuOverTcpLink(1, host="Gateway.Local", tcp_port=8899), "socket://gateway.local:8899"),
-    (RtuOverTcpLink(1, host="::1", tcp_port=8899), "socket://[::1]:8899"),
-    (ModbusTcpLink(1, host="10.0.0.9", tcp_port=502), "tcp://10.0.0.9:502"),
-    (ModbusTcpLink(1, host="::1", tcp_port=502), "tcp://[::1]:502"),
+    (serial_link(1, port="/dev/serial/by-id/usb-adapter"), "/dev/serial/by-id/usb-adapter"),
+    (rtu_over_tcp_link(1, host="Gateway.Local", tcp_port=8899), "socket://gateway.local:8899"),
+    (rtu_over_tcp_link(1, host="::1", tcp_port=8899), "socket://[::1]:8899"),
+    (modbus_tcp_link(1, host="10.0.0.9", tcp_port=502), "tcp://10.0.0.9:502"),
+    (modbus_tcp_link(1, host="::1", tcp_port=502), "tcp://[::1]:502"),
 ])
 def test_endpoint_key_per_transport(link: Link, expected: str) -> None:
     assert link.endpoint == expected
 
 
 def test_units_on_one_bus_share_their_endpoint() -> None:
-    first = SerialLink(1, port="/dev/ttyUSB0")
+    first = serial_link(1, port="/dev/ttyUSB0")
     assert first.endpoint == dataclasses.replace(first, device_id=2).endpoint
-    tcp = RtuOverTcpLink(1, host="gw", tcp_port=8899)
+    tcp = rtu_over_tcp_link(1, host="gw", tcp_port=8899)
     assert tcp.endpoint == dataclasses.replace(tcp, device_id=7).endpoint
-    assert tcp.endpoint != ModbusTcpLink(1, host="gw", tcp_port=8899).endpoint
+    assert tcp.endpoint != modbus_tcp_link(1, host="gw", tcp_port=8899).endpoint
 
 
-@pytest.mark.parametrize("link", [SerialLink(1), ModbusTcpLink(1, host="gw"),
-                                  RtuOverTcpLink(1, tcp_port=8899)])
-def test_endpoint_key_refuses_an_incomplete_link(link: Link) -> None:
+def test_a_link_is_built_whole_and_a_serial_one_needs_its_port() -> None:
+    """A link has no defaults (production builds it from its entry data or its form); a typed empty port keys no
+    endpoint."""
+    for kind in TRANSPORTS.values():
+        with pytest.raises(TypeError):
+            kind.link()
     with pytest.raises(ValueError):
-        link.endpoint
+        serial_link(1, port="").endpoint
 
 
 # ---------------------------------------------------------------- keys
@@ -211,8 +214,7 @@ def _ctx(live_interval_s: int = 5, status_s: float = 15.0) -> Ctx:
                                battery_source=BatterySource.BATTERY_POWER, battery_inverted=False, deadband_w=20.0,
                                charge_voltage_max_v=None, charge_current_max_a=None, grid_window_v=None,
                                loss_samples=2, restore_after_s=30.0, ignored_warnings=frozenset())
-    engine = MODBUS_BLOCKS
-    return Ctx(profile=_profile(status_s), engine=engine, support=SupportLevel.MONITOR, serial="TEST000001",
+    return Ctx(profile=_profile(status_s), support=SupportLevel.MONITOR, serial="TEST000001",
                options=options, tz=timezone.utc, link_timeout_s=1.5, quiet_s=1.5, poll_budget_s=4.0,
                write_budget_s=8.0, max_gap_s=live_interval_s + 4.0 + 8.0 + 1.5)
 

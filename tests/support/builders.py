@@ -25,13 +25,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from tests.support.links import LINKS
 from tests.support.transports import SERIAL
-from custom_components.hybrid_inverter.transports.collector import CollectorLink
-from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
 from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core import entry
-from custom_components.hybrid_inverter.core.engine import Engine
-from custom_components.hybrid_inverter.extensions import ENGINES
 from custom_components.hybrid_inverter.core.options import defaults, effective
 from custom_components.hybrid_inverter.core.profile import Profile
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, CounterKind, CounterState,
@@ -87,21 +84,20 @@ def _options(profile: Profile, facts: InstallFacts, over: Mapping[str, Any]) -> 
     return replace(created, **{key: _freeze(value) for key, value in over.items()})
 
 
-_LINKS = {"serial": SerialLink, "rtu_over_tcp": RtuOverTcpLink, "modbus_tcp": ModbusTcpLink,
-          "collector": CollectorLink}
+
 
 
 def make_ctx(profile: Profile, transport: str = SERIAL.kind, *, support: SupportLevel | None = None,
              serial: str = MINI_SERIAL, facts: InstallFacts = InstallFacts(has_pv=True), tz: tzinfo = timezone.utc,
-             engine: Engine | None = None, **options: Any) -> Ctx:
+             **options: Any) -> Ctx:
     """The runtime context of `profile` on the transport of kind `transport`; `options` replaces EffectiveOptions
     fields of the defaults."""
     if support is None:                   # the model's declared support; a family view takes its first fallback's
         support = profile.support if profile.support is not None else profile.identity.fallbacks[0].support
-    link = _LINKS[transport](int(profile.link.values.get("device_id", 1)))
+    link = LINKS[transport](int(profile.link.values.get("device_id", 1)))
     view = EntryView(serial, link, profile.family_id, profile.model_id, Identity(serial, _EMPTY), facts)
-    return entry.make_ctx(profile, engine or ENGINES[profile.engine], support, view, _options(profile, facts, options),
-                          entry.link_timing(profile, transport), tz, TRANSPORTS[transport])
+    return entry.make_ctx(profile, support, view, _options(profile, facts, options),
+                          entry.link_timing(profile, transport), tz, TRANSPORTS[transport].opening_s)
 
 
 def make_snapshot(state: DeviceState, at: Instant | None = None, day: LocalDay | None = None, *,

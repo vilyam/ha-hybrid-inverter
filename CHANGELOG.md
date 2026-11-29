@@ -12,14 +12,24 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
   Plug Pro»), and the older framed EyeBond protocol, whose tunnel to the inverter is found automatically. While Home
   Assistant holds the collector, the SmartESS app shows no data. One collector per listener port.
 
+### Changed
+
+- **Diagnostics.** A request of the diagnostics ring shows its type and its fields (`"request": {"type":
+  "ReadRegisters", "address": 201, "count": 34}`); the raw dump shows the serial's block as `**REDACTED**` instead of
+  zeroed registers. The settings export gives a setting's location as `"at"` (address and codec).
+- **Texts.** The setup's «device refused the request» message no longer assumes Modbus.
+
 ### For contributors
 
-- **Engines and transports are extension points.** A device protocol is a stateless `Engine` class under
-  `engines/` that owns its part of the profile documents, its requests, replies and frames, and its catalogue rules;
-  a way to reach an inverter is a `Transport` + `Connector` class under `transports/` with its own link, form, texts
-  and diagnoses. Both are registered once in `extensions.py` and injected into the core, which names neither: a text
-  protocol such as PI30 is a new engine package and one line there (DEVELOPING §2.4). Entries, profiles and every
-  text stay as they were.
+- **Engines and transports are extension points.** A device protocol is a stateless `Engine` under `engines/`
+  whose own values know themselves: a `Block` its request and how to read its reply, a `Location` what it holds and
+  how it is written (from the fresh reply of its block, so a paired setter works). The core plans, judges and
+  decodes every engine's replies once (`core/blocks.py`). A way to reach an inverter is a `Link`, whose field facts
+  give its form and its entry data, and a `Connector` under `transports/`. Both are registered once in
+  `extensions.py` and injected into the core, which names neither: a text protocol such as PI30 or PI18 is a new
+  engine package and one line there, which `tests/contracts/test_extension_points.py` proves with a toy protocol
+  (DEVELOPING §2.4). Entries, profiles and translations keep their keys.
+- The V1 link texts name the transport whose defaults do not suit the family.
 
 ## [0.5.0] - 2026-11-29
 

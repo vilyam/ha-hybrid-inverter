@@ -1,43 +1,38 @@
 """The transports over Home Assistant's shared Modbus connection (DEVELOPING §7.1): a serial line, RTU over a TCP
 socket and Modbus TCP.
 
-Their ports carry the requests of the engines that speak `modbus` (engines.modbus_blocks), mapped onto
-modbus_connection's unit: FC03 for reads, FC16 for writes and nothing else, with the endpoint's link timing set
-once, before the first request (INV3, INV14). Nothing here waits or gives up on a request by itself: the link
-timeout is the library's (INV13). `classify_exception` is the one place where the library's failures become
-`LinkError`s. modbus_connection is imported where a port is opened or a failure classified, so the transports'
-pure side (forms, texts, link defaults) loads without it, as the tools and the profile validation need.
+Their ports carry the engines whose requests are FC03 reads and FC16 writes (`SENDS`, engines.modbus_blocks), mapped
+onto modbus_connection's unit, with the endpoint's link timing set once, before the first request (INV3, INV14).
+Nothing here waits or gives up on a request by itself: the link timeout is the library's (INV13).
+`classify_exception` is the one place where the library's failures become `LinkError`s. modbus_connection is
+imported where a port is opened or a failure classified, so the transports' pure side (links, forms, texts) loads
+without it, as the tools and the profile validation need.
 """
 from __future__ import annotations
 
 import errno
 from abc import abstractmethod
-from collections.abc import AsyncIterator, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, replace
+from collections.abc import AsyncGenerator, Iterable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
 
 from ..core.effects import Port, PortError, Request, Response
 from ..core.engine import Engine
-from ..core.entry import EntryError
-from ..core.keys import DATA_TRANSPORT
-from ..core.profile import LinkDefaults, Profile
-from ..core.transport import Field, Link, Transport
+from ..core.transport import SECTION, Link, facts
 from ..core.types import LinkError
 from ..engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from ..shell.connect import Connector, Host, LinkRefused
 from ..shell.log import logged
-from .fields import (BAUDRATE, BYTESIZE, DEVICE_ID, EXAMPLE_HOST, HOST, LINK_SECTION, PARITY, PORT, RTU_UNITS, STOPBITS,
-                     TCP_PORT, TCP_PORTS, diagnosis, get, host, netloc, number, socket_url, text)
+from .common import EXAMPLE_HOST, HOST, RTU_UNIT, TCP_PORT, TCP_PORTS, netloc, socket_url
 
 if TYPE_CHECKING:
     from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
 
-MODBUS = "modbus"                    # the language of ReadRegisters and WriteRegisters (Engine.speaks)
-PARITIES: Mapping[str, str] = {"N": "none", "E": "even", "O": "odd"}      # stored -> form option
-_STORED_PARITY = {option: stored for stored, option in PARITIES.items()}
-_LINE = {BAUDRATE: (1, 10_000_000), BYTESIZE: (5, 8), STOPBITS: (1, 2)}
+SENDS: frozenset[type[Request]] = frozenset({ReadRegisters, WriteRegisters})   # what the library's unit maps
+_PARITIES: Mapping[str, str] = MappingProxyType({"N": "none", "E": "even", "O": "odd"})   # stored -> form option
 _SOCKET_BAUDRATE = 115200            # HA's spelling of RTU over a socket: tmodbus's 1.75 ms frame-gap floor
 _SOCKET_SCHEME = "socket"            # a typed socket:// port is RTU over TCP
 
@@ -107,11 +102,12 @@ class UnitPort:
     async def transact(self, request: Request) -> Response:
         """Send one request and return its register words (None for an FC16 ack); raise PortError on a failure."""
         try:
-            if isinstance(request, ReadRegisters):
-                return tuple(await self._unit.read_holding_registers(request.address, request.count))
-            if isinstance(request, WriteRegisters):
-                await self._unit.write_registers(request.address, list(request.values))
-                return None
+            match request:
+                case ReadRegisters(address, count):
+                    return tuple(await self._unit.read_holding_registers(address, count))
+                case WriteRegisters(address, values):
+                    await self._unit.write_registers(address, list(values))
+                    return None
         except Exception as err:
             raise classify_exception(err) from err
         raise PortError(LinkError.UNKNOWN)
@@ -123,17 +119,17 @@ class UnitPort:
 
 # ---------------------------------------------------------------- the links
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SerialLink(Link):
     """A serial port with its line settings."""
 
     transport: ClassVar[str] = "serial"
-    device_id: int
-    port: str | None = None
-    baudrate: int = 9600
-    bytesize: int = 8
-    parity: str = "N"
-    stopbits: int = 1
+    port: str = field(metadata=facts("serial_port"))
+    baudrate: int = field(metadata=facts("number", section=True, low=1, high=10_000_000, family="value"))
+    device_id: int = field(metadata=RTU_UNIT)
+    bytesize: int = field(metadata=facts("number", section=True, low=5, high=8, family="value"))
+    parity: str = field(metadata=facts("choice", section=True, options=_PARITIES, family="value"))
+    stopbits: int = field(metadata=facts("number", section=True, low=1, high=2, family="value"))
 
     @property
     def endpoint(self) -> str:
@@ -142,21 +138,19 @@ class SerialLink(Link):
         return self.port
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class GatewayLink(Link):
-    """A converter or a gateway on the network: its host and TCP port."""
+    """A converter or a gateway on the network: its host, its TCP port and the unit behind it."""
 
-    device_id: int
-    host: str | None = None
-    tcp_port: int | None = None
+    host: str = field(metadata=HOST)
+    tcp_port: int = field(metadata=TCP_PORT)
+    device_id: int = field(metadata=RTU_UNIT)
 
     def _netloc(self) -> str:
-        if not self.host or self.tcp_port is None:
-            raise ValueError("a TCP link needs a host and a port")
         return netloc(self.host.lower(), self.tcp_port)    # one record per gateway, however its name is typed
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class RtuOverTcpLink(GatewayLink):
     """A transparent converter: Modbus RTU over a TCP socket."""
 
@@ -167,11 +161,12 @@ class RtuOverTcpLink(GatewayLink):
         return f"socket://{self._netloc()}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ModbusTcpLink(GatewayLink):
-    """A Modbus TCP to RTU gateway."""
+    """A Modbus TCP to RTU gateway; Modbus TCP addresses units 1-255."""
 
     transport: ClassVar[str] = "modbus_tcp"
+    device_id: int = field(metadata=facts("number", section=True, low=1, high=255, family="value"))   # TCP: 1-255
 
     @property
     def endpoint(self) -> str:
@@ -180,120 +175,66 @@ class ModbusTcpLink(GatewayLink):
 
 # ---------------------------------------------------------------- the transports
 
-_UNIT = Field(DEVICE_ID, "number", section=True, low=RTU_UNITS[0], high=RTU_UNITS[1])
-
-
-class _HomeAssistantModbus(Transport, Connector):
+class _HomeAssistantModbus[L: SerialLink | GatewayLink](Connector[L]):
     """Home Assistant's shared Modbus connection: one unit per entry, on the endpoint's link timing."""
 
     def carries(self, engine: Engine) -> bool:
-        return engine.speaks == MODBUS
+        return bool(engine.requests) and engine.requests <= SENDS
 
     @abstractmethod
-    def params(self, link: Link) -> ModbusSerialParams | ModbusTcpParams:
+    def params(self, link: L) -> ModbusSerialParams | ModbusTcpParams:
         """The parameters of a link's shared connection, spelt as Home Assistant's modbus spells them."""
 
-    def open(self, link: Link, engine: Engine, host_: Host,
-             timing: tuple[float, float]) -> AbstractAsyncContextManager[Port]:
-        return self._open(link, host_, timing)
-
     @asynccontextmanager
-    async def _open(self, link: Link, host_: Host, timing: tuple[float, float]) -> AsyncIterator[Port]:
-        assert isinstance(link, SerialLink | GatewayLink)
+    async def open(self, link: L, engine: Engine, host: Host,
+                   timing: tuple[float, float]) -> AsyncGenerator[Port]:
         async with AsyncExitStack() as stack:
-            unit = await self._unit(stack, link, host_)
+            unit = await self._unit(stack, link, host)
             yield UnitPort(unit, timeout_s=timing[0], spacing_s=timing[1])
 
-    @logged("Holding the Modbus unit {link.device_id} on {link.endpoint} for {host_.holder}",
+    @logged("Holding the Modbus unit {link.device_id} on {link.endpoint} for {host.holder}",
             failure="Home Assistant refused the Modbus unit on {link.endpoint}: {error!r}")
-    async def _unit(self, stack: AsyncExitStack, link: SerialLink | GatewayLink, host_: Host) -> ModbusUnit:
+    async def _unit(self, stack: AsyncExitStack, link: L, host: Host) -> ModbusUnit:
         try:
-            return await stack.enter_async_context(host_.modbus_unit(self.params(link), link.device_id))
+            return await stack.enter_async_context(host.modbus_unit(self.params(link), link.device_id))
         except Exception as err:                       # HA refused the hold: device_in_use, or a port of its own
             raise classify_exception(err) from err
 
 
-class Serial(_HomeAssistantModbus):
+class Serial(_HomeAssistantModbus[SerialLink]):
     """A cable to a COM or USB port of this host (or an ESPHome serial proxy Home Assistant lists)."""
 
-    kind = "serial"
-    fields = (Field(PORT, "serial_port"), Field(BAUDRATE, "number", section=True, low=1, high=10_000_000), _UNIT,
-              Field(BYTESIZE, "number", section=True, low=5, high=8),
-              Field(PARITY, "choice", section=True, options=tuple(PARITIES.values())),
-              Field(STOPBITS, "number", section=True, low=1, high=2))
-    address_field = PORT
-    errors = frozenset({"port_missing", "port_busy", "port_access", "cannot_connect_serial", "no_answer_serial",
-                        "no_modbus_serial", "garbled_serial"})
-    defaults_fields = {BAUDRATE: "int", BYTESIZE: "int", PARITY: "str", STOPBITS: "int", DEVICE_ID: "int"}
+    link = SerialLink
+    diagnoses = MappingProxyType({
+        LinkError.TIMEOUT: "no_answer_serial", LinkError.CONNECTION: "cannot_connect_serial",
+        LinkError.CLOSED: "cannot_connect_serial", LinkError.PORT_MISSING: "port_missing",
+        LinkError.PORT_ACCESS: "port_access", LinkError.PORT_BUSY: "port_busy",
+        LinkError.PROTOCOL: "garbled_serial", LinkError.IMPLAUSIBLE: "garbled_serial"})
+    silent = "no_modbus_serial"
     example = socket_url(EXAMPLE_HOST, 8899)
-    _OWN = {LinkError.TIMEOUT: "no_answer_serial", LinkError.CONNECTION: "cannot_connect_serial",
-            LinkError.CLOSED: "cannot_connect_serial", LinkError.PORT_MISSING: "port_missing",
-            LinkError.PORT_ACCESS: "port_access", LinkError.PORT_BUSY: "port_busy",
-            LinkError.PROTOCOL: "garbled_serial", LinkError.IMPLAUSIBLE: "garbled_serial"}
-
-    def parse(self, data: Mapping[str, Any]) -> SerialLink:
-        parity = text(data, PARITY)
-        if parity not in PARITIES:
-            raise EntryError(f"{PARITY} is none of {tuple(PARITIES)}: {parity!r}")
-        return SerialLink(number(data, DEVICE_ID, *RTU_UNITS), port=text(data, PORT),
-                          baudrate=number(data, BAUDRATE, *_LINE[BAUDRATE]),
-                          bytesize=number(data, BYTESIZE, *_LINE[BYTESIZE]), parity=parity,
-                          stopbits=number(data, STOPBITS, *_LINE[STOPBITS]))
-
-    def data(self, link: Link) -> dict[str, Any]:
-        assert isinstance(link, SerialLink)
-        return {DATA_TRANSPORT: self.kind, DEVICE_ID: link.device_id, PORT: link.port, BAUDRATE: link.baudrate,
-                BYTESIZE: link.bytesize, PARITY: link.parity, STOPBITS: link.stopbits}
 
     def from_form(self, values: Mapping[str, Any]) -> Link:
-        line, port = values[LINK_SECTION], values[PORT].strip()
+        """A typed socket:// port is RTU over TCP; any other a serial port."""
+        port = (values.get("port") or "").strip()
         if urlsplit(port).scheme.lower() == _SOCKET_SCHEME:
-            return _socket_link(port, line[DEVICE_ID])
-        return SerialLink(line[DEVICE_ID], port=port, baudrate=line[BAUDRATE], bytesize=line[BYTESIZE],
-                          parity=_STORED_PARITY[line[PARITY]], stopbits=line[STOPBITS])
+            return _socket_link(port, values[SECTION]["device_id"])
+        return super().from_form(values)
 
-    def form_values(self, link: Link) -> dict[str, Any]:
-        assert isinstance(link, SerialLink)
-        return {PORT: link.port, LINK_SECTION: {BAUDRATE: link.baudrate, DEVICE_ID: link.device_id,
-                                               BYTESIZE: link.bytesize, PARITY: PARITIES[link.parity],
-                                               STOPBITS: link.stopbits}}
-
-    def diagnose(self, error: LinkError, *, frame_seen: bool) -> str:
-        return diagnosis(self._OWN, "no_modbus_serial", error, frame_seen=frame_seen)
-
-    def defaults(self, families: Iterable[Profile]) -> dict[str, Any]:
-        """The families' agreed fields, the parity as the form's option."""
-        found = Transport.defaults(self, families)
-        if PARITY in found:
-            found[PARITY] = PARITIES.get(found[PARITY], found[PARITY])
-        return found
-
-    def accepts(self, defaults: LinkDefaults) -> bool:
-        if not Transport.accepts(self, defaults):
-            return False
-        values = defaults.values
-        within = all(isinstance(values[key], int) and low <= values[key] <= high for key, (low, high) in _LINE.items())
-        unit = values[DEVICE_ID]
-        return values[PARITY] in PARITIES and within and isinstance(unit, int) and RTU_UNITS[0] <= unit <= RTU_UNITS[1]
-
-    def prefill(self, link: Link, others: Iterable[Link]) -> Link | None:
+    def prefill(self, link: SerialLink, others: Iterable[Link]) -> SerialLink | None:
         """A serial port already in use keeps its line settings: one port has one set (§7.6)."""
-        if not isinstance(link, SerialLink):
-            return None
         shared = next((other for other in others if isinstance(other, SerialLink) and other.port == link.port), None)
         return None if shared is None else replace(shared, port=link.port, device_id=link.device_id)
 
-    async def prepare(self, link: Link, host_: Host) -> Link:
+    async def prepare(self, link: SerialLink, host: Host) -> Link:
         """A device path of this host (no URL) must be present; a USB adapter is stored as its by-id alias."""
-        if not isinstance(link, SerialLink) or "://" in (link.port or ""):
+        if "://" in link.port:
             return link
-        if not await host_.serial_present(link.port or ""):
-            raise LinkRefused(PORT, "port_missing")
-        return replace(link, port=await host_.serial_by_id(link.port or ""))
+        if not await host.serial_present(link.port):
+            raise LinkRefused("port", "port_missing")
+        return replace(link, port=await host.serial_by_id(link.port))
 
-    def params(self, link: Link) -> ModbusSerialParams:
+    def params(self, link: SerialLink) -> ModbusSerialParams:
         from modbus_connection import ModbusSerialParams
-        assert isinstance(link, SerialLink)
         return ModbusSerialParams(device=link.port, baudrate=link.baudrate, bytesize=link.bytesize,
                                   parity=link.parity, stopbits=link.stopbits, framer="rtu")
 
@@ -301,80 +242,45 @@ class Serial(_HomeAssistantModbus):
 def _socket_link(url: str, device_id: int) -> RtuOverTcpLink:
     """A typed `socket://host:port`: RTU over TCP; ValueError when the URL names no host and port."""
     parts = urlsplit(url)
-    if not parts.hostname or not TCP_PORTS[0] <= (parts.port or 0) <= TCP_PORTS[1]:   # .port raises for garbage
+    port = parts.port                                   # raises ValueError for garbage
+    if not parts.hostname or port is None or not TCP_PORTS[0] <= port <= TCP_PORTS[1]:
         raise ValueError(f"not a socket://host:port URL: {url!r}")
-    return RtuOverTcpLink(device_id, host=parts.hostname, tcp_port=parts.port)
+    return RtuOverTcpLink(host=parts.hostname, tcp_port=port, device_id=device_id)
 
 
-class _Gateway(_HomeAssistantModbus):
+class _Gateway[L: GatewayLink](_HomeAssistantModbus[L]):
     """A converter or gateway on the network: host, TCP port and the unit id."""
 
-    units: ClassVar[tuple[int, int]] = RTU_UNITS
-    link_class: ClassVar[type[GatewayLink]]
-    errors = frozenset({"cannot_connect_tcp", "no_answer_tcp", "no_modbus_tcp", "garbled_tcp", "port_busy"})
-    address_field = HOST
-    defaults_fields = {DEVICE_ID: "int"}
-    takes_port = True
+    diagnoses = MappingProxyType({
+        LinkError.TIMEOUT: "no_answer_tcp", LinkError.CONNECTION: "cannot_connect_tcp",
+        LinkError.CLOSED: "cannot_connect_tcp", LinkError.PORT_MISSING: "cannot_connect_tcp",
+        LinkError.PORT_ACCESS: "cannot_connect_tcp", LinkError.PORT_BUSY: "port_busy",
+        LinkError.PROTOCOL: "garbled_tcp", LinkError.IMPLAUSIBLE: "garbled_tcp"})
+    silent = "no_modbus_tcp"
     example = EXAMPLE_HOST
-    _OWN = {LinkError.TIMEOUT: "no_answer_tcp", LinkError.CONNECTION: "cannot_connect_tcp",
-            LinkError.CLOSED: "cannot_connect_tcp", LinkError.PORT_MISSING: "cannot_connect_tcp",
-            LinkError.PORT_ACCESS: "cannot_connect_tcp", LinkError.PORT_BUSY: "port_busy",
-            LinkError.PROTOCOL: "garbled_tcp", LinkError.IMPLAUSIBLE: "garbled_tcp"}
-
-    def parse(self, data: Mapping[str, Any]) -> GatewayLink:
-        return self.link_class(number(data, DEVICE_ID, *self.units), host=text(data, HOST),
-                               tcp_port=number(data, TCP_PORT, *TCP_PORTS))
-
-    def data(self, link: Link) -> dict[str, Any]:
-        assert isinstance(link, GatewayLink)
-        return {DATA_TRANSPORT: self.kind, DEVICE_ID: link.device_id, HOST: link.host, TCP_PORT: link.tcp_port}
-
-    def from_form(self, values: Mapping[str, Any]) -> Link:
-        return self.link_class(values[LINK_SECTION][DEVICE_ID], host=host(get(values, HOST, str)),
-                               tcp_port=values[TCP_PORT])
-
-    def form_values(self, link: Link) -> dict[str, Any]:
-        assert isinstance(link, GatewayLink)
-        return {HOST: link.host, TCP_PORT: link.tcp_port, LINK_SECTION: {DEVICE_ID: link.device_id}}
-
-    def diagnose(self, error: LinkError, *, frame_seen: bool) -> str:
-        return diagnosis(self._OWN, "no_modbus_tcp", error, frame_seen=frame_seen)
-
-    def accepts(self, defaults: LinkDefaults) -> bool:
-        unit = defaults.values.get(DEVICE_ID)
-        return Transport.accepts(self, defaults) and isinstance(unit, int) and RTU_UNITS[0] <= unit <= RTU_UNITS[1]
 
 
-class RtuOverTcp(_Gateway):
+class RtuOverTcp(_Gateway[RtuOverTcpLink]):
     """A transparent converter (an Elfin EW11, a USR-TCP232 or ser2net): RTU over a TCP socket."""
 
-    kind = "rtu_over_tcp"
-    link_class = RtuOverTcpLink
-    fields = (Field(HOST, "host"), Field(TCP_PORT, "number", low=TCP_PORTS[0], high=TCP_PORTS[1]), _UNIT)
+    link = RtuOverTcpLink
 
-    def params(self, link: Link) -> ModbusSerialParams:
-        # RTU over TCP is a serial link on a socket:// device (HA:components/modbus/connection.py L40-58), its host
-        # lower-cased like the endpoint key
+    def params(self, link: RtuOverTcpLink) -> ModbusSerialParams:
+        # RTU over TCP is a serial link on a socket:// device (HA:components/modbus/connection.py L40-58): the
+        # endpoint, its host lower-cased
         from modbus_connection import ModbusSerialParams
-        assert isinstance(link, RtuOverTcpLink) and link.host and link.tcp_port is not None
-        return ModbusSerialParams(device=socket_url(link.host.lower(), link.tcp_port), baudrate=_SOCKET_BAUDRATE,
-                                  framer="rtu")
+        return ModbusSerialParams(device=link.endpoint, baudrate=_SOCKET_BAUDRATE, framer="rtu")
 
 
-class ModbusTcp(_Gateway):
+class ModbusTcp(_Gateway[ModbusTcpLink]):
     """A Modbus TCP to RTU gateway; Modbus TCP addresses units 1-255."""
 
-    kind = "modbus_tcp"
-    link_class = ModbusTcpLink
-    units = (1, 255)
-    fields = (Field(HOST, "host"), Field(TCP_PORT, "number", low=TCP_PORTS[0], high=TCP_PORTS[1]),
-              Field(DEVICE_ID, "number", section=True, low=1, high=255))
+    link = ModbusTcpLink
     # Home Assistant's modbus connection opens a Modbus TCP socket within tmodbus's connect timeout, 10 s, not within
     # the request timeout (MC:tmodbus/__init__.py L240-249); a serial port and RTU over TCP open within the timeout
     opening_s = 10.0
 
-    def params(self, link: Link) -> ModbusTcpParams:
+    def params(self, link: ModbusTcpLink) -> ModbusTcpParams:
         # Modbus TCP takes no framer (MC:_client.py L62-101 deprecates it)
         from modbus_connection import ModbusTcpParams
-        assert isinstance(link, ModbusTcpLink)
         return ModbusTcpParams(host=link.host, port=link.tcp_port)

@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from custom_components.hybrid_inverter.core.effects import Log
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
 from custom_components.hybrid_inverter.core.identity import (IDENTITY_EXEC, IdentityCtx, Resolution, classify,
                                                               compare, identity_step, resolve, resolve_pinned)
@@ -20,6 +19,7 @@ from tests.support.builders import fixture_regs
 from tests.support.mini_profile import MINI_IDENTITY, MINI_PROFILE, MINI_REGISTERS, MINI_SERIAL
 from tests.support.fixtures import shipped_catalogue, shipped_profile
 from tests.support.schedule_sim import image_device
+from custom_components.hybrid_inverter.core.blocks import plan as plan_reads
 
 T = Instant(5_000.0, 1_795_800_000.0)
 MINI_FAMILY = dataclasses.replace(MINI_PROFILE, id="mini_v1", model_id=None, support=None,
@@ -31,12 +31,12 @@ def responses(profile: Profile, registers: dict[int, int]) -> dict[str, object]:
     """The identity group's replies of a register image."""
     device = image_device(registers)
     keys = tuple(b.key for b in profile.identity.blocks)
-    return {planned.key: device(planned) for planned in MODBUS_BLOCKS.plan(profile, keys)}
+    return {planned.key: device(planned) for planned in plan_reads(profile, keys)}
 
 
 def mini(**registers: int) -> IdentityReading:
     image = {**MINI_REGISTERS, **{int(k[1:]): v for k, v in registers.items()}}
-    return classify(responses(MINI_PROFILE, image), MINI_PROFILE, MODBUS_BLOCKS)
+    return classify(responses(MINI_PROFILE, image), MINI_PROFILE)
 
 
 def identity(serial: str = MINI_SERIAL, **fields: int | str) -> Identity:
@@ -50,7 +50,7 @@ def test_classify_valid() -> None:
 
 
 def test_classify_empty_on_zeros() -> None:
-    assert classify(responses(MINI_PROFILE, {}), MINI_PROFILE, MODBUS_BLOCKS).kind == ReadingKind.EMPTY
+    assert classify(responses(MINI_PROFILE, {}), MINI_PROFILE).kind == ReadingKind.EMPTY
 
 
 @pytest.mark.parametrize("registers", [
@@ -65,27 +65,27 @@ def test_classify_implausible(registers: dict[str, int]) -> None:
 def test_classify_without_a_field_is_implausible() -> None:
     replies = responses(MINI_PROFILE, dict(MINI_REGISTERS))
     del replies["id_info"]
-    assert classify(replies, MINI_PROFILE, MODBUS_BLOCKS).kind == ReadingKind.IMPLAUSIBLE
+    assert classify(replies, MINI_PROFILE).kind == ReadingKind.IMPLAUSIBLE
 
 
 @pytest.mark.parametrize("family", ["smg_classic_v1", "cvte_3ku_v1"])
 def test_the_zeros_a_unit_answers_for_another_familys_rows_read_empty(family: str) -> None:
     profile = shipped_profile(family)
-    assert classify(responses(profile, {}), profile, MODBUS_BLOCKS).kind == ReadingKind.EMPTY
+    assert classify(responses(profile, {}), profile).kind == ReadingKind.EMPTY
 
 
 def test_cvte_identifiers_above_255_are_implausible() -> None:
     profile = shipped_profile("cvte_3ku_v1")
     image = fixture_regs("cvte_6k5")
-    assert classify(responses(profile, image), profile, MODBUS_BLOCKS).kind == ReadingKind.VALID
+    assert classify(responses(profile, image), profile).kind == ReadingKind.VALID
     for address in (56, 57):
         wrong = responses(profile, {**image, address: 256})
-        assert classify(wrong, profile, MODBUS_BLOCKS).kind == ReadingKind.IMPLAUSIBLE
+        assert classify(wrong, profile).kind == ReadingKind.IMPLAUSIBLE
 
 
 def test_the_shipped_fixtures_read_valid() -> None:
     reading = classify(responses(shipped_profile("smg_classic_v1"), fixture_regs("smg_m1")),
-                       shipped_profile("smg_classic_v1"), MODBUS_BLOCKS)
+                       shipped_profile("smg_classic_v1"))
     assert reading.kind == ReadingKind.VALID and reading.identity is not None
     assert dict(reading.identity.fields) == {"model_code": 30723, "variant": 11, "rated_power_w": 4200}
     assert reading.identity.serial.isdigit()

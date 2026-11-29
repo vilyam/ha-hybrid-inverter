@@ -70,7 +70,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Start on the serial form with nothing probed."""
-        self._transport: Transport = EXTENSIONS.transports[_TRANSPORTS[0]]
+        self._transport: Transport[Any] = EXTENSIONS.transports[_TRANSPORTS[0]]
         self._entered: dict[str, Any] | None = None     # the submitted form, shown again with an error
         self._link: Link | None = None                  # the link the probe reads
         self._task: asyncio.Task[ProbeOutcome] | None = None
@@ -97,14 +97,14 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             own = self._own_view()
             same = own is not None and own.link.transport == kind
-            return await self._show_form(transport.form_values(own.link) if own is not None and same else None)
+            return await self._show_form(own.link.form_values() if own is not None and same else None)
         try:
             link = transport.from_form(user_input)
         except ValueError:                                 # the field the form asks for the address
             return await self._show_form(user_input,
                                          {transport.address_field: flow_error_key(FlowError.INVALID_ADDRESS)})
         try:                                               # checked on this host, made stable (F3, F4)
-            link = await ha_port.connector_of(link).prepare(link, ha_port.probe_host(self.hass))
+            link = await EXTENSIONS.transport_of(link).prepare(link, ha_port.probe_host(self.hass))
         except LinkRefused as err:
             return await self._show_form(user_input, {err.field: flow_error_key(err.error)}, link)
         self._entered, self._link, self._task = user_input, link, None
@@ -113,9 +113,10 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _show_form(self, values: dict[str, Any] | None, errors: dict[str, str] | None = None,
                          link: Link | None = None, code: int | None = None) -> ConfigFlowResult:
         """The transport form again with the values kept; what another entry on its endpoint fixes wins (§7.6)."""
-        shared = None if link is None else self._transport.prefill(link, [view.link for view in self._views()])
+        others = [view.link for view in self._views()]
+        shared = None if link is None else EXTENSIONS.transport_of(link).prefill(link, others)
         if values is not None and shared is not None:
-            values = ha_port.transport_of(shared).form_values(shared)
+            values = shared.form_values()
         schema = transport_schema(self._transport, values, await self._link_defaults())
         return self.async_show_form(step_id=self._transport.kind, data_schema=schema, errors=errors,
                                     description_placeholders=error_placeholders(link, code, self._transport))
@@ -192,8 +193,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="unsupported")
         own, entry = self._own_view(), self._get_reconfigure_entry()
         facts = InstallFacts(_HAS_PV) if own is None else own.facts
-        data = entry_data(self._link, ha_port.transport_of(self._link), found.identity, found.family_id,
-                          found.resolution.profile_id, facts)
+        data = entry_data(self._link, found.identity, found.family_id, found.resolution.profile_id, facts)
         return self.async_update_reload_and_abort(entry, data_updates=data, title=await self._title(entry, own))
 
     async def _title(self, entry: ConfigEntry, own: EntryView | None) -> str:
@@ -240,8 +240,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _create(self, facts: InstallFacts) -> ConfigFlowResult:
         """The entry: the link, the identity and the pins as data; every option stored explicitly (INV21)."""
         found, profile = self._found, await self._profile()
-        data = entry_data(self._link, ha_port.transport_of(self._link), found.identity, found.family_id,
-                          found.resolution.profile_id, facts)
+        data = entry_data(self._link, found.identity, found.family_id, found.resolution.profile_id, facts)
         return self.async_create_entry(title=_model_name(profile, found.identity), data=data,
                                        options=defaults(profile, facts))
 

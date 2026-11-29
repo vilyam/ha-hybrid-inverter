@@ -7,11 +7,17 @@ no Home Assistant code, so the pure suites and the tools use it as they are.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from .core.extensions import Extensions
 from .engines.modbus_blocks import MODBUS_BLOCKS
 from .transports.collector import Collector
 from .transports.ha_modbus import ModbusTcp, RtuOverTcp, Serial
 
-EXTENSIONS = Extensions.of(engines=(MODBUS_BLOCKS,), transports=(Serial(), RtuOverTcp(), ModbusTcp(), Collector()))
+if TYPE_CHECKING:
+    from .shell.connect import Connector
+
+EXTENSIONS: Extensions[Connector[Any]] = Extensions.of(
+    engines=(MODBUS_BLOCKS,), transports=(Serial(), RtuOverTcp(), ModbusTcp(), Collector()))
 ENGINES = EXTENSIONS.engines
 TRANSPORTS = EXTENSIONS.transports

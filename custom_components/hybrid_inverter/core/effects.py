@@ -1,7 +1,7 @@
 """Requests, results, effects, the pending actions of a write and the protocols the shell implements.
 
-A request and its response belong to the family's engine (core/engine.py): the core plans, sends and keeps them as
-values, and hands them back to the engine to judge and decode.
+A request and its response belong to the family's engine (core/engine.py): its blocks and locations make the
+requests and read the replies; the core plans, sends and keeps them as values (core/blocks.py).
 """
 from __future__ import annotations
 
@@ -18,8 +18,13 @@ if TYPE_CHECKING:
                         WriteResult, WriteState)
 
 
-type Request = object                   # an engine's own frozen request (Engine.plan, Engine.encode_write)
-type Response = object                  # what a port returns for it, as the engine decodes it
+@dataclass(frozen=True, slots=True)
+class Request:
+    """A request an engine sends (`Block.request`, `Location.write`): its own frozen dataclass subclasses it, and the
+    core shows it by its class name and its fields."""
+
+
+type Response = object                  # what a port returns for a request: the reply its frames or its library give
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +213,7 @@ class Clock(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Decoded:
-    """What a cycle's replies decode to."""
+    """What a cycle's replies decode to (core.blocks.decode)."""
 
     values: Mapping[str, Value]            # channel key -> engineering value (enum channels -> slug or None)
     settings: Mapping[str, int]            # setting key -> raw
@@ -237,3 +242,5 @@ class CoreOps:
     reset_energy: Callable[[DeviceState, frozenset[str], Instant, LocalDay],
                            tuple[Snapshot, tuple[Effect, ...], ActionResult]]
     to_persisted: Callable[[DeviceState, Instant], Persisted]
+    plan_dump: Callable[[Ctx], tuple[PlannedRequest, ...]]          # the raw dump's requests
+    dump_entry: Callable[[Ctx, TxResult], object]                   # one block of the raw dump

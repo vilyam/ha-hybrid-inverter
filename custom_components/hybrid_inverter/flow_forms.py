@@ -1,9 +1,10 @@
 """The forms, the probe and the server-side texts that the flows share (DEVELOPING §3.9, §10.1–§10.3, §12.4).
 
-A transport form is the transport's `fields`, rendered here, its section fields in a collapsed `link` section; the
-transport reads the values back (`Transport.from_form`, `Transport.form_values`). The probe only reads: the identity
-group of each family in probe order, over a port the link's transport opens for it with the endpoint's link timing,
-under R-SEQ on the endpoint record, until one family reads a valid identity; `core.flow` decides.
+A transport form is its link's fields, rendered here, the section fields in a collapsed `link` section; the
+transport reads the values back (`Transport.from_form`) and a link shows itself (`Link.form_values`). The probe only
+reads: the identity group of each family in probe order, over a port the link's transport opens for it with the
+endpoint's link timing, under R-SEQ on the endpoint record, until one family reads a valid identity; `core.flow`
+decides.
 `FlowTexts` builds the texts Home Assistant cannot render from a key alone (a status block, a table, a label inside
 a value) from our own translations in the owner's language; everything else is a value.
 """
@@ -29,6 +30,7 @@ from .const import DOMAIN
 from .core.budget import budget_prune, next_allowed_wall
 from .core.canon import CANON
 from .core.diagnostics import mask_serial
+from .core.blocks import plan as plan_reads, plausible
 from .core.effects import PortError, TxFailed, TxOk, TxResult
 from .core.entities import control_platform
 from .core.entry import link_timing
@@ -75,20 +77,20 @@ def _optional(name: str, suggested: Mapping[str, Any]) -> probatio.Optional:
     return probatio.Optional(name) if value is None else probatio.Optional(name, default=value)
 
 
-def _rendered(field: Field, values: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[Any, Any]:
+def _rendered(name: str, field: Field, values: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[Any, Any]:
     """One field of a transport's form as a selector (DEVELOPING §10.1)."""
-    key = _optional(field.key, values) if field.optional else _required(field.key, values, defaults.get(field.key))
+    key = _optional(name, values) if field.optional else _required(name, values, defaults.get(name))
     if field.kind == "serial_port":
         return {key: SerialPortSelector()}
     if field.kind == "host":
         return {key: TextSelector()}
     if field.kind == "choice":
-        return {key: SelectSelector(SelectSelectorConfig(options=list(field.options), translation_key=field.key,
+        return {key: SelectSelector(SelectSelectorConfig(options=list(field.options.values()), translation_key=name,
                                                          mode=SelectSelectorMode.DROPDOWN))}
     return {key: _integer(field.low, field.high)}
 
 
-def transport_schema(transport: Transport, suggested: Mapping[str, Any] | None,
+def transport_schema(transport: Transport[Any], suggested: Mapping[str, Any] | None,
                      defaults: Mapping[str, Any]) -> probatio.Schema:
     """The form of one transport, prefilled with `suggested` (form values), else with `defaults` (the fields its
     families agree on, `Transport.defaults`); its section fields in a collapsed `link` section."""
@@ -96,27 +98,22 @@ def transport_schema(transport: Transport, suggested: Mapping[str, Any] | None,
     inside = values.get(SECTION) or {}
     shown: dict[Any, Any] = {}
     section_fields: dict[Any, Any] = {}
-    for field in transport.fields:
+    for name, field in transport.link.fields():
         if field.section:
-            section_fields.update(_rendered(field, inside, defaults))
+            section_fields.update(_rendered(name, field, inside, defaults))
         else:
-            shown.update(_rendered(field, values, defaults))
+            shown.update(_rendered(name, field, values, defaults))
     if section_fields:
         shown[probatio.Required(SECTION)] = section(probatio.Schema(section_fields), {"collapsed": True})
     return probatio.Schema(shown)
 
 
-def error_placeholders(link: Link | None, code: int | None, transport: Transport) -> dict[str, str]:
-    """The values the `config.error` texts name: every transport field (empty unless the link has it), the
+def error_placeholders(link: Link | None, code: int | None, transport: Transport[Any]) -> dict[str, str]:
+    """The values the `config.error` texts name: every transport's link field (empty unless the link has it), the
     exception code, and an example address for the field the transport's form asks."""
-    blank = {field.key: "" for other in EXTENSIONS.transports.values() for field in other.fields}
-    own = _transport_of(link).placeholders(link) if link is not None else {}
+    blank = {name: "" for other in EXTENSIONS.transports.values() for name, _ in other.link.fields()}
+    own = link.placeholders() if link is not None else {}
     return {**blank, **own, "code": "" if code is None else str(code), "example_url": transport.example}
-
-
-def _transport_of(link: Link) -> Transport:
-    """The registered transport of a link."""
-    return EXTENSIONS.transports[link.transport]
 
 
 # ----------------------------------------------------------------------------------------------- the probe
@@ -126,19 +123,19 @@ async def _read_identity(hass: HomeAssistant, link: Link, family: Profile, recor
     """One family's identity group over a port its transport opens for the probe, read only; the reading once every
     block answered."""
     engine = EXTENSIONS.engines[family.engine]
-    plan = engine.plan(family, tuple(block.key for block in family.identity.blocks))
+    plan = plan_reads(family, tuple(block.key for block in family.identity.blocks))
     timing = ha_port.probe_timing(record, link_timing(family, link.transport))
     async with AsyncExitStack() as stack:
         try:
             port = await stack.enter_async_context(
-                ha_port.connector_of(link).open(link, engine, ha_port.probe_host(hass), timing))
+                EXTENSIONS.transport_of(link).open(link, engine, ha_port.probe_host(hass), timing))
         except PortError as err:      # the port could not be had: open with other line settings, say
             first = plan[0]
             return (TxFailed(first.key, first.request, err.kind, err.code, clock.now(), 0.0),), None
         results = await run_sequence(port, plan, clock, quiet_s=family.timing.quiet(timing[0]), endpoint=record,
-                                     plausible=partial(engine.plausible, family))
+                                     plausible=partial(plausible, family))
     replies = {result.key: result.response for result in results if isinstance(result, TxOk)}
-    return results, classify(replies, family, engine) if len(replies) == len(plan) else None
+    return results, classify(replies, family) if len(replies) == len(plan) else None
 
 
 async def async_probe(hass: HomeAssistant, link: Link, catalogue: Catalogue, configured_serials: frozenset[str],
@@ -155,7 +152,7 @@ async def async_probe(hass: HomeAssistant, link: Link, catalogue: Catalogue, con
         progress(done / len(families))
         if reading is not None and reading.kind == ReadingKind.VALID:
             break
-    return probe_outcome(found, catalogue, _transport_of(link), configured_serials)
+    return probe_outcome(found, catalogue, EXTENSIONS.transport_of(link), configured_serials)
 
 
 # ----------------------------------------------------------------------------------------------- server-side texts
@@ -228,7 +225,7 @@ class FlowTexts:
 
     def diagnosis(self, error: LinkError, link: Link) -> str:
         """The `config.error` text that explains a failed read of a loaded entry, with its values."""
-        transport = _transport_of(link)
+        transport = EXTENSIONS.transport_of(link)
         path = flow_error(transport.diagnose(error, frame_seen=True))
         return self.get(path).format(**error_placeholders(link, None, transport))
 

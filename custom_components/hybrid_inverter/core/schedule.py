@@ -6,9 +6,10 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
+from .blocks import plan
 from .effects import Effect, Log, PlannedRequest
+from .engine import Block
 from .fsm import Executable
-from .profile import Block
 from .specs import block_period
 from .state import BlockEvent, BlockKind, BlockState, Ctx, DeviceState, IdentityKind, LinkKind
 from .tables import BLOCK
@@ -25,14 +26,14 @@ _SLOW = (Cadence.STATUS, Cadence.SETTINGS)
 @dataclass(frozen=True, slots=True)
 class BlockCtx:
     """One BLOCK step: the time, the block's period and backoff floor, what the block is, and the refusal codes by
-    which the engine says the device has no such block (Engine.absent)."""
+    which the device says it has no such block (Block.absent)."""
 
     now: Instant
     period_s: float
     live_interval_s: float
     optional: bool
     key: str
-    absent: frozenset[int | None] = frozenset()
+    absent: frozenset[int] = frozenset()
 
 
 type _Update = tuple[BlockState, tuple[Effect, ...]]
@@ -63,7 +64,7 @@ def _b1(s: BlockState, e: BlockEvent, c: BlockCtx) -> _Update:
 
 
 def _b2(s: BlockState, e: BlockEvent, c: BlockCtx) -> _Update:
-    log = Log("info", "block_unsupported", MappingProxyType({"block": c.key, "code": 2}))
+    log = Log("info", "block_unsupported", MappingProxyType({"block": c.key, "code": e.code}))
     return replace(s, kind=BlockKind.UNSUPPORTED, last_error=e.error), (log,)
 
 
@@ -106,7 +107,7 @@ def block_step(state: BlockState, event: BlockEvent, now: Instant, block: Block,
                ctx: Ctx) -> tuple[BlockState, tuple[Effect, ...]]:
     """Step one block's BLOCK at its period, backing off from at least the live interval; B2's Log names it."""
     inner = BlockCtx(now, block_period(block, ctx), ctx.options.live_interval_s, block.optional, block.key,
-                     ctx.engine.absent)
+                     block.absent)
     step = BLOCK_EXEC.step(state, event, inner)
     return step.state, step.effects
 
@@ -140,7 +141,7 @@ def plan_cycle(state: DeviceState, now: Instant, ctx: Ctx) -> tuple[PlannedReque
     profile = ctx.profile
     identity = tuple(b.key for b in profile.identity.blocks)
     if ctx.support == SupportLevel.UNSUPPORTED or state.identity.kind in (IdentityKind.SUSPECT, IdentityKind.MISMATCH):
-        return ctx.engine.plan(profile, identity)
+        return plan(profile, identity)
     check = (state.identity.kind == IdentityKind.UNVERIFIED or state.link.kind != LinkKind.UP
              or now.mono >= state.identity.next_read_mono)
     due = _due_blocks(state, now, ctx)
@@ -150,4 +151,4 @@ def plan_cycle(state: DeviceState, now: Instant, ctx: Ctx) -> tuple[PlannedReque
     keys = (*(identity if check else ()), *(b.key for b in live),
             *(b.key for b in slow[:profile.timing.max_slow_per_cycle]))
     first_live = next(((b.key,) for b in profile.blocks if b.cadence == Cadence.LIVE), identity)
-    return ctx.engine.plan(profile, keys or first_live)
+    return plan(profile, keys or first_live)

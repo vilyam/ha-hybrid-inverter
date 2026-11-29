@@ -11,11 +11,13 @@ from typing import Any
 import pytest
 
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
+from custom_components.hybrid_inverter.core.engine import Block
 from custom_components.hybrid_inverter.core import profile
 from custom_components.hybrid_inverter.core.catalogue import (FLOAT_ANNOTATIONS, SCHEMA, build_catalogue, merge_overlay,
                                                               problems, profile_of)
 from custom_components.hybrid_inverter.core.profile import CatalogueError
 from custom_components.hybrid_inverter.core.types import SupportLevel
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import never_write
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
@@ -45,7 +47,7 @@ def _entry(items: list[dict[str, Any]], key: str) -> dict[str, Any]:
 _BUILT = {"source": profile.Source, "naming": profile.Naming, "hardware": profile.Hardware,
           "port_note": profile.PortNote, "timing": profile.Timing,
           "flag": profile.FlagSpec, "grid": profile.GridPolicy, "energy": profile.EnergyPolicy,
-          "counter": profile.Counter, "battery_source": profile.BatterySourceSpec, "block": profile.Block,
+          "counter": profile.Counter, "battery_source": profile.BatterySourceSpec, "block": Block,
           "range": profile.Range, "write": profile.WritePolicy, "identity_plan": profile.IdentityPlan,
           "fallback": profile.Fallback, "rule": profile.Rule, "mode_rule": profile.ModeRule,
           "channel": profile.ChannelSpec, "setting": profile.SettingSpec, "status": profile.StatusWord}
@@ -152,7 +154,9 @@ def test_a_model_view_carries_its_overlays(shipped: Docs) -> None:
     assert {"cv_stage_time", "auto_bypass", "lithium_auto_activation"} <= model.settings.keys()
     assert model.settings["max_discharge_current"].special == {0: "off"}
     assert [rule.id for rule in model.mode_rules] == ["fault_mode", "standby_only"]
-    assert model.specifics.never_write[0] == (100, 109) and (344, 350) in model.specifics.never_write
+    ranges = never_write(merge_overlay(shipped[SMG], shipped[M2]))     # the engine's own field, merged
+    assert ranges[0] == (100, 109) and (344, 350) in ranges
+    assert model.unwritable == {key for key, spec in model.settings.items() if spec.at.touches(ranges)}
 
 
 def test_locations_know_their_block(shipped: Docs) -> None:
@@ -211,10 +215,16 @@ CASES: list[tuple[str, Callable[[Docs], None], str]] = [
     ("unknown nested field", _set(f"{CVTE}:grid.colour", 1), "cvte_3ku_v1: V1 document.grid.colour: unknown field"),
     ("wrong type", _set(f"{CVTE}:timing.status_s", "15"),
      "cvte_3ku_v1: V1 document.timing.status_s: must be of type num"),
-    ("missing field", _set(f"{CVTE}:link", {"baudrate": 9600}), "cvte_3ku_v1: V1 link: needs a known parity"),
-    ("link stop bits", _set(f"{CVTE}:link.stopbits", 3), "cvte_3ku_v1: V1 link: needs a known parity"),
-    ("link unit id", _set(f"{SMG}:link.device_id", 248), "smg_classic_v1: V1 link: needs a known parity"),
-    ("link parity", _set(f"{SMG}:link.parity", "n"), "smg_classic_v1: V1 link: needs a known parity"),
+    ("missing field", _set(f"{CVTE}:link", {"baudrate": 9600}),
+     "cvte_3ku_v1: V1 link: the link defaults do not suit serial"),
+    ("link stop bits", _set(f"{CVTE}:link.stopbits", 3), "cvte_3ku_v1: V1 link: the link defaults do not suit serial"),
+    ("link unit id", _set(f"{SMG}:link.device_id", 248),
+     "smg_classic_v1: V1 link: the link defaults do not suit rtu_over_tcp"),
+    ("link parity", _set(f"{SMG}:link.parity", "n"), "smg_classic_v1: V1 link: the link defaults do not suit serial"),
+    ("link port range", _set(f"{SMG}:link.tcp_ports.modbus_tcp", 0),
+     "smg_classic_v1: V1 link: the link defaults do not suit modbus_tcp"),
+    ("unlisted port", _set(f"{CVTE}:link.tcp_ports.collector", 8899),
+     "cvte_3ku_v1: V1 link.tcp_ports: names a transport the family does not list, or one that takes no port"),
     ("nominal raw", _set(f"{SMG}:grid.nominal_by_raw", {"5000": 50, "60 Hz": 60}),
      "smg_classic_v1: V1 grid.nominal_by_raw: a key is a raw integer"),
     ("nominal raw digit", _set(f"{SMG}:grid.nominal_by_raw", {"5000": 50, "²": 60}),  # a digit int() refuses

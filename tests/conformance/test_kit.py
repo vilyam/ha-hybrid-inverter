@@ -32,8 +32,7 @@ from custom_components.hybrid_inverter.core.canon import CANON
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, problems
 from custom_components.hybrid_inverter.core.effects import PlannedRequest
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
-from custom_components.hybrid_inverter.core.engine import channel_value
-from custom_components.hybrid_inverter.extensions import ENGINES
+from custom_components.hybrid_inverter.core.blocks import channel_value
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import location_raw
 from custom_components.hybrid_inverter.core.entities import build_specs, value, wanted_registry
 from custom_components.hybrid_inverter.core.guard import decode_setting, encode
@@ -49,6 +48,7 @@ from custom_components.hybrid_inverter.shell.catalogue_files import read_profile
 from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import fixtures_of, responses
 from tests.support.schedule_sim import simulate
+from custom_components.hybrid_inverter.core.blocks import decode, plausible
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "custom_components" / "hybrid_inverter"
@@ -107,13 +107,12 @@ def test_it_validates_with_its_familys_document_alone(profile_id: str) -> None:
 def test_its_fixtures_read_as_it_and_decode_completely(profile_id: str) -> None:
     """The profile has a fixture; every block passes its canary; every channel, setting and word decodes."""
     profile = PROFILES[profile_id]
-    engine = ENGINES[profile.engine]
     assert fixtures_of(profile), "add a register fixture of this profile to tests/fixtures (tools/scrub.py)"
     for fixture in fixtures_of(profile):
         replies = responses(profile, fixture)
-        assert [b.key for b in profile.blocks if not engine.plausible(
+        assert [b.key for b in profile.blocks if not plausible(
             profile, PlannedRequest(b.key, ReadRegisters(b.start, b.count)), replies[b.key])] == []
-        out = engine.decode(profile, replies)
+        out = decode(profile, replies)
         assert [key for key in profile.channels if out.values.get(key) is None] == [], fixture
         shown = {key: decode_setting(spec, out.settings[key], profile.enums) for key, spec in profile.settings.items()}
         assert [key for key, (state, extra) in shown.items() if state is None and "special" not in extra] == [], fixture
@@ -177,7 +176,7 @@ def test_every_setting_value_encodes_back_to_its_raw(profile_id: str) -> None:
 
 def _fresh(profile: Profile, fixture: str) -> Snapshot:
     """A healthy snapshot of the fixture: link up, identity confirmed, every block read now."""
-    out = ENGINES[profile.engine].decode(profile, responses(profile, fixture))
+    out = decode(profile, responses(profile, fixture))
     base = make_state(profile)
     state = replace(base, link=LinkState(LinkKind.UP), identity=replace(base.identity, kind=IdentityKind.CONFIRMED),
                     blocks=MappingProxyType({b.key: BlockState(BlockKind.WAITING, ok_mono=START.mono)

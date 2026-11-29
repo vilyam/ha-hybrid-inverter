@@ -8,7 +8,7 @@ such as tools/dump_registers.py writes. The profile (--profile, else the one the
 the serial registers. The output is a fixture {"holding": ...}, after the input's `about` if it has one:
 - the serial registers hold a synthetic serial in the real one's format (every digit 0 but the last, which is 1;
   every letter Z, or z for a lower-case one; other characters kept), or the --serial given, which a diagnostics
-  download needs because the integration zeroes those registers in it;
+  download needs because the integration blanks the serial's block in it;
 - every text copy of the real serial in `about` becomes the synthetic one, and `about` then goes through the one
   redaction policy of the diagnostics (core.diagnostics.redact: serials masked, hosts and ports hidden, user ids
   dropped).
@@ -70,7 +70,7 @@ def registers(document: Mapping[str, Any], profile: Profile) -> dict[int, int]:
     for key, words in raw.items():
         if key not in starts:
             raise ValueError(f"the dump has a block {key!r} that profile {profile.id} does not have")
-        if isinstance(words, list):                   # a block that answered exception_NN holds no registers
+        if isinstance(words, list):                   # an exception_NN block or the blanked serial's: no registers
             found.update((starts[key] + i, int(word)) for i, word in enumerate(words))
     return found
 

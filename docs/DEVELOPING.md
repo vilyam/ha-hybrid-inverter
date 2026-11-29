@@ -75,7 +75,7 @@ Each invariant has a test.
 
 | Id | Invariant | Tests |
 |---|---|---|
-| INV1 | `core/` imports only the pure standard-library modules (no I/O, clock or entropy) and `core.*`; `shell/` adds `asyncio`, `logging`, `pathlib`, `time`, `uuid` and `modbus_connection`, never `homeassistant`. Core calls no `open`, `print`, `eval`…, reads no clock, keeps no global state and declares coroutines only in `Protocol` classes. No package module imports `pymodbus`, `pytest`, `tests`, `hypothesis`, `yaml` or `PIL` | `tests/static/test_layering.py` |
+| INV1 | `core/` imports only the pure standard-library modules (no I/O, clock or entropy) and `core.*`; `shell/` adds `asyncio`, `logging`, `pathlib`, `time`, `uuid` and `modbus_connection`, never `homeassistant`; `transports/` also `serialx`. Core calls no `open`, `print`, `eval`…, reads no clock, keeps no global state and declares coroutines only in `Protocol` classes. No package module imports `pymodbus`, `pytest`, `tests`, `hypothesis`, `yaml` or `PIL` | `tests/static/test_layering.py` |
 | INV2 | No vendor token in `core/` or `shell/` | `tests/static/test_vendor_free.py`; the family-is-data scan of the conformance kit |
 | INV3 | No FC06 anywhere; `Port` takes only `ReadRegisters` and `WriteRegisters` | `tests/static/test_fc16_only.py`, `tests/shell/test_port.py` |
 | INV4 | Every write request ends in exactly one verdict. Every admitted request (past W2) fires exactly one `setting_change` event, except one whose verdict a bug decides (the fallback verdict of §7.4, logged with its traceback) and one whose verdict comes after quiesce has latched (INV19 forbids its publish); both are in the Store | `tests/core/test_walks_write.py`, `test_write.py`, `tests/shell/test_device_write.py`, `tests/ha/test_unload_during_write.py` |
@@ -108,7 +108,7 @@ Each invariant has a test.
 HA glue  (cc/*.py)                 imports: homeassistant, core, shell, engines, transports
    │  the composition root (extensions.py); composes CORE_OPS + DeviceShell; renders Snapshot; flows; repairs
    ▼
-transports/  (shell's modules)     a way to reach an inverter: Transport + Connector; imports core, shell, engines
+transports/  (shell's modules)     a way to reach an inverter: a Link and its Connector; imports core, shell, engines
    ▼
 shell/   (pure stdlib + asyncio, inspect, logging, pathlib, time, uuid, modbus_connection; never homeassistant)
    │  clock, endpoint records, run_sequence, CodecPort and Carrier, Connector and Host, the log decorators,
@@ -158,62 +158,91 @@ claims, and, against an HA source tree, every HA name the glue imports (`tools/c
 
 ### 2.4 Extension points
 
-The framework is a contract: a new device protocol or a new way to reach an inverter is a new class that implements
-an interface, registered once in the composition root, `extensions.py`. The core, the shell, the entities, the
-energy and grid code, the diagnostics and the flows do not change; the static checks (§2.3) and
-`tests/contracts/test_extension_points.py`, which plugs a text protocol of the PI30 kind and a transport the package
-does not ship into the core through `Extensions` alone, keep it so.
+The framework is a contract: a new device protocol or a new way to reach an inverter is a new class (a small
+package) that implements an interface, registered once in the composition root, `extensions.py`. The core, the shell,
+the glue (entities, energy and grid code, diagnostics, flows) and the CI tools do not change. The static checks
+(§2.3) and `tests/contracts/test_extension_points.py` keep it so: the test plugs a text protocol of the PI30 kind
+(decimal fields, a paired setter, a NAK) and a transport the package does not ship into the core through `Extensions`
+alone, and drives them through the catalogue, a probe, a poll, three writes and the support matrix.
 
-**Engine** (`core/engine.py`), a device protocol: what to ask an inverter for and how to read its replies.
+**Engine** (`core/engine.py`), a device protocol. It declares `kind`; `schema` (its block type's own fields, its own
+top-level fields and object kinds, the V1 text of a bad location); `block_type` (its `Block`); `requests` (the request
+types its blocks and locations send: a library transport carries the engines whose requests it maps); `frames`
+(`Frames`: `encode`, `size`, `decode`, raising `Refused(code)` or `Garbled`: any byte link carries an engine that has
+them); and it parses its locations (`location`). Where it has them: `unwritable` (the settings it never writes, from
+its own top-level fields: a second line of defence, §8.2) and `problems` (its own catalogue rules), both on the built
+profile and its null-free document. Its values know themselves:
 
-- Its part of the profile documents: `schema` (the fields of a block that say what it reads, its own top-level fields
-  and object kinds, the V1 text of a bad location), `location` and `block` (its own `Location` and `Block`
-  subclasses), `holders`, `is_text`, `bits`, `specifics` (its own part of a built profile), `unwritable` (the
-  settings it never writes, a second line of defence) and `problems` (its own catalogue rules, next to the
-  engine-neutral ones of `core/validation.py`).
-- Reading and writing: `plan`, `plausible`, `decode`, `read_for`, `encode_write`; its requests and responses are its
-  own values, which the core only keeps and hands back.
-- What the core records and shows: `describe` (the request ring), `where` (the settings export), `dump` and `redact`
-  (the raw dump), `absent` (the refusal codes that mean «no such block» to an optional block).
-- `speaks`, the language of its requests: a library link carries the engines that speak its language; `frames`
-  (`Frames`: `encode`, `size`, `decode`, raising `Refused` or `Garbled`) carries it over any byte link.
+- a `Block[L]`, a frozen dataclass whose own fields are named as its documents name them: `request()`, `fits(reply)`
+  (the reply's shape), `holds(at)`, `raw(reply, at, scale)` (the raw in units of the spec's scale, 1.0 for a status
+  word or an identity field) and `absent` (the refusal codes that mean «no such block» to an optional block);
+- a `Location`, a frozen dataclass with `text` and `width` as properties (what it holds, for V10 and V4),
+  `write(raw, scale, reply)` (the request that writes it, from the fresh pre-read reply of the setting's own block, so
+  a setter that sends a partner's value with its own can: PI18's `MCHGV<bulk>,<float>`; ValueError when it cannot be
+  written), and `str()`, how the documentation shows it;
+- its requests, frozen dataclasses of `core.effects.Request`. A refusal code is always a number: a protocol with one
+  refusal, a text protocol's NAK, names it, and its families say what it means in `exceptions`.
 
-**Transport** (`core/transport.py` with `shell/connect.py`), a way to reach an inverter: one class that implements both
-interfaces (interface segregation: the core needs only the first).
+Every block and location of a profile is made by its engine, so a block is only asked about its own engine's
+locations (its type parameter `L` names them). The rest is done once for every engine by `core/blocks.py`:
+`holders`, `plan`, `plausible` (a reply's fit and its block's canary), `decode` (each value from its own block's
+reply) and the arithmetic of raws (`scaled`, `scale_places`, `channel_value`).
 
-- `Transport`, pure: `kind`; its `Link` (a frozen dataclass of its own, with its `endpoint`); its form (`fields`, as
-  `Field` declarations the glue renders; `from_form`, `form_values`, `defaults`, `prefill`); its entry data (`parse`,
-  `data`); `carries(engine)`; `opening_s` (what opening the link adds to a first request, §7.3); `diagnose` (the flow
-  error of a failed probe, total over every `LinkError`) with its `errors`; `accepts` (V1 on a family's link
-  defaults) and `defaults_fields`; `placeholders` and `texts` (the translation paths it needs).
-- `Connector`: `open(link, engine, host, timing)`, an async context manager of a `Port` that raises `PortError`, and
-  `prepare` (check a link on this host before a probe; `LinkRefused`). It reaches Home Assistant only through the
-  injected `Host` (`modbus_unit`, `source_address`, `shared`, `serial_present`, `serial_by_id`), which `ha_port.HaHost`
-  implements: one host per holder, an entry or a probe.
-- On a byte link, the port is `shell.carrier.CodecPort`: the engine's `Frames` over the transport's `Carrier`, so an
-  engine and a byte link meet without knowing each other (the collector's carrier carries any engine with frames).
+**Transport** (`core/transport.py`, `shell/connect.py`), a way to reach an inverter.
+
+- Its `Link`: a frozen, keyword-only dataclass without defaults whose fields carry their facts (`Field`, given by
+  `facts(kind, …)`: one of `serial_port`, `host`, `number`, `choice`; in the collapsed section or not; optional; a
+  number's range; a choice's stored values and form options; whether the families' link defaults give it). From them
+  alone a link reads and writes itself: `parse` and `data` (the entry data: its attribute names are the stored keys,
+  so they never change), `from_form` and `form_values` (its form) and `placeholders`. A field kind beyond these four
+  is a change of the contract.
+- `Transport[L]`, pure: `link`; `diagnoses` (its flow errors by `LinkError`) and `silent` (when nothing framed came
+  back), which give `diagnose`, total, and `errors`; `carries(engine)`; `opening_s` (what opening the link adds to a
+  first request, §7.3) and `example`; derived from the link's fields: `kind`, `defaults` (what its families agree
+  on), `accepts` (V1 on a family's link defaults), `takes_port`, `address_field` and `texts`. It overrides only what
+  is its own: the serial transport's `from_form` (a typed `socket://` is RTU over TCP) and `prefill` (a shared port's
+  line settings).
+- `Connector[L]` (shell), the same class with its I/O: `open(link, engine, host, timing)`, an async context manager
+  of a `Port` that raises `PortError`, and `prepare` (check a link on this host before a probe; `LinkRefused`). It
+  reaches Home Assistant only through the injected `Host` (`modbus_unit`, `source_address`, `shared`,
+  `serial_present`, `serial_by_id`), which `ha_port.HaHost` implements: one host per holder, an entry or a probe. A
+  transport may open a byte serial port itself with `serialx`, Home Assistant's serial layer (INV1).
+- On a byte link the port is `shell.carrier.CodecPort`: an engine's `Frames` over the transport's `Carrier`, so an
+  engine and a byte link meet without knowing each other.
+
+**Extensions** (`core/extensions.py`): the engines and the transports by kind, and `transport_of(link)`. The
+composition root builds `Extensions[Connector]`, which the core takes as `Extensions[Transport]`: its type parameter
+is declared covariant (a dataclass's generated `__replace__` would make an inferred one invariant).
 
 The rules:
 
 - The classes hold no state: their methods are pure functions of their arguments, and the I/O of a `Connector` runs
   only inside the context it returns. One instance of each serves every profile or entry of its kind.
-- Dependencies are injected: the core takes `Extensions` (`build_catalogue`, `parse_entry`) or the instance it needs
-  (`make_ctx`, `probe_outcome`); the transports take a `Host`; only the composition root names the concrete classes.
+- Dependencies are injected: the core takes `Extensions` (`build_catalogue`, `parse_entry`) or the value it needs
+  (`make_ctx` the transport's `opening_s`, `probe_outcome` the transport); the transports take a `Host`; the shell
+  reaches the core through `CoreOps` (§3.3). Only the composition root names the concrete classes; the glue reads it
+  because Home Assistant instantiates the flows and the entries itself.
+- A link's transport is found by the link (`Extensions.transport_of`), never by the form on screen.
 - A protocol's versions and its firmware's variants live in data (families, models, `variant`) or inside its
   package (the collector tells its two protocols apart by itself), never in the core.
 - A transport brings its texts in `tools/i18n/transports/<kind>.<lang>.json`, which `tools/gen_translations.py` merges
   into the translations; an engine's families bring theirs as today.
-- Logging at the I/O edge is a decoration, `shell.log.logged`; the core logs nothing and returns `Log` effects.
+- Logging at the I/O edge is the decorator `shell.log.logged` where a function boundary exists, a plain logger call
+  where none does (the events of a read loop); the core logs nothing and returns `Log` effects.
 
-Adding a protocol (PI30, say): a package under `engines/` with its `Engine` subclass, its frames and rules; its
-families and models as data; one line in `extensions.py`. A transport that carries bytes takes it at once; a
-library transport needs a language it speaks. Adding a transport: a module under `transports/` with its class and
-link, its phrasebooks, one line in `extensions.py`.
+Adding a protocol (PI30 or PI18): a package under `engines/` with its `Engine`, its `Block` and `Location`, its
+requests, `Frames` and rules; its families and models as data, their `exceptions` naming its refusals; one line in
+`extensions.py`. The collector carries it as it is. A cable is a transport of its own kind that opens the port as a
+byte stream with `serialx` and yields a `CodecPort` over a stream `Carrier`; the serial transport stays Modbus. Out
+of the contract by design: PI18's dated energy queries (the core integrates energy itself) and USB-HID units; the
+tools that are Modbus by nature (`dump_registers`, `scrub`, `new_profile`, `validate_profiles --research`) stay so.
+Adding a transport: a module under `transports/` with its link and its connector, its phrasebooks, one line in
+`extensions.py`.
 
 ## 3. Interfaces
 
 The contract modules of `core/` are `types.py`, `fsm.py`, `tables.py`, `effects.py`, `engine.py`, `transport.py`,
-`extensions.py`, `expr.py`, `profile.py`, `state.py`, `specs.py`, `i18n.py` and `keys.py`. Their names and signatures are the interfaces of the other modules; a
+`blocks.py`, `extensions.py`, `expr.py`, `profile.py`, `state.py`, `specs.py`, `i18n.py` and `keys.py`. Their names and signatures are the interfaces of the other modules; a
 change to one goes with every consumer in the same pull request (§16).
 
 ### 3.1 – 3.2 Values and the table kernel
@@ -241,12 +270,12 @@ state accepts), `Step`, `FsmError` and `Executable` with its `step`. The checker
   `CallerCancelled`, `Shutdown`); a bug is not an input, the shell takes the fallback verdict (§7.4);
 - the protocols `Port` (`connected`, `transact`, `recycle`; never sleeps, never times out itself) and `Clock`
   (`now`, `local_day`, `sleep_until`);
-- `Decoded`, what an engine's `decode` returns; the `Engine` contract itself is `core/engine.py` (§2.4), with the
-  value arithmetic every engine shares (`scaled`, `scale_places`, `channel_value`);
+- `Request`, the frozen dataclass an engine's requests subclass, and `Decoded`, what `core.blocks.decode` returns;
+  the `Engine` contract itself is `core/engine.py` and the reading every engine shares `core/blocks.py` (§2.4);
 - `CoreOps`, the pure operations the shell interprets, bound once in `core/ops.py` as `CORE_OPS`: `plan_cycle`,
   `plausible`, `reduce_cycle`, `write_begin`, `write_step`, `write_finish`, `write_result`, `write_fallback`,
-  `plan_action`, `reduce_action`, `unlock`, `reset_energy`, `to_persisted`. This is the shell's dependency
-  injection; tests bind fakes.
+  `plan_action`, `reduce_action`, `unlock`, `reset_energy`, `to_persisted`, and the raw dump's `plan_dump` and
+  `dump_entry`. This is the shell's dependency injection; tests bind fakes.
 
 ### 3.4 – 3.6 Profile, state and specs
 
@@ -257,7 +286,7 @@ state accepts), `Step`, `FsmError` and `Executable` with its `step`. The checker
   `Catalogue` holds the `families` and the `models` by id.
 - `core/state.py` holds the aggregate `DeviceState`, the `Snapshot`, the contexts `Ctx` and `WriteCtx`, the write
   types, the machine events and the caps of the two logs (`WRITE_LOG_CAP`, `REQUEST_LOG_CAP`). `Ctx` is the profile,
-  the engine, the support, the serial, the options, the time zone and the derived timing of §7.3 (link timeout, quiet
+  the support, the serial, the options, the time zone and the derived timing of §7.3 (link timeout, quiet
   gap, poll and write budgets, `max_gap_s`).
 - `core/specs.py` holds the `EntitySpec`, `Availability` (always, fresh, grid; the energy specs are always available,
   their totals coming from the Store), `block_period` (0 for a live block, `timing.status_s` for a status block, the
@@ -279,8 +308,8 @@ has a docstring that says what it decides.
 
 - `shell/clock.py`: `SystemClock(tz)`, the one clock.
 - `shell/port.py`: `EndpointRecord` (§7.1) and `run_sequence`, R-SEQ in one place (§7.2), over any `Port`.
-- `shell/connect.py`: `Connector`, a transport's I/O side, `Host`, what the platform lends it, and `LinkRefused`
-  (§2.4). `shell/carrier.py`: `Carrier` and `CodecPort`, an engine's frames over a byte link. `shell/log.py`:
+- `shell/connect.py`: `Connector`, a transport with its I/O side, `Host`, what the platform lends it, and
+  `LinkRefused` (§2.4). `shell/carrier.py`: `Carrier` and `CodecPort`, an engine's frames over a byte link. `shell/log.py`:
   `logged`, the decorator that logs a call of the I/O edge once it returns or fails.
 - `transports/ha_modbus.py`: `UnitPort(unit, timeout_s=, spacing_s=)` sets the endpoint's timing on the unit before
   any request (INV14) and maps `ReadRegisters` to `read_holding_registers` and `WriteRegisters` to `write_registers`;
@@ -297,10 +326,10 @@ has a docstring that says what it decides.
   `async_write` (raises only a cancelled caller's `CancelledError`), `async_action` (`refresh_settings`,
   `reprobe_identity`), `async_raw_dump`, `unlock`, `reset_energy` and `async_quiesce` (§7.5).
   - `async_raw_dump` reads every identity block, block and probe block under the device lock (waited for at most 10 s),
-    with R-SEQ and no canary, so a block of another layout is recorded. It returns `{block: reply}` as the engine
-    keeps it (`Engine.dump`; the Modbus engine's register words), or
-    `exception_NN` for a block answered with an exception, and raises the first abort-class `PortError`, `TIMEOUT`
-    without the lock, `CLOSED` after the latch.
+    with R-SEQ and no canary, so a block of another layout is recorded. It returns `{block: reply}`, each reply as it
+    came (the Modbus engine's register words) and the serial's block blanked whole (`core.diagnostics.dump_entry`,
+    through `CoreOps`), or `exception_NN` for a block answered with an exception, and raises the first abort-class
+    `PortError`, `TIMEOUT` without the lock, `CLOSED` after the latch.
   - After the latch, writes refuse with `shutting_down`, actions and unlock/reset return `not_loaded`, and polls
     return the last snapshot.
 - `shell/catalogue_files.py`: `read_profile_documents(root)`, blocking (run it in the executor).
@@ -530,7 +559,7 @@ taken as facts only.
       `python tools/dump_registers.py --profile <family> --port <device>` on a computer next to the inverter (FC03
       only; install `tests/requirements-core.txt` there first, since the tool uses Home Assistant's Modbus library).
    2. Scrub it into a fixture: `python tools/scrub.py <download.json> --serial <synthetic serial> --out
-      tests/fixtures/<id>.json`. A diagnostics download needs `--serial`, because its serial registers are zeroed; a
+      tests/fixtures/<id>.json`. A diagnostics download needs `--serial`, because its serial's block is blanked; a
       dump gets a synthetic serial in the real one's format by itself.
    3. `python tools/new_profile.py tests/fixtures/<id>.json --family <family> --id <model id> --manufacturer <name>
       --model <name>` writes `profiles/models/<id>.json` with `support: "monitor"`, no `write`, and the fixture's
@@ -562,7 +591,7 @@ taken as facts only.
      id; a mode rule's id is its refusal key (§8.3).
 3. **A non-Modbus family** (a text protocol such as PI30) needs a new engine: a package under `engines/` (its
    `Engine`, `Location`, `Block`, requests, `Frames` and rules) and one line in `extensions.py` (§2.4). Nothing in the
-   core changes: the collector's byte link carries it as it is, and a cable needs a transport that carries bytes.
+   core changes: the collector's byte link carries it as it is, and a cable is a transport of its own kind (§2.4).
 
 ## 5. Entities
 
@@ -639,7 +668,7 @@ also sets the initial muted warnings. Control entities and `setting_change` appe
 ### 5.5 Values Home Assistant would reject
 
 A sensor with a unit, class or precision must get a number, and an enum sensor a state inside its options, or the
-state write raises. One decoder (`guard.decode_setting`, `engine.decode`) therefore renders:
+state write raises. One decoder (`guard.decode_setting`, `core.blocks.decode`) therefore renders:
 
 | Raw | State | Attribute |
 |---|---|---|
@@ -796,7 +825,8 @@ conformance kit checks freshness at the same five live intervals (V13).
    silent for 300 s.
 2. **Session.** A new LINK session or another endpoint epoch sends IDENTITY `session_started`.
 3. **IDENTITY** gets `read_*` when the identity group was read, `read_failed` when one of its requests failed.
-4. **Ingest** only when IDENTITY is `confirmed` after step 3: `engine.decode` over the replies whose canaries passed.
+4. **Ingest** only when IDENTITY is `confirmed` after step 3: `core.blocks.decode` over the replies whose canaries
+   passed.
    Otherwise the cycle's data is dropped, ENERGY gets `gap` and GRID sees no sample.
 5. **BLOCK** `read_ok`, or `read_failed` with whether the cycle had a reply, per executed request; `skipped` for the
    planned tail after an abort.
@@ -1323,8 +1353,9 @@ blueprint links are placeholders built from `const.REPOSITORY`.
   rendered (§2.4). `serial`: `SerialPortSelector` and a collapsed `link` section (speed, unit id 1–247, data bits,
   parity as `none`/`even`/`odd`, stop bits). `rtu_over_tcp`: host, TCP port, unit id 1–247. `modbus_tcp`: host, TCP
   port, unit id 1–255 (0 refused). `collector`: the listener port, the collector's address (optional), unit id
-  1–247. Each transport keeps its limits next to its link (`transports/ha_modbus.py`, `transports/collector/`), and
-  its entry parser and V1 rule (`Transport.accepts`) use them too. The defaults are the families' `link` blocks
+  1–247. Each link states its limits once, in its fields' facts (`transports/ha_modbus.py`,
+  `transports/collector/`): its form, its entry parser (`Link.parse`) and the V1 rule (`Transport.accepts`) read
+  them. The defaults are the families' `link` blocks
   (`Transport.defaults`): each field on which every family offering the transport agrees, so today 9600 8N1, unit 1,
   TCP ports 8899 and 502; a field the families differ on has no default, and the owner types it from the support
   matrix.
@@ -1498,7 +1529,7 @@ a runtime the file carries the entry and the stored identity, with no I/O.
 | `raw` | `DeviceShell.async_raw_dump()`: a fresh read of every identity block, block and probe block (§3.8); a `PortError` becomes `raw: null` and `read_error` |
 
 **One redaction policy** (`core.diagnostics.redact`, also used by `tools/scrub.py`): a serial anywhere shows `…`
-plus its last 4 characters, and the serial registers of a raw dump are zeroed; `host` is `**REDACTED**`; `port` keeps
+plus its last 4 characters, and the serial's block of a raw dump is blanked whole; `host` is `**REDACTED**`; `port` keeps
 a `/dev/ttyXXn` name, keeps the first 12 and last 6 characters of a `/dev/serial/` link, and hides a URL after its
 scheme; `user_id` is dropped. Redacting twice changes nothing.
 

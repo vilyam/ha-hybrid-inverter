@@ -54,15 +54,11 @@ def plan(profile: Profile) -> tuple[PlannedRequest, ...]:
 
 
 def link(args: argparse.Namespace, profile: Profile) -> Link:
-    """The link the arguments describe, with the family's line settings and address as defaults."""
-    defaults = profile.link.values
-    device_id = defaults["device_id"] if args.device_id is None else args.device_id
-    if args.port is not None:
-        return SerialLink(device_id, port=args.port, baudrate=args.baudrate or defaults["baudrate"],
-                          bytesize=args.bytesize or defaults["bytesize"], parity=args.parity or defaults["parity"],
-                          stopbits=args.stopbits or defaults["stopbits"])
-    kind = ModbusTcpLink if args.modbus_tcp else RtuOverTcpLink
-    return kind(device_id, host=args.host, tcp_port=args.tcp_port or profile.link.ports[kind.transport])
+    """The link the arguments describe, the family's line settings, address and TCP port as defaults; EntryError for
+    a value the link refuses."""
+    kind = SerialLink if args.port is not None else ModbusTcpLink if args.modbus_tcp else RtuOverTcpLink
+    given = {name: value for name, value in vars(args).items() if value is not None}
+    return kind.parse({**profile.link.values, "tcp_port": profile.link.ports.get(kind.transport), **given})
 
 
 async def dump(profile: Profile, spec: Link) -> tuple[dict[str, str], dict[int, int]]:

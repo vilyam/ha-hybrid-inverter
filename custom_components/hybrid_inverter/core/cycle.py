@@ -6,6 +6,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
+from .blocks import decode, plan
 from .effects import Effect, Persist, PlannedRequest, TxFailed, TxOk, TxResult
 from .canon import CANON
 from .energy import energy_step, source_channels, source_power
@@ -68,7 +69,7 @@ def _identity_event(results: tuple[TxResult, ...], state: DeviceState, ctx: Ctx)
     responses = {r.key: r.response for r in mine if isinstance(r, TxOk)}
     if set(responses) != keys:
         return None
-    reading = classify(responses, profile, ctx.engine)
+    reading = classify(responses, profile)
     return IdentityEvent(_READS[compare(reading, state.identity.expected, profile.identity)], reading)
 
 
@@ -180,9 +181,9 @@ def _merge(old: Mapping[str, Any], new: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _request_record(r: TxResult, ctx: Ctx) -> RequestRecord:
-    """One request of the diagnostics ring, as the engine describes it."""
+    """One request of the diagnostics ring."""
     result, code = ("ok", None) if isinstance(r, TxOk) else (str(r.error), r.code)
-    return RequestRecord(r.at.mono, MappingProxyType(dict(ctx.engine.describe(r.request))), result, code,
+    return RequestRecord(r.at.mono, r.request, result, code,
                          round(r.took_s * 1000))
 
 
@@ -193,7 +194,7 @@ def _reduce(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day
     ingest = state.identity.kind == IdentityKind.CONFIRMED
     blocks = {block.key for block in ctx.profile.blocks}
     data = {r.key: r for r in results if isinstance(r, TxOk) and r.key in blocks} if ingest else {}
-    decoded = ctx.engine.decode(ctx.profile, {key: r.response for key, r in data.items()})
+    decoded = decode(ctx.profile, {key: r.response for key, r in data.items()})
     replied = _replied(results)
     steps = [*((key, event, now) for key, event in first.items()),
              *((r.key, _block_event(r, replied), r.at) for r in results if r.key in blocks)]
@@ -256,7 +257,7 @@ def _action_forces(action: ActionKind, profile: Profile) -> tuple[str, ...]:
 
 def plan_action(state: DeviceState, action: ActionKind, ctx: Ctx) -> tuple[PlannedRequest, ...]:
     """The requests of a read action: every settings block, or the identity group."""
-    return ctx.engine.plan(ctx.profile, _action_reads(action, ctx.profile))
+    return plan(ctx.profile, _action_reads(action, ctx.profile))
 
 
 def _refresh_result(results: tuple[TxResult, ...], ingested: bool) -> ActionResult:

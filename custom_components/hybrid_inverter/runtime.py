@@ -20,7 +20,7 @@ from homeassistant.util.uuid import random_uuid_hex
 from .const import DOMAIN
 from .core.canon import SERIAL
 from .core.catalogue import build_catalogue
-from .core.diagnostics import mask_serial
+from .core.diagnostics import mask_serial, plain
 from .core.entry import EntryError, parse_entry
 from .core.effects import Clock
 from .core.guard import decode_setting
@@ -175,7 +175,7 @@ def export_settings(snap: Snapshot, ctx: Ctx, now: Instant) -> dict[str, Any]:
             continue
         shown, extra = decode_setting(spec, raw, profile.enums)
         write = spec.write
-        settings[key] = {"value": shown, **extra, "raw": raw, **ctx.engine.where(spec.at), "block": spec.block,
+        settings[key] = {"value": shown, **extra, "raw": raw, "at": plain(spec.at), "block": spec.block,
                          "lcd_program": None if write is None else write.lcd_program,
                          "verified": None if write is None else write.verified}
     return {"profile": profile.id, "version": profile.version, "serial": mask_serial(ctx.serial),

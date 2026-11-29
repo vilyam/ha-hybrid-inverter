@@ -9,8 +9,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from .canon import SERIAL
-from .effects import Pending, WriteInput
-from .engine import Engine
+from .effects import Pending, Request, WriteInput
 from .transport import Link
 from .profile import Profile
 from .types import (ActionKind, Actor, BatterySource, ControlLevel, Instant, LinkError, LocalDay, LockReason, Outcome,
@@ -222,10 +221,10 @@ class WriteRecord:
 
 @dataclass(frozen=True, slots=True)
 class RequestRecord:
-    """One request of the diagnostics ring; `request` is what the engine says of it (Engine.describe)."""
+    """One request of the diagnostics ring: the engine's request itself (diagnostics shows its class and fields)."""
 
     at_mono: float
-    request: Mapping[str, int | str]
+    request: Request
     result: str
     code: int | None
     latency_ms: int
@@ -310,7 +309,6 @@ class Ctx:
     """The fixed context of one runtime (an options change reloads the entry); `tz` is HA's time zone."""
 
     profile: Profile
-    engine: Engine
     support: SupportLevel
     serial: str
     options: EffectiveOptions

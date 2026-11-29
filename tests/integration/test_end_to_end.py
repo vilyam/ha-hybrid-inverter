@@ -29,13 +29,10 @@ from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEv
 
 from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import SerialLink
 from custom_components.hybrid_inverter.core.budget import writes_today
 from custom_components.hybrid_inverter.core.catalogue import profile_of
 from custom_components.hybrid_inverter.core.effects import Clock, Decoded, TxOk
 from custom_components.hybrid_inverter.core.energy import source_power
-from custom_components.hybrid_inverter.extensions import ENGINES
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.entities import build_specs, is_available, value
 from custom_components.hybrid_inverter.core.entry import entry_data, link_timing, make_ctx, parse_entry
 from custom_components.hybrid_inverter.core.flow import ProbeOutcome, probe_outcome
@@ -59,6 +56,8 @@ from tests.conformance.test_kit import accepted
 from tests.support.builders import fixture_regs
 from tests.support.fake_clock import FakeClock
 from tests.support.fixtures import shipped_catalogue
+from tests.support.links import serial_link
+from custom_components.hybrid_inverter.core.blocks import decode, plan as plan_reads, plausible
 
 CATALOGUE = shipped_catalogue()
 # the fixture of each unit -> what the probe finds: (family, profile, support)
@@ -100,15 +99,14 @@ async def probe(unit: ModbusUnit, link: Link, clock: Clock, endpoint: EndpointRe
     families = sorted((f for f in CATALOGUE.families.values() if link.transport in f.transports),
                       key=lambda family: family.probe_order)
     for family in families:
-        engine = ENGINES[family.engine]
-        plan = engine.plan(family, tuple(block.key for block in family.identity.blocks))
+        plan = plan_reads(family, tuple(block.key for block in family.identity.blocks))
         timeout_s, spacing_s = timing or link_timing(family, link.transport)
         quiet_s = family.timing.quiet_after_failure_s
         results = await run_sequence(UnitPort(unit, timeout_s=timeout_s, spacing_s=spacing_s), plan, clock,
                                      quiet_s=timeout_s if quiet_s is None else quiet_s, endpoint=endpoint,
-                                     plausible=partial(engine.plausible, family))
+                                     plausible=partial(plausible, family))
         replies = {result.key: result.response for result in results if isinstance(result, TxOk)}
-        reading = classify(replies, family, MODBUS_BLOCKS) if len(replies) == len(plan) else None
+        reading = classify(replies, family) if len(replies) == len(plan) else None
         found.append((family.id, results, reading))
         if reading is not None and reading.kind == ReadingKind.VALID:
             break
@@ -132,7 +130,7 @@ def new_entry(outcome: ProbeOutcome, link: Link, level: ControlLevel, *, has_pv:
     profile_id = outcome.resolution.profile_id
     profile = profile_of(catalogue, profile_id or outcome.family_id)
     assert profile is not None
-    return Entry(entry_data(link, TRANSPORTS[link.transport], outcome.identity, outcome.family_id, profile_id, facts),
+    return Entry(entry_data(link, outcome.identity, outcome.family_id, profile_id, facts),
                  {**defaults(profile, facts), OPT_CONTROL_LEVEL: str(level)}, outcome.identity.serial)
 
 
@@ -160,8 +158,8 @@ def compose(entry: Entry, unit: ModbusUnit, clock: Clock, endpoint: EndpointReco
     profile = profile_of(catalogue, resolution.profile_id or view.family_id)
     assert profile is not None
     timing = timing or link_timing(profile, view.link.transport)
-    ctx = make_ctx(profile, ENGINES[profile.engine], resolution.support, view, effective(entry.options, profile),
-                   timing, timezone.utc, TRANSPORTS[view.link.transport])
+    ctx = make_ctx(profile, resolution.support, view, effective(entry.options, profile), timing, timezone.utc,
+                   TRANSPORTS[view.link.transport].opening_s)
     now = clock.now()
     loaded = None if stored is None else from_json(json.loads(json.dumps(stored)))
     state = bootstrap(loaded, ctx, view.identity, now, clock.local_day(now.wall))
@@ -182,7 +180,7 @@ def decoded(profile: Profile, fixture: str) -> Decoded:
     words = fixture_regs(fixture)
     responses = {block.key: tuple(words.get(block.start + i, 0) for i in range(block.count))
                  for block in profile.blocks}
-    return ENGINES[profile.engine].decode(profile, responses)
+    return decode(profile, responses)
 
 
 def rendered(inverter: Inverter, snap: Snapshot) -> dict[str, tuple[EntitySpec, Value]]:
@@ -195,7 +193,7 @@ def rendered(inverter: Inverter, snap: Snapshot) -> dict[str, tuple[EntitySpec, 
 
 # ================================================================ the in-memory bench
 
-LINK = SerialLink(1, port="/dev/ttyUSB0")
+LINK = serial_link(1, port="/dev/ttyUSB0")
 MIDNIGHT = 1_795_824_000.0               # 2026-11-28 00:00 UTC, 14 h after the fake clock's default start
 _IDLE_ROUNDS = 100                       # loop rounds without progress before the fake clock moves
 

@@ -14,7 +14,7 @@ from .budget import budget_prune
 from .state import (WRITE_LOG_CAP, BlockKind, BlockState, Budget, CounterKind, CounterState, Ctx, DeviceState,
                     GridPhase, GridState, Identity, IdentityKind, IdentityState, LinkKind, LinkState, LockKind,
                     LockState, WriteRecord)
-from .types import Actor, Instant, LocalDay, LockReason, Verdict
+from .types import Actor, Instant, LocalDay, LockReason, Verdict, is_int
 
 # ---------------------------------------------------------------- the shape (the Store key is per entry)
 
@@ -136,10 +136,6 @@ def _number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-def _int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
 def _text(value: object) -> bool:
     return isinstance(value, str)
 
@@ -156,9 +152,9 @@ def _of(members: Iterable[str]) -> _Check:
 # each record: field -> its check; unknown fields are ignored
 _ENERGY = {"total_kwh": _number, "today_kwh": _number, "day": _text}
 _GRID = {"phase": _optional(_of(_STORED_PHASE.values())), "since": _optional(_number)}
-_LOCK = {"reason": _of(LockReason), "since": _number, "requested": _optional(_int), "observed": _optional(_int)}
+_LOCK = {"reason": _of(LockReason), "since": _number, "requested": _optional(is_int), "observed": _optional(is_int)}
 _LOG = {"request_id": _text, "key": _text, "verdict": _of(Verdict), "reason": _optional(_text),
-        "exception_code": _optional(_int), "old": _optional(_int), "requested": _int, "final": _optional(_int),
+        "exception_code": _optional(is_int), "old": _optional(is_int), "requested": is_int, "final": _optional(is_int),
         "actor": _of(Actor), "started": _number, "finished": _number}
 
 

@@ -97,10 +97,9 @@ def test_rules_equal_the_golden_data(docs: dict, catalogue, model_id: str) -> No
 
 
 def test_allow_list_and_never_write_are_disjoint(catalogue) -> None:
-    """No written register lies in a never-write range, in any profile."""
+    """No written setting lies in a never-write range, in any profile (the engine's unwritable settings)."""
     for profile in catalogue.models.values():
-        written = {word for spec in profile.settings.values() if spec.write for word in spec.at.addresses}
-        assert not {w for w in written for lo, hi in profile.specifics.never_write if lo <= w <= hi}, profile.id
+        assert not {key for key, spec in profile.settings.items() if spec.write} & profile.unwritable, profile.id
 
 
 def test_the_cvte_profiles_are_experimental_and_read_only(catalogue) -> None:

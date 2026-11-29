@@ -24,7 +24,6 @@ from modbus_connection.tmodbus import ModbusConnection
 
 from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.entities import build_specs
@@ -40,6 +39,7 @@ from tests.integration.test_end_to_end import (CATALOGUE, PRIORITY, UNITS, Inver
                                                probe, rendered, write_request)
 from tests.support.simulator import Simulator
 from tests.support.stubkit import PACKAGE_DIR
+from tests.support.links import rtu_over_tcp_link
 
 pytestmark = pytest.mark.wire
 
@@ -121,7 +121,7 @@ class Cable:
 
 def link_to(port: int) -> Link:
     """RTU over TCP to a loopback port."""
-    return RtuOverTcpLink(1, host="127.0.0.1", tcp_port=port)
+    return rtu_over_tcp_link(1, host="127.0.0.1", tcp_port=port)
 
 
 @contextlib.asynccontextmanager
@@ -318,7 +318,7 @@ async def test_an_smg_unit_of_another_map_runs_for_diagnostics_only() -> None:
     specs = build_specs(profile, inverter.ctx.support, ControlLevel.MONITOR, inverter.facts)
     assert [(s.platform, s.key) for s in specs] == [(Platform.BINARY_SENSOR, "link")]
     identity = {block.start for block in profile.identity.blocks}
-    assert {record.request["address"] for record in made(snap, start)} == identity
+    assert {record.request.address for record in made(snap, start)} == identity
     assert snap.state.identity.kind == IdentityKind.CONFIRMED
     assert set(dump) == {b.key for b in (*profile.identity.blocks, *profile.blocks, *profile.probe_blocks)}
 
@@ -351,7 +351,7 @@ async def test_a_link_cut_in_the_middle_of_a_poll_comes_back_as_a_new_session() 
     assert (confirmed.state.identity.kind, confirmed.state.link.kind) == (IdentityKind.CONFIRMED, LinkKind.UP)
     assert confirmed.state.values[key] == pytest.approx(old + 10 * channel.scale)
     identity = {block.start for block in inverter.ctx.profile.identity.blocks}
-    assert identity <= {record.request["address"] for record in made(confirmed, reconnected)}
+    assert identity <= {record.request.address for record in made(confirmed, reconnected)}
 
 
 async def _until(done: Callable[[], object]) -> None:

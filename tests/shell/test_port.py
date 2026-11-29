@@ -11,7 +11,6 @@ from modbus_connection import (ClientClosedError, IllegalDataAddressError, Illeg
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
 from custom_components.hybrid_inverter.extensions import TRANSPORTS
-from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
 from custom_components.hybrid_inverter.core.effects import PortError
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.core.state import EndpointView
@@ -19,6 +18,7 @@ from custom_components.hybrid_inverter.core.types import LinkError
 from custom_components.hybrid_inverter.shell.port import EndpointRecord
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.builders import fixture_regs
+from tests.support.links import modbus_tcp_link, rtu_over_tcp_link, serial_link
 
 
 class SpyUnit(MockModbusUnit):
@@ -144,7 +144,7 @@ async def test_connected_follows_the_link_and_recycle_drops_it() -> None:
 
 def test_link_params_of_a_serial_port() -> None:
     """A serial link is an RTU serial connection with the entry's line settings."""
-    link = SerialLink(1, port="/dev/ttyUSB0", baudrate=9600, bytesize=8, parity="E", stopbits=2)
+    link = serial_link(1, port="/dev/ttyUSB0", baudrate=9600, bytesize=8, parity="E", stopbits=2)
     assert TRANSPORTS[link.transport].params(link) == ModbusSerialParams(device="/dev/ttyUSB0", baudrate=9600, bytesize=8, parity="E",
                                                    stopbits=2, framer="rtu")
 
@@ -156,7 +156,7 @@ def test_link_params_of_a_serial_port() -> None:
 ])
 def test_link_params_of_rtu_over_tcp(host: str, device: str) -> None:
     """RTU over TCP is ModbusSerialParams("socket://…", 115200): the connection HA's modbus builds for that link."""
-    params = TRANSPORTS["rtu_over_tcp"].params(RtuOverTcpLink(1, host=host, tcp_port=8899))
+    params = TRANSPORTS["rtu_over_tcp"].params(rtu_over_tcp_link(1, host=host, tcp_port=8899))
     assert params == ModbusSerialParams(device=device, baudrate=115200, framer="rtu")
     # HA:components/modbus/connection.py L40-58 turns the deprecated TCP spelling into exactly this connection
     with warnings.catch_warnings():
@@ -168,7 +168,7 @@ def test_link_params_of_modbus_tcp_pass_no_framer() -> None:
     """Modbus TCP is ModbusTcpParams(host, port) without the deprecated framer argument."""
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
-        params = TRANSPORTS["modbus_tcp"].params(ModbusTcpLink(3, host="192.0.2.10", tcp_port=502))
+        params = TRANSPORTS["modbus_tcp"].params(modbus_tcp_link(3, host="192.0.2.10", tcp_port=502))
     assert params == ModbusTcpParams(host="192.0.2.10", port=502)
     assert params.framer == "socket"
 

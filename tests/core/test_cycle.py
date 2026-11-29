@@ -12,7 +12,6 @@ from custom_components.hybrid_inverter.core.effects import (Log, Persist, Planne
                                                             TxFailed, TxOk, TxResult)
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.energy import reset_energy
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
 from custom_components.hybrid_inverter.core.identity import classify
 from custom_components.hybrid_inverter.core.profile import Profile, StatusWord
@@ -26,6 +25,7 @@ from tests.support.fake_clock import FakeClock
 from tests.support.mini_profile import MINI_IDENTITY, MINI_PROFILE, MINI_REGISTERS, MINI_SERIAL
 from tests.support.fixtures import shipped_profile
 from tests.support.schedule_sim import Endpoint, image_device, poll
+from custom_components.hybrid_inverter.core.blocks import decode, plan as plan_reads
 
 DAY = LocalDay("2026-11-27")
 CTX = make_ctx(MINI_PROFILE)
@@ -39,13 +39,13 @@ def at(seconds: float) -> Instant:
 
 def reply(key: str, seconds: float = 0.0, registers: dict[int, int] | None = None,
           profile: Profile = MINI_PROFILE) -> TxOk:
-    (planned,) = MODBUS_BLOCKS.plan(profile, (key,))
+    (planned,) = plan_reads(profile, (key,))
     return TxOk(key, planned.request, image_device(registers or dict(MINI_REGISTERS))(planned), at(seconds), 0.3)
 
 
 def fail(key: str, error: LinkError, seconds: float = 0.0, code: int | None = None,
          profile: Profile = MINI_PROFILE) -> TxFailed:
-    (planned,) = MODBUS_BLOCKS.plan(profile, (key,))
+    (planned,) = plan_reads(profile, (key,))
     return TxFailed(key, planned.request, error, code, at(seconds), 1.5)
 
 
@@ -103,8 +103,8 @@ def test_a_first_cycle_on_a_fixture(profile_id: str, fixture: str) -> None:
     profile, registers = shipped_profile(profile_id), fixture_regs(fixture)
     ctx = make_ctx(profile)
     keys = tuple(b.key for b in profile.identity.blocks)
-    replies = {p.key: image_device(registers)(p) for p in MODBUS_BLOCKS.plan(profile, keys)}
-    identity = classify(replies, profile, MODBUS_BLOCKS).identity
+    replies = {p.key: image_device(registers)(p) for p in plan_reads(profile, keys)}
+    identity = classify(replies, profile).identity
     assert identity is not None
     state = make_state(profile, identity=IdentityState(IdentityKind.UNVERIFIED, identity))
     clock, endpoint = FakeClock(), Endpoint()
@@ -115,7 +115,7 @@ def test_a_first_cycle_on_a_fixture(profile_id: str, fixture: str) -> None:
                                                                        GridPhase.PRESENT)
     assert effects == (Persist(),) and snapshot.events == () and after.status_baseline
     read = {r.key for r in results} - set(keys)
-    decoded = MODBUS_BLOCKS.decode(profile, {r.key: r.response for r in results if r.key in read})
+    decoded = decode(profile, {r.key: r.response for r in results if r.key in read})
     assert dict(after.values) == dict(decoded.values) and dict(after.settings) == dict(decoded.settings)
     assert {k for k, b in after.blocks.items() if b.kind == BlockKind.WAITING} == read
     assert all(after.energy[c.key].kind == CounterKind.PRIMED for c in profile.energy.counters)
@@ -282,8 +282,7 @@ def test_a_fault_word_fires_fault_events() -> None:
 def test_every_request_is_recorded_and_the_ring_is_capped() -> None:
     snapshot, _ = reduce(confirmed(), reply("live"), fail("pv", LinkError.REJECTED, code=2))
     first, second = snapshot.state.requests
-    assert (dict(first.request), first.result, first.code, first.latency_ms) == (
-        {"fc": 3, "address": 100, "count": 11}, "ok", None, 300)
+    assert (first.request, first.result, first.code, first.latency_ms) == (ReadRegisters(100, 11), "ok", None, 300)
     assert (second.result, second.code, second.latency_ms) == ("rejected", 2, 1500)
     state = snapshot.state
     for i in range(60):

@@ -15,7 +15,6 @@ import pytest
 
 from custom_components.hybrid_inverter.core.effects import Log, PlannedRequest, PortError, RecycleLink, Response, TxOk
 from custom_components.hybrid_inverter.core.energy import energy_step
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.grid import grid_step
 from custom_components.hybrid_inverter.core.identity import classify, identity_step
 from custom_components.hybrid_inverter.core.link import link_step
@@ -31,6 +30,7 @@ from tests.support.fake_clock import FakeClock
 from tests.support.mini_profile import MINI_IDENTITY, MINI_PROFILE, MINI_REGISTERS
 from tests.support.fixtures import shipped_profile
 from tests.support.schedule_sim import Endpoint, image_device, next_poll, poll
+from custom_components.hybrid_inverter.core.blocks import plan as plan_reads
 
 SEEDS = range(200)
 STEPS = 2_000
@@ -158,8 +158,8 @@ def failing(registers: dict[int, int], key: str, error: PortError) -> Device:
 
 def identity_of(profile: Profile, registers: dict[int, int]) -> Identity:
     keys = tuple(b.key for b in profile.identity.blocks)
-    replies = {p.key: image_device(registers)(p) for p in MODBUS_BLOCKS.plan(profile, keys)}
-    reading = classify(replies, profile, MODBUS_BLOCKS)
+    replies = {p.key: image_device(registers)(p) for p in plan_reads(profile, keys)}
+    reading = classify(replies, profile)
     assert reading.identity is not None
     return reading.identity
 

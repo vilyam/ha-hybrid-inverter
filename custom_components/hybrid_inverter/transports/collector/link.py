@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import logging
 import time
 from collections.abc import Awaitable, Callable
 
@@ -41,6 +42,7 @@ BEAT_WAIT_S = 10.0                     # framed protocol: silence after a heartb
 BROADCAST = "255.255.255.255"
 _PROBE_TID = 0xFF00                    # passed on by a bare collector, it reads as unit 255, function 0: ignored
 _LISTEN_ERRNO = {errno.EADDRINUSE: LinkError.PORT_BUSY, errno.EACCES: LinkError.PORT_ACCESS}
+_LOGGER = logging.getLogger(__name__)    # the read loop's events, which have no function of their own to decorate
 
 type Advertise = Callable[[str | None], Awaitable[str]]    # our address as the collector at that target reaches it
 
@@ -166,14 +168,6 @@ class _Framed(_Session):
             del self._pending[tid]
             self._idle_from = asyncio.get_running_loop().time()
 
-    @logged("Discarded a collector frame: function {head.function}, transaction {head.tid}")
-    def _discard(self, head: wire.Header) -> None:
-        """A late answer, or a frame of the collector's own management: neither is ours."""
-
-    @logged("The collector connection ended: {reason!r}")
-    def _ended(self, reason: BaseException) -> None:
-        """The connection is gone: the session ends with it."""
-
     async def _read(self) -> None:
         """Hand each answer to its request; heartbeats and late or foreign frames only show that the collector is up."""
         try:
@@ -185,8 +179,8 @@ class _Framed(_Session):
                     self.code = head.device_code
                     continue
                 pending = self._pending.get(head.tid) if head.function == wire.FORWARD else None
-                if pending is None or pending[1].done():
-                    self._discard(head)
+                if pending is None or pending[1].done():      # a late answer, or the collector's own management
+                    _LOGGER.debug("Discarded a collector frame: function %s, transaction %s", head.function, head.tid)
                     continue
                 route, answer = pending
                 if (head.device_code, head.address) == route:
@@ -194,7 +188,7 @@ class _Framed(_Session):
                 else:
                     answer.set_exception(Garbled(f"an answer through tunnel {head.device_code}/{head.address}"))
         except (OSError, asyncio.IncompleteReadError, wire.FrameError) as err:
-            self._ended(err)
+            _LOGGER.debug("The collector connection ended: %r", err)
         finally:
             self.close()
 

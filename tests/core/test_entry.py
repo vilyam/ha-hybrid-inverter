@@ -11,9 +11,7 @@ import pytest
 
 from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
 from tests.support.transports import MODBUS_TCP as MODBUS_TCP_TRANSPORT, RTU_OVER_TCP, SERIAL
-from custom_components.hybrid_inverter.extensions import ENGINES
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import entry
@@ -22,12 +20,12 @@ from custom_components.hybrid_inverter.core.profile import Profile
 from custom_components.hybrid_inverter.core.state import EntryView, Identity, InstallFacts
 from custom_components.hybrid_inverter.core.types import SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
+from tests.support.links import modbus_tcp_link, rtu_over_tcp_link, serial_link
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
-SERIAL_LINK = SerialLink(1, port="/dev/serial/by-id/usb-adapter-if00", baudrate=9600,
-                       parity="E", stopbits=1)
-GATEWAY = RtuOverTcpLink(3, host="gateway.local", tcp_port=8899)
-MODBUS_TCP = ModbusTcpLink(255, host="10.0.0.9", tcp_port=502)
+SERIAL_LINK = serial_link(1, port="/dev/serial/by-id/usb-adapter-if00", baudrate=9600, parity="E", stopbits=1)
+GATEWAY = rtu_over_tcp_link(3, host="gateway.local", tcp_port=8899)
+MODBUS_TCP = modbus_tcp_link(255, host="10.0.0.9", tcp_port=502)
 IDENTITY = Identity("SN00000001", MappingProxyType({"model_code": 13569, "variant": 1, "rated_power_w": 4200}))
 KYIV = timezone(timedelta(hours=2))
 
@@ -41,7 +39,7 @@ def shipped() -> dict[str, Profile]:
 
 def data_of(link: Link = SERIAL_LINK, **over: Any) -> dict[str, Any]:
     """Entry data of a Model 2 entry on `link`, with some keys replaced (None deletes)."""
-    found = entry.entry_data(link, TRANSPORTS[link.transport], IDENTITY, "smg_classic_v1", "anj_4000w_24v_p1",
+    found = entry.entry_data(link, IDENTITY, "smg_classic_v1", "anj_4000w_24v_p1",
                              InstallFacts(has_pv=True))
     found.update(over)
     return {key: value for key, value in found.items() if value is not None or key == "profile_id"}
@@ -72,8 +70,7 @@ def test_the_identity_is_stored_whole_and_split_back() -> None:
     view = entry.parse_entry(data_of(), "SN00000001", TRANSPORTS)
     assert view.identity.serial == "SN00000001" and "serial" not in view.identity.fields
     assert dict(view.identity.fields) == {"model_code": 13569, "variant": 1, "rated_power_w": 4200}
-    cvte = entry.entry_data(GATEWAY, RTU_OVER_TCP, Identity("Z0000Z0001", MappingProxyType({"model_code": 0,
-                                                                                         "variant": 0})),
+    cvte = entry.entry_data(GATEWAY, Identity("Z0000Z0001", MappingProxyType({"model_code": 0, "variant": 0})),
                             "cvte_3ku_v1", "cvte_3ku_6k5", InstallFacts(has_pv=False))
     assert cvte["identity"] == {"serial": "Z0000Z0001", "model_code": 0, "variant": 0}
 
@@ -157,9 +154,9 @@ GAPS = {"anj_4000w_24v_p1": {30: 45.0, 60: 75.0}, "cvte_3ku_6k5": {30: 46.5, 60:
 def _ctx(profile: Profile, link: Link, *, live_s: int = 5, timing: tuple[float, float] | None = None):
     view = EntryView("SN00000001", link, profile.family_id, profile.id, IDENTITY, InstallFacts(has_pv=True))
     stored = {"live_interval_s": live_s}
-    return entry.make_ctx(profile, ENGINES[profile.engine], SupportLevel.FULL, view,
-                          effective(stored, profile), timing or entry.link_timing(profile, link.transport), KYIV,
-                          TRANSPORTS[link.transport])
+    return entry.make_ctx(profile, SupportLevel.FULL, view, effective(stored, profile),
+                          timing or entry.link_timing(profile, link.transport), KYIV,
+                          TRANSPORTS[link.transport].opening_s)
 
 
 @pytest.mark.parametrize("profile_id", sorted(TIMING))
@@ -181,7 +178,6 @@ def test_make_ctx_carries_the_entry_the_tz_and_the_endpoint_timing(shipped: dict
     profile = shipped["anj_4000w_24v_p1"]
     ctx = _ctx(profile, GATEWAY)
     assert (ctx.serial, ctx.tz, ctx.support) == ("SN00000001", KYIV, SupportLevel.FULL)
-    assert ctx.engine is ENGINES["modbus_blocks"]
     shared = _ctx(profile, SERIAL_LINK, timing=(2.0, 0.25))           # another family holds the endpoint
     assert (shared.link_timeout_s, shared.quiet_s, shared.poll_budget_s, shared.write_budget_s) == pytest.approx(
         (2.0, 2.0, 4.5, 11.0))

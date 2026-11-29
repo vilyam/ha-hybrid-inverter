@@ -12,7 +12,6 @@ import pytest
 from tests.support.transports import PRIVATE
 from custom_components.hybrid_inverter.extensions import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
-from custom_components.hybrid_inverter.transports.ha_modbus import RtuOverTcpLink, SerialLink
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import diagnostics
@@ -28,6 +27,10 @@ from custom_components.hybrid_inverter.core.types import IssueKind, SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import fixtures_of, shipped_ids, shipped_profile
+from tests.support.links import rtu_over_tcp_link, serial_link
+from custom_components.hybrid_inverter.core.blocks import decode
+from custom_components.hybrid_inverter.core.effects import TxOk
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
 SECTIONS = {"entry", "profile", "identity", "link", "blocks", "values", "grid", "energy", "writes", "issues", "raw"}
@@ -46,9 +49,15 @@ def every_block(profile: Profile):
     return (*profile.identity.blocks, *profile.blocks, *profile.probe_blocks)
 
 
-def raw_dump(profile: Profile, regs: dict[int, int]) -> dict[str, Any]:
-    """The shell's raw dump of a register image: block key -> its registers."""
+def words(profile: Profile, regs: dict[int, int]) -> dict[str, list[int]]:
+    """Each block's registers in a register image."""
     return {b.key: [regs.get(a, 0) for a in range(b.start, b.start + b.count)] for b in every_block(profile)}
+
+
+def raw_dump(profile: Profile, regs: dict[int, int]) -> dict[str, Any]:
+    """The shell's raw dump of a register image: each block as `dump_entry` gives it."""
+    return {key: diagnostics.dump_entry(profile, TxOk(key, ReadRegisters(0, len(found)), tuple(found), START, 0.0))
+            for key, found in words(profile, regs).items()}
 
 
 def entry_of(profile: Profile, regs: dict[int, int], *, support: SupportLevel | None = None,
@@ -57,10 +66,10 @@ def entry_of(profile: Profile, regs: dict[int, int], *, support: SupportLevel | 
     ctx = make_ctx(profile, support=support)
     responses = {b.key: tuple(regs.get(a, 0) for a in range(b.start, b.start + b.count))
                  for b in (*profile.identity.blocks, *profile.blocks)}
-    decoded = ctx.engine.decode(profile, responses)
+    decoded = decode(profile, responses)
     identity = Identity.of(decoded.identity)
-    link = link or SerialLink(1, port=BY_ID)
-    data = entry_data(link, TRANSPORTS[link.transport], identity, profile.family_id,
+    link = link or serial_link(1, port=BY_ID)
+    data = entry_data(link, identity, profile.family_id,
                       profile.id if profile_id == "" else profile_id,
                       InstallFacts(has_pv=True))
     view = parse_entry(data, identity.serial, TRANSPORTS)
@@ -68,7 +77,7 @@ def entry_of(profile: Profile, regs: dict[int, int], *, support: SupportLevel | 
     state = make_state(profile, link=LinkState(LinkKind.UP), values=decoded.values, settings=decoded.settings,
                        status=decoded.status, identity_values=decoded.identity,
                        blocks={b.key: BlockState(BlockKind.WAITING, ok_mono=START.mono - 2) for b in profile.blocks},
-                       requests=(RequestRecord(START.mono, {"fc": 3, "address": 201, "count": 34}, "ok", None, 120),),
+                       requests=(RequestRecord(START.mono, ReadRegisters(201, 34), "ok", None, 120),),
                        budget=Budget((START.wall - 60,)))
     state = replace(state, identity=replace(state.identity, kind=IdentityKind.CONFIRMED, expected=identity))
     return (make_snapshot(state), view, data, defaults(profile, InstallFacts(has_pv=True)),
@@ -94,8 +103,9 @@ def test_every_section_of_a_loaded_entry(shipped: dict[str, Profile]) -> None:
     assert [s["id"] for s in found["profile"]["sources"]] == [s.id for s in profile.sources]
     assert found["identity"]["kind"] == "confirmed" and found["identity"]["expected"]["serial"] == view.identity.serial
     assert found["link"]["kind"] == "up" and found["link"]["endpoint"] == ENDPOINT
-    assert found["link"]["requests"] == [{"at_mono": START.mono, "fc": 3, "address": 201, "count": 34, "result": "ok",
-                                          "code": None, "latency_ms": 120}]
+    assert found["link"]["requests"] == [{"at_mono": START.mono,
+                                          "request": {"type": "ReadRegisters", "address": 201, "count": 34},
+                                          "result": "ok", "code": None, "latency_ms": 120}]
     assert found["blocks"]["live"] == {"state": "waiting", "fresh": True, "failures": 0, "last_error": None,
                                        "age_s": 2.0}
     assert found["values"]["values"]["grid_voltage"] == 221.5 and found["values"]["settings"]["ac_input_range"] == 1
@@ -140,9 +150,10 @@ def test_the_support_reason_of_a_family_view(shipped: dict[str, Profile], profil
                                                      for fixture in fixtures_of(shipped_profile(profile_id))])
 def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixture: str, gateway: bool) -> None:
     """Every profile on each of its fixtures: the serial shows its last 4 everywhere (title and identity too), the
-    serial registers are zeroed, the host is hidden, a by-id port keeps its ends, and user ids are dropped."""
+    serial's block of the raw dump is blanked whole, the host is hidden, a by-id port keeps its ends, and user ids
+    are dropped."""
     profile = shipped[profile_id]
-    link = RtuOverTcpLink(1, host="gateway.home.example", tcp_port=8899) if gateway else None
+    link = rtu_over_tcp_link(1, host="gateway.home.example", tcp_port=8899) if gateway else None
     snap, view, data, options, raw, ctx = entry_of(profile, fixture_regs(fixture), link=link)
     serial = view.identity.serial
     found = diagnostics.build_diagnostics(snap, view, data, options, raw, ctx, (ISSUE,), ENDPOINT)
@@ -153,14 +164,10 @@ def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixtur
     assert serial not in text and f"…{serial[-4:]}" in text and "abc123" not in text and "user_id" not in text
     redacted = diagnostics.redact(found, PRIVATE)
     assert redacted["title"] == f"Inverter …{serial[-4:]}"
-    at = profile.identity.fields[SERIAL].at
-    first, count = at.address, at.words
-    block = next(b for b in profile.identity.blocks if b.start <= first < b.start + b.count)
-    zeroed = redacted["raw"][block.key][first - block.start: first - block.start + count]
-    assert zeroed == [0] * count and ascii_text(zeroed) == ""
-    assert ascii_text(raw[block.key][first - block.start: first - block.start + count]) == serial
-    other = next(b for b in profile.blocks if b.key != block.key)
-    assert redacted["raw"][other.key] == raw[other.key]
+    held = profile.identity.fields[SERIAL].block
+    assert redacted["raw"][held] == "**REDACTED**" and ascii_text(words(profile, fixture_regs(fixture))[held]) == serial
+    other = next(b for b in profile.blocks if b.key != held)
+    assert redacted["raw"][other.key] == list(raw[other.key])
     if link is None:
         assert redacted["entry"]["data"]["port"] == "/dev/serial/…-port0"
     else:

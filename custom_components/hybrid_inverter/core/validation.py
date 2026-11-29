@@ -2,7 +2,9 @@
 
 V1 is the shape check of the loader. Each rule group yields `(rule, path, what)` problems of one profile, read on the
 built `Profile` and, where the built profile no longer shows it, on the null-free document; `catalogue_problems`
-holds the rules across documents. The rules here hold for every engine; each engine adds its own (Engine.problems).
+holds the rules across documents. The rules here hold for every engine, read through what its blocks and locations
+say of themselves; each engine adds its own (Engine.problems), and each transport judges its link defaults
+(Transport.accepts).
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import string
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from .blocks import holders
 from .canon import CANON, IDENTITY_FIELDS, SERIAL, Canon
 from .engine import Engine, Problem
 from .expr import derive_bounds, keys
@@ -56,8 +59,8 @@ def _unlike_canon(canon: Canon, has_enum: bool, setting: bool) -> bool:
     return canon.platform != Platform.SENSOR or (enum_differs and (not setting or canon.device_class == "enum"))
 
 
-def _blocks_and_locations(p: Profile, engine: Engine) -> Iterator[Problem]:
-    """V1 cadences and V3: block keys used once, every location inside exactly one block (the engine's holders)."""
+def _blocks_and_locations(p: Profile) -> Iterator[Problem]:
+    """V1 cadences and V3: block keys used once, every location inside exactly one block of its group."""
     every, cadences = list(p.every_block), (Cadence.LIVE, Cadence.STATUS, Cadence.SETTINGS)
     yield from (("V1", f"blocks.{b.key}.cadence", "must be " + ", ".join(cadences)) for b in p.blocks
                 if b.cadence not in cadences)
@@ -69,11 +72,11 @@ def _blocks_and_locations(p: Profile, engine: Engine) -> Iterator[Problem]:
                *((f"status_words.{w.key}", w.at, p.blocks) for w in p.status),
                *((f"identity.fields.{k}", f.at, p.identity.blocks) for k, f in p.identity.fields.items())]
     for path, at, blocks in located:
-        if len(found := engine.holders(at, blocks)) != 1:
+        if len(found := holders(at, blocks)) != 1:
             yield "V3", path, "lies inside " + (", ".join(found) if found else "no block")
 
 
-def _enums(p: Profile, d: Mapping[str, Any], engine: Engine) -> Iterator[Problem]:
+def _enums(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
     """V4: enums, the specials of settings, flags, status bits and the warnings ignored without PV."""
     for name, table in p.enums.items():
         slugs = list(table.slugs)
@@ -101,7 +104,7 @@ def _enums(p: Profile, d: Mapping[str, Any], engine: Engine) -> Iterator[Problem
             yield "V4", f"flags.{flag.key}", "needs an enum channel and one of its slugs"
     for word in p.status:
         first = 1 if word.numbering == Numbering.ONE_BASED else 0
-        last = first + engine.bits(word.at) - 1
+        last = first + word.at.width - 1
         bits, names = [bit for bit, _ in word.bits], [key for _, key in word.bits]
         if word.key not in ("fault", "warning") or _twice(bits) or _twice(names) or any(not first <= b <= last
                                                                                          for b in bits):
@@ -190,15 +193,15 @@ def _naming(p: Profile) -> Iterator[Problem]:
             yield "V9", f"naming.{name}", "holds a lowercase word: naming is codes, units and names, never translated"
 
 
-def _identity_plan(p: Profile, d: Mapping[str, Any], engine: Engine) -> Iterator[Problem]:
+def _identity_plan(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
     """V10: the identity plan, its fallbacks and the match; V1: the serial pattern and a model's declared support."""
     plan = p.identity
     serial = plan.fields.get(SERIAL)
-    if serial is None or not engine.is_text(serial.at):
+    if serial is None or not serial.at.text:
         yield "V10", f"identity.fields.{SERIAL}", "the serial is a text identity field"
     yield from (("V10", f"identity.fields.{name}", "is no identity field name: " + ", ".join(IDENTITY_FIELDS))
                 for name in plan.fields if name not in IDENTITY_FIELDS)
-    numeric = {name for name, field in plan.fields.items() if not engine.is_text(field.at)}
+    numeric = {name for name, field in plan.fields.items() if not field.at.text}
     for name in ("empty_fields", "match_fields"):
         if not getattr(plan, name) or not set(getattr(plan, name)) <= numeric - {SERIAL}:
             yield "V10", f"identity.{name}", "must list numeric identity fields other than the serial"
@@ -216,22 +219,18 @@ def _identity_plan(p: Profile, d: Mapping[str, Any], engine: Engine) -> Iterator
         yield "V1", "document.support", "a model declares full, monitor or experimental"
 
 
-def _within(value: int, limits: tuple[int, int]) -> bool:
-    return limits[0] <= value <= limits[1]
-
-
 def _link_and_timing(p: Profile, d: Mapping[str, Any], own: Mapping[str, Any] | None, engine: Engine,
-                     extensions: Extensions) -> Iterator[Problem]:
-    """V1 the link defaults each listed transport reads, the transports' engine, exception codes and nominal raws;
-    V11 link timing from families only; V12 the verify deadline; V13 slow slots."""
-    link, t, transports = p.link, p.timing, extensions.transports
+                     extensions: Extensions[Any]) -> Iterator[Problem]:
+    """V1 the transports, the link defaults each listed transport reads and their engine, exception codes and nominal
+    raws; V11 link timing from families only; V12 the verify deadline; V13 slow slots."""
+    t, transports = p.timing, extensions.transports
     listed = [transports[kind] for kind in sorted(p.transports) if kind in transports]
-    ports = {kind for kind, transport in transports.items() if transport.takes_port}
-    if (not p.transports or not all(transport.accepts(link) for transport in listed)
-            or set(d["link"].get("tcp_ports", {})) - ports or not all(_within(port, (1, 65_535))
-                                                                   for port in link.ports.values())):
-        yield "V1", "link", "needs a known parity, a unit id an RTU line can address, line settings and TCP ports " \
-                            "within the entry's limits, and a transport"
+    if not p.transports:
+        yield "V1", "transports", "lists no transport"
+    yield from (("V1", "link", f"the link defaults do not suit {transport.kind}") for transport in listed
+                if not transport.accepts(p.link))
+    if set(d["link"].get("tcp_ports", {})) - {transport.kind for transport in listed if transport.takes_port}:
+        yield "V1", "link.tcp_ports", "names a transport the family does not list, or one that takes no port"
     yield from (("V1", "transports", f"{transport.kind} does not carry the engine {engine.kind}")
                 for transport in listed if not transport.carries(engine))
     # isdecimal, not isdigit: int() refuses digits such as «²», and the catalogue builds only the keys it takes
@@ -281,20 +280,20 @@ def _grid_and_energy(p: Profile) -> Iterator[Problem]:
 
 
 def profile_problems(profile: Profile, document: Mapping[str, Any], own: Mapping[str, Any] | None,
-                     engine: Engine, extensions: Extensions) -> Iterator[Problem]:
+                     engine: Engine, extensions: Extensions[Any]) -> Iterator[Problem]:
     """Every problem of the rules V2-V14 and V17 on one built profile and its null-free document (`own`: a model's),
     then the engine's own."""
     yield from _keys(profile, document)
-    yield from _blocks_and_locations(profile, engine)
-    yield from _enums(profile, document, engine)
+    yield from _blocks_and_locations(profile)
+    yield from _enums(profile, document)
     yield from _writes(profile, document, own)
     yield from _canaries(profile)
     yield from _rule_ids(profile, document)
     yield from _naming(profile)
-    yield from _identity_plan(profile, document, engine)
+    yield from _identity_plan(profile, document)
     yield from _link_and_timing(profile, document, own, engine, extensions)
     yield from _grid_and_energy(profile)
-    yield from engine.problems(profile)
+    yield from engine.problems(profile, document)
 
 
 def catalogue_problems(views: list[Profile], models: list[Profile]) -> list[str]:

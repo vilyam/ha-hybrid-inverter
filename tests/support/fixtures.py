@@ -12,7 +12,6 @@ from functools import cache
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
 from custom_components.hybrid_inverter.core.effects import Response
-from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS
 from custom_components.hybrid_inverter.core.identity import classify, resolve
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile
 from custom_components.hybrid_inverter.core.state import Identity, ReadingKind
@@ -55,7 +54,7 @@ def responses(profile: Profile, fixture: str) -> dict[str, Response]:
 def identity_of(fixture: str) -> tuple[str, Identity] | None:
     """The fixture's family and identity as the probe reads them: the first family in probe order reading VALID."""
     for family in sorted(shipped_catalogue().families.values(), key=lambda f: f.probe_order):
-        reading = classify(responses(family, fixture), family, MODBUS_BLOCKS)
+        reading = classify(responses(family, fixture), family)
         if reading.kind == ReadingKind.VALID and reading.identity is not None:
             return family.id, reading.identity
     return None

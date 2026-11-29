@@ -14,6 +14,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Literal
 
+from .blocks import decode, plan
 from .budget import budget_consume, budget_prune, spacing_until
 from .effects import (AwaitDeviceLock, AwaitUntil, AwaitWriteLock, CallerCancelled, Check, Decoded, DeviceLocked,
                       Effect, Persist, PlannedRequest, Shutdown, SlotReady, Transact, TxFailed, TxOk, WriteInput,
@@ -82,7 +83,7 @@ def _key(ws: WriteState) -> str:
 def _read(e: WriteEvent, c: WriteCtx) -> Decoded:
     """What a read reply decodes to: the setting's block, and for the pre-read every block of its lead."""
     result = e.input
-    return c.runtime.engine.decode(c.runtime.profile, {r.key: r.response for r in (*result.lead, result)})
+    return decode(c.runtime.profile, {r.key: r.response for r in (*result.lead, result)})
 
 
 def _decoded(e: WriteEvent, c: WriteCtx) -> Mapping[str, int]:
@@ -95,7 +96,8 @@ def _meaning(e: WriteEvent, c: WriteCtx) -> RejectMeaning:
 
 
 def _read_for(ws: WriteState, c: WriteCtx) -> PlannedRequest:
-    return c.runtime.engine.read_for(c.runtime.profile, _key(ws))
+    profile = c.runtime.profile
+    return plan(profile, (profile.settings[_key(ws)].block,))[0]
 
 
 def _next_read(e: WriteEvent, c: WriteCtx) -> float:
@@ -174,7 +176,7 @@ def _w4(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
 def _w5(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
     """The pre-read: the blocks admission judges (a mode rule's live block first), then the setting's own block."""
     profile = c.runtime.profile
-    lead = c.runtime.engine.plan(profile, admission_blocks(profile, _key(ws))[:-1])
+    lead = plan(profile, admission_blocks(profile, _key(ws))[:-1])
     return _to(ws, WritePhase.PRE_READING, pending=Transact(_read_for(ws, c), lead=lead))
 
 
@@ -187,12 +189,13 @@ def _w7(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
 
 
 def _w8(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
-    """The commit: the old value from the pre-read, then the FC16 of the raw encoded at arrival, in this session."""
+    """The commit: the old value from the pre-read, then the write of the raw encoded at arrival, in this session; the
+    setting's location makes the request from the pre-read reply of its own block."""
     fresh, key = _decoded(e, c), _key(ws)
-    fc16 = replace(_read_for(ws, c), key=f"write:{key}",
-                   request=c.runtime.engine.encode_write(c.runtime.profile, key, ws.raw))
+    spec = c.runtime.profile.settings[key]
+    sent = replace(_read_for(ws, c), key=f"write:{key}", request=spec.at.write(ws.raw, spec.scale, e.input.response))
     return _to(ws, WritePhase.SENDING, fresh=fresh, old=fresh.get(key), committed=True, session=c.epoch,
-               pending=Transact(fc16, session=c.epoch))
+               pending=Transact(sent, session=c.epoch))
 
 
 def _w9(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-from .profile import Block
+from .engine import Block
 from .state import Ctx, DeviceState, IdentityKind, LinkKind
 from .types import Cadence, Category, Instant, Platform
 
