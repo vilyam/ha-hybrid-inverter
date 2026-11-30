@@ -2,7 +2,10 @@
 
 All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a release tag equals its version.
 
-## [Unreleased]
+## [0.6.0] - 2026-11-30
+
+A beta update: inverters with the vendor's Wi-Fi collector connect without a cable, and the integration is now built
+as a core with protocols and connections that plug into it, ready for the next protocols.
 
 ### Features
 
@@ -17,7 +20,7 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
 - **Diagnostics.** A request of the diagnostics ring shows its type and its fields (`"request": {"type":
   "ReadRegisters", "address": 201, "count": 34}`); the raw dump shows the serial's block as `**REDACTED**` instead of
   zeroed registers; the endpoint's timing has names (`timeout_s`, `spacing_s`). The settings export gives a setting's
-  location as `"at"`, its engine's own location fields (Modbus: address, codec, words, low).
+  location as `"at"`, its protocol's own location fields (Modbus: address, codec, words, low).
 - **Serial line.** The form and the entry take 7 or 8 data bits, the ones Home Assistant's Modbus library takes.
 - **Texts.** The setup's «device refused the request» message no longer assumes Modbus, and the collector form calls
   its unit the inverter's address.
@@ -27,21 +30,19 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
 - A `socket://` typed into the serial port with an unusable host now shows «invalid address» instead of failing to
   connect, as the RTU-over-TCP form does.
 
-### For contributors
+### Architecture
 
-- **Engines and transports are extension points.** A device protocol is a stateless `Engine` under `engines/`
-  whose own values know themselves: a `Block` its request and how to read its reply, a `Location` what it holds and
-  how it is written (from the fresh reply of its block, so a paired setter works). The core plans, judges and
-  decodes every engine's replies once (`core/blocks.py`). A way to reach an inverter is a `Link`, whose field facts
-  give its form and its entry data, and a `Connector` under `transports/`. Both are registered once in
-  `extensions.py` and injected into the core, which names neither: a text protocol such as PI30 or PI18 is a new
-  engine package and one line there, which `tests/contracts/test_extension_points.py` proves with a toy protocol
-  (DEVELOPING §2.4). Entries, profiles and translations keep their keys.
-- V1 judges a family's link defaults by each listed transport's own field limits and names the transport they do not
-  suit, and `link.tcp_ports` may name only listed transports that take a port.
-- The link timing is a named `LinkTiming`; `CodecPort` alone turns an engine's refusals and garbage into `PortError`s;
-  `Frames.size` reads the received bytes alone; the transports' translation paths are `core.i18n`'s.
-- CI type-checks the contract and every engine and transport with mypy (`[tool.mypy]` in `pyproject.toml`).
+- **Protocols and connections plug into the core.** A device protocol is an engine under `engines/` (Modbus holding
+  registers is the first): it reads its own part of the profile documents and builds its protocol's requests and
+  writes, and its blocks read the replies, so the core plans, checks and decodes every protocol's data the same way.
+  A way to reach an inverter is a transport under `transports/` (serial, RTU over TCP, Modbus TCP, the Wi-Fi
+  collector): its link states each field once, which gives the setup form, the stored entry and the family defaults
+  it takes. Both are registered in `extensions.py`, so a new protocol (PI30 and PI18 are next) or a new connection
+  is a new package and one line there; the test suite proves it with a protocol of the PI30 kind that only the tests
+  define (DEVELOPING §2.4). Stored entries, profiles and translations keep their keys.
+- **Profile checks.** V1 names the transport whose link defaults do not suit a family, by that transport's own
+  limits, and a family's `link.tcp_ports` names only transports it lists.
+- **Type checks in CI.** The core's contract and every engine and transport are type-checked with mypy.
 
 ## [0.5.0] - 2026-11-29
 
@@ -109,4 +110,5 @@ The full matrix is in [docs/support-matrix.md](docs/support-matrix.md).
 - Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet.
 - More in the README: [Known limitations](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#known-limitations).
 
+[0.6.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.6.0
 [0.5.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.5.0
