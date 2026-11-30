@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.hybrid_inverter.core.canon import SERIAL
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_words
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg, ascii_words
 from tests.support.fixtures import shipped_catalogue
 
 from . import ROOT, SKIP_DIRS, walk
@@ -296,7 +296,9 @@ def test_every_plant_is_found(plaintext: tuple[list[str], str], key: bytes, tmp_
     plant("tools/plant_registers_hex.py", "REGS = [%s]\n" % ", ".join(f"0x{reg:04X}" for reg in regs))
     plant("tools/plant_registers_swapped.py", f"REGS = {swapped}\n")
     plant("docs/plant_registers_words.md", "dump: " + " ".join(f"{reg:04x}" for reg in regs) + "\n")
-    serials = {fid: f.identity.fields[SERIAL].at for fid, f in shipped_catalogue().families.items()}
+    # the serials read from registers; a text fixture holds its serial as plain text, which the plants above cover
+    serials = {fid: at for fid, f in shipped_catalogue().families.items()
+               if isinstance(at := f.identity.fields[SERIAL].at, Reg)}
     first = min(at.address for at in serials.values() if at.address)          # an address that is no index
     plant("tools/plant_register_dict.py", "IMAGE = {%s}\n" % ", ".join(f"{first + i}: {r}" for i, r in enumerate(regs)))
     for family, at in serials.items():

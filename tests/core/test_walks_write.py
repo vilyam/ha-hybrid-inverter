@@ -31,6 +31,7 @@ from tests.core.test_guard import KEY, ask, ready_ctx, ready_state
 from tests.core.test_write import WRITTEN, Reply, Run
 from tests.support.builders import START, make_wctx
 from tests.support.fake_clock import FakeClock
+from tests.support.mini_profile import MINI_PROFILE
 from custom_components.hybrid_inverter.core.blocks import plan as plan_reads
 
 PRE_READS: tuple[Reply, ...] = (None, WRITTEN, {202: 250}, LinkError.TIMEOUT)
@@ -234,17 +235,17 @@ def walk(step: Step, ctx: Ctx) -> Walk:
     return found
 
 
-# per transport: the paths without a change or a lifecycle event (4 pre-read outcomes, 6 FC16 outcomes and the
-# read-back trees the 5.0 s deadline leaves), and every distinct execution (a path ended by a cancellation is one
-# execution whatever would have followed). With the 2.5 s link timeout of the TCP kinds a failed read-back ends at
-# 2.8 s at the earliest and another could not end before the deadline, so W19 never happens there.
+# per transport the mini profile lists: the paths without a change or a lifecycle event (4 pre-read outcomes, 6 FC16
+# outcomes and the read-back trees the 5.0 s deadline leaves), and every distinct execution (a path ended by a
+# cancellation is one execution whatever would have followed). With the 2.5 s link timeout of the TCP kinds a failed
+# read-back ends at 2.8 s at the earliest and another could not end before the deadline, so W19 never happens there.
 EXPECTED = {SERIAL.kind: (31, 2_674, frozenset()),
             RTU_OVER_TCP.kind: (23, 1_727, frozenset({"W19"})),
             MODBUS_TCP.kind: (23, 1_727, frozenset({"W19"})),
             COLLECTOR.kind: (23, 1_727, frozenset({"W19"}))}
 
 
-@pytest.mark.parametrize("transport", list(TRANSPORTS), ids=str)
+@pytest.mark.parametrize("transport", [kind for kind in TRANSPORTS if kind in MINI_PROFILE.transports], ids=str)
 def test_every_path_with_every_cancellation_and_change_ends_in_one_sound_verdict(transport: str) -> None:
     found = walk(write.write_step, ready_ctx(transport=transport))
     assert not found.problems, f"{len(found.problems)} problems, e.g.\n" + "\n".join(found.problems[:10])

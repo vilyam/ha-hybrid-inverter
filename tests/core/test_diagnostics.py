@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
@@ -15,7 +16,6 @@ from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import diagnostics
 from custom_components.hybrid_inverter.core.canon import SERIAL
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ascii_text
 from custom_components.hybrid_inverter.core.entry import entry_data, parse_entry
 from custom_components.hybrid_inverter.core.issues import IssueSpec
 from custom_components.hybrid_inverter.core.options import defaults
@@ -24,11 +24,11 @@ from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState,
                                                           InstallFacts, LinkKind, LinkState, RequestRecord)
 from custom_components.hybrid_inverter.core.types import IssueKind, LinkError, SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
-from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
-from tests.support.fixtures import fixtures_of, shipped_ids, shipped_profile
+from tests.support.builders import START, make_ctx, make_snapshot, make_state
+from tests.support.fixtures import fixtures_of, responses, shipped_ids, shipped_profile
 from tests.support.links import rtu_over_tcp_link, serial_link
 from custom_components.hybrid_inverter.core.blocks import decode
-from custom_components.hybrid_inverter.core.effects import TxFailed, TxOk, TxResult
+from custom_components.hybrid_inverter.core.effects import Response, TxFailed, TxOk, TxResult
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
@@ -48,24 +48,16 @@ def every_block(profile: Profile):
     return (*profile.identity.blocks, *profile.blocks, *profile.probe_blocks)
 
 
-def words(profile: Profile, regs: dict[int, int]) -> dict[str, list[int]]:
-    """Each block's registers in a register image."""
-    return {b.key: [regs.get(a, 0) for a in range(b.start, b.start + b.count)] for b in every_block(profile)}
+def raw_dump(profile: Profile, replies: Mapping[str, Response]) -> dict[str, TxResult]:
+    """The shell's raw dump of a unit's replies: each block's result."""
+    return {b.key: TxOk(b.key, b.request(), replies[b.key], START, 0.0) for b in every_block(profile)}
 
 
-def raw_dump(profile: Profile, regs: dict[int, int]) -> dict[str, TxResult]:
-    """The shell's raw dump of a register image: each block's result."""
-    return {key: TxOk(key, ReadRegisters(0, len(found)), tuple(found), START, 0.0)
-            for key, found in words(profile, regs).items()}
-
-
-def entry_of(profile: Profile, regs: dict[int, int], *, support: SupportLevel | None = None,
+def entry_of(profile: Profile, replies: Mapping[str, Response], *, support: SupportLevel | None = None,
              link: Link | None = None, profile_id: str | None = ""):
-    """(snapshot, view, data, options, raw, ctx) of a loaded entry on a fixture image."""
+    """(snapshot, view, data, options, raw, ctx) of a loaded entry on a unit's replies to every block."""
     ctx = make_ctx(profile, support=support)
-    responses = {b.key: tuple(regs.get(a, 0) for a in range(b.start, b.start + b.count))
-                 for b in (*profile.identity.blocks, *profile.blocks)}
-    decoded = decode(profile, responses)
+    decoded = decode(profile, replies)
     identity = Identity.of(decoded.identity)
     link = link or serial_link(1, port=BY_ID)
     data = entry_data(link, identity, profile.family_id,
@@ -80,7 +72,7 @@ def entry_of(profile: Profile, regs: dict[int, int], *, support: SupportLevel | 
                        budget=Budget((START.wall - 60,)))
     state = replace(state, identity=replace(state.identity, kind=IdentityKind.CONFIRMED, expected=identity))
     return (make_snapshot(state), view, data, defaults(profile, InstallFacts(has_pv=True)),
-            raw_dump(profile, regs), ctx)
+            raw_dump(profile, replies), ctx)
 
 
 ISSUE = IssueSpec("link_down_E1", IssueKind.LINK_DOWN, "link_down_no_answer", False, "warning",
@@ -91,7 +83,7 @@ ENDPOINT = {"quiet_until_mono": 0.0, "epoch": 2, "last_reply_mono": START.mono, 
 def test_every_section_of_a_loaded_entry(shipped: dict[str, Profile]) -> None:
     """entry, profile, identity, link, blocks, values, grid, energy, writes, issues and raw, all JSON."""
     profile = shipped["anl_4200t_24l_w"]
-    snap, view, data, options, raw, ctx = entry_of(profile, fixture_regs("smg_m1"))
+    snap, view, data, options, raw, ctx = entry_of(profile, responses(profile, "smg_m1"))
     found = diagnostics.build_diagnostics(snap, view, data, options, raw, ctx, (ISSUE,), ENDPOINT)
     assert set(found) == SECTIONS and json.loads(json.dumps(found)) == found
     assert found["entry"] == {"data": data, "options": options}
@@ -120,7 +112,7 @@ def test_every_section_of_a_loaded_entry(shipped: dict[str, Profile]) -> None:
 def test_a_not_loaded_entry_gives_its_entry_and_stored_identity(shipped: dict[str, Profile]) -> None:
     """No runtime: the entry and the stored identity only, with no raw dump; the same without a parsed view."""
     profile = shipped["anj_4000w_24v_p1"]
-    _, view, data, options, _, _ = entry_of(profile, fixture_regs("smg_m2"))
+    _, view, data, options, _, _ = entry_of(profile, responses(profile, "smg_m2"))
     found = diagnostics.build_diagnostics(None, view, data, options, None, None, (), None)
     assert found == {"entry": {"data": data, "options": options}, "identity": {"stored": data["identity"]}}
     assert data["identity"]["serial"] == view.identity.serial
@@ -136,10 +128,10 @@ def test_the_support_reason_of_a_family_view(shipped: dict[str, Profile], profil
                                              pin: str | None, variant: int | None, reason: str) -> None:
     """A family view's reason is its fallback for the stored identity, as setup resolved it (DEVELOPING §4.6)."""
     profile = shipped[profile_id]
-    regs = dict(fixture_regs("smg_m1" if profile_id.startswith("smg") else "cvte_6k5"))
-    if variant is not None:
-        regs[184] = variant
-    snap, view, data, options, raw, ctx = entry_of(profile, regs, support=support, profile_id=pin)
+    replies = responses(profile, "smg_m1" if profile_id.startswith("smg") else "cvte_6k5")
+    if variant is not None:                                      # SMG's layout block holds the variant alone
+        replies[profile.identity.fields["variant"].block] = (variant,)
+    snap, view, data, options, raw, ctx = entry_of(profile, replies, support=support, profile_id=pin)
     found = diagnostics.build_diagnostics(snap, view, data, options, raw, ctx, (), None)
     assert (found["profile"]["support"], found["profile"]["reason"]) == (str(support), reason)
 
@@ -152,8 +144,9 @@ def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixtur
     serial's block of the raw dump is blanked whole, the host is hidden, a by-id port keeps its ends, and user ids
     are dropped."""
     profile = shipped[profile_id]
+    replies = responses(profile, fixture)
     link = rtu_over_tcp_link(1, host="gateway.home.example", tcp_port=8899) if gateway else None
-    snap, view, data, options, raw, ctx = entry_of(profile, fixture_regs(fixture), link=link)
+    snap, view, data, options, raw, ctx = entry_of(profile, replies, link=link)
     serial = view.identity.serial
     found = diagnostics.build_diagnostics(snap, view, data, options, raw, ctx, (ISSUE,), ENDPOINT)
     found["title"] = f"Inverter {serial}"                          # the glue may add the entry's title and ids
@@ -164,9 +157,9 @@ def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixtur
     redacted = diagnostics.redact(found, PRIVATE)
     assert redacted["title"] == f"Inverter …{serial[-4:]}"
     held = profile.identity.fields[SERIAL].block
-    assert redacted["raw"][held] == "**REDACTED**" and ascii_text(words(profile, fixture_regs(fixture))[held]) == serial
+    assert redacted["raw"][held] == "**REDACTED**" and decode(profile, {held: replies[held]}).identity[SERIAL] == serial
     other = next(b for b in profile.blocks if b.key != held)
-    assert redacted["raw"][other.key] == words(profile, fixture_regs(fixture))[other.key]
+    assert redacted["raw"][other.key] == list(replies[other.key])
     if link is None:
         assert redacted["entry"]["data"]["port"] == "/dev/serial/…-port0"
     else:

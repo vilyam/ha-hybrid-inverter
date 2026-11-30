@@ -15,7 +15,9 @@ import pytest
 
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
+from custom_components.hybrid_inverter.core.profile import Catalogue, Profile
 from custom_components.hybrid_inverter.core.types import SupportLevel
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,13 +39,19 @@ def _load(name: str) -> ModuleType:
     return module
 
 
+def _covered(catalogue: Catalogue) -> list[Profile]:
+    """The models V16 covers: the full ones whose identity fields are registers (register research cannot hold
+    another protocol's model)."""
+    return [model for model in catalogue.models.values() if model.support == SupportLevel.FULL
+            and all(isinstance(field.at, Reg) for field in model.identity.fields.values())]
+
+
 def _research() -> list[dict[str, Any]]:
-    """A synthetic research record per full model, written from the shipped profiles (a test of the comparison)."""
+    """A synthetic research record per model V16 covers, written from the shipped profiles (a test of the
+    comparison)."""
     catalogue = build_catalogue(read_profile_documents(PROFILES), EXTENSIONS)
     records = []
-    for model in catalogue.models.values():
-        if model.support != SupportLevel.FULL:
-            continue
+    for model in _covered(catalogue):
         matcher = {f"reg_{model.identity.fields[name].at.address}_{name}": sorted(values)
                    for name, values in model.match.items()}
         settings = [{"address": s.at.address, "write_function": 16 if s.write else None,
@@ -84,7 +92,8 @@ def test_validate_with_research(tmp_path: Path) -> None:
 
 
 def test_v16_needs_a_record_for_every_full_model() -> None:
-    """A full model without a research record of its identity is a problem; an experimental one needs none."""
+    """A full register model without a research record of its identity is a problem; an experimental one needs
+    none."""
     tool = _load("validate_profiles")
     catalogue = build_catalogue(read_profile_documents(PROFILES), EXTENSIONS)
     records = _research()
@@ -93,8 +102,8 @@ def test_v16_needs_a_record_for_every_full_model() -> None:
     for record in shifted:
         matcher = record["identity"]["matcher"]
         record["identity"]["matcher"] = {key: [v + 1 for v in values] for key, values in matcher.items()}
-    full = sorted(model.id for model in catalogue.models.values() if model.support == SupportLevel.FULL)
-    assert full                                    # every full model of the catalogue, a contributed one included
+    full = sorted(model.id for model in _covered(catalogue))
+    assert full                                    # every full register model, a contributed one included
     assert sorted(tool.research_problems(catalogue, shifted)) == [
         f"{model_id}: V16 no research record has this model's identity" for model_id in full]
 

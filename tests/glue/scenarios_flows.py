@@ -58,8 +58,10 @@ from custom_components.hybrid_inverter.core.persist import to_json
 from custom_components.hybrid_inverter.core.profile import Catalogue, CatalogueError, Profile
 from custom_components.hybrid_inverter.core.state import (Budget, Identity, InstallFacts, LockKind, LockState,
                                                           ReadingKind, WriteRecord)
-from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, FlowError, Instant, LockReason,
-                                                          SupportLevel, Verdict)
+from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, FlowError, Instant, LinkError,
+                                                          LockReason, SupportLevel, Verdict)
+from custom_components.hybrid_inverter.core.effects import PortError, Request, Response
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.runtime import InverterRuntime, live_runtime
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from custom_components.hybrid_inverter.shell.clock import SystemClock
@@ -150,7 +152,8 @@ class FakeModbus:
 
     def collector_open(self, link: Link, engine: Any, host: Any, timing: LinkTiming) -> Any:
         """`Collector.open`: the collector's device as an in-memory unit behind its listener port, held through the
-        host as a Modbus unit would be (an entry's until it unloads, a probe's for the context)."""
+        host as a Modbus unit would be (an entry's until it unloads, a probe's for the context); the unit ignores what
+        is no register request, so another protocol's query times out."""
         return self._collector_port(link, host, timing)
 
     async def collector_discover(self, host: Any, defaults: Mapping[str, Any]) -> tuple[str, ...]:
@@ -162,7 +165,18 @@ class FakeModbus:
     async def _collector_port(self, link: Link, host: Any, timing: LinkTiming) -> AsyncIterator[Any]:
         assert isinstance(link, CollectorLink)
         async with host.modbus_unit(_params(link), link.device_id) as unit:
-            yield UnitPort(unit, timing)
+            yield _CollectorPort(unit, timing)
+
+
+class _CollectorPort(UnitPort):
+    """A Modbus unit behind the bench's collector: it answers register requests only and ignores any other, as a
+    Modbus inverter ignores a text protocol's bytes, so such a request times out instead of failing as unmapped."""
+
+    async def transact(self, request: Request) -> Response:
+        """The unit's answer to a register read or write; a timeout for any other request."""
+        if not isinstance(request, ReadRegisters | WriteRegisters):
+            raise PortError(LinkError.TIMEOUT)
+        return await super().transact(request)
 
 
 @dataclass(frozen=True)
@@ -966,9 +980,10 @@ async def config_every_probe_diagnosis(bench: Bench) -> None:
         link, values = _case(transport, device_id)
         unit = bench.modbus.unit(link)
         for family in catalogue().families.values():               # the first SMG block answers, nothing else
-            for block in family.identity.blocks:
-                if block.start != _SMG_FIRST_BLOCK:
-                    unit.fail_read(block.start, failure)
+            for block in family.identity.blocks:                   # (another protocol's query times out anyway)
+                request = block.request()
+                if isinstance(request, ReadRegisters) and request.address != _SMG_FIRST_BLOCK:
+                    unit.fail_read(request.address, failure)
         assert (await _diagnosis(bench, transport, values))[0] == flow_error_key(expected), (failure, transport)
     assert not bench.modbus.writes
 

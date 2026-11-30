@@ -1,14 +1,17 @@
 """The schedule simulation (V13) and the read-path test helpers it is built from.
 
 - `simulate(profile, live_s, settings_s, hours)` runs the real `plan_cycle` and `reduce_cycle` on a `FakeClock`
-  against a healthy device: every reply is plausible, the identity reads as the profile's own model, and the next
-  poll starts as Home Assistant schedules it. The report says which slow blocks lost freshness in steady state and
-  how far apart their reads were.
+  against a healthy device, the unit of the profile's own fixture whatever its engine: every reply is plausible, the
+  identity reads as the profile's own model, and the next poll starts as Home Assistant schedules it. The report
+  says which slow blocks lost freshness in steady state and how far apart their reads were.
 - `run_plan` runs one plan the way the shell's `run_sequence` does (DEVELOPING §7.7): one request at a time, the
   endpoint's quiet gap honoured, the last reply stamped, an implausible reply failed, and the first abort-class
-  failure ending the sequence. It is synchronous: the device is a function of the request.
+  failure ending the sequence. It is synchronous: the device is a function of the request. A request takes
+  `request_s(profile)`: the family's healthy cycle shared by the requests a cycle may send, so a slow line pays its
+  own time.
 - `own_identity` and `identity_registers` give the identity a profile reads on its own fixture (a synthetic one for a
-  profile without a fixture, such as the mini profile) and the registers that read as it.
+  profile without a fixture, such as the mini profile) and the registers that read as it: the device of a profile
+  without a fixture.
 - `shipped_catalogue`, `shipped_profile` and `SHIPPED` come from `tests/support/fixtures.py`.
 """
 from __future__ import annotations
@@ -36,10 +39,9 @@ from custom_components.hybrid_inverter.core.types import ABORTS, QUIETS, Cadence
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from tests.support.builders import make_ctx, make_state
 from tests.support.fake_clock import FakeClock
-from tests.support.fixtures import fixtures_of, identity_of, shipped_ids
+from tests.support.fixtures import fixtures_of, identity_of, responses, shipped_ids
 from custom_components.hybrid_inverter.core.blocks import plausible as core_plausible
 
-REQUEST_S = 0.3          # one request at 9600 baud (DEVELOPING §7.3)
 HA_OFFSET_S = 0.05       # the earliest sub-second offset of HA's poll timer (HA:helpers/event.py L87)
 SHIPPED = shipped_ids()
 
@@ -71,15 +73,24 @@ class ScheduleReport:
     reads: Mapping[str, int] = field(default_factory=dict)   # per slow block: how often it was read
 
 
+def request_s(profile: Profile) -> float:
+    """What one answered request takes: the family's healthy cycle over the most requests a cycle sends (the identity
+    group, every live block and the slow slots), so a slow line pays its own time (DEVELOPING §7.3)."""
+    timing = profile.timing
+    live = sum(1 for block in profile.blocks if block.cadence == Cadence.LIVE)
+    return timing.healthy_cycle_s / (len(profile.identity.blocks) + live + timing.max_slow_per_cycle)
+
+
 def run_plan(plan: tuple[PlannedRequest, ...], device: Device, clock: FakeClock, *,
              plausible: Callable[[PlannedRequest, Response], bool], link_timeout_s: float, quiet_s: float,
-             endpoint: Endpoint) -> tuple[TxResult, ...]:
-    """Run a plan as R-SEQ does: honour the quiet gap, stamp replies, fail implausible ones, stop at an abort."""
+             per_request_s: float, endpoint: Endpoint) -> tuple[TxResult, ...]:
+    """Run a plan as R-SEQ does: honour the quiet gap, stamp replies, fail implausible ones, stop at an abort; a
+    request takes `per_request_s`, a timeout the link timeout."""
     out: list[TxResult] = []
     for planned in plan:
         clock.advance(max(0.0, endpoint.quiet_until_mono - clock.mono))
         reply = device(planned)
-        took = link_timeout_s if isinstance(reply, PortError) and reply.kind == LinkError.TIMEOUT else REQUEST_S
+        took = link_timeout_s if isinstance(reply, PortError) and reply.kind == LinkError.TIMEOUT else per_request_s
         clock.advance(took)
         at = clock.now()
         if isinstance(reply, PortError):
@@ -105,6 +116,12 @@ def image_device(registers: Mapping[int, int]) -> Device:
         assert isinstance(request, ReadRegisters)
         return tuple(registers.get(request.address + offset, 0) for offset in range(request.count))
     return answer
+
+
+def fixture_device(profile: Profile, fixture: str) -> Device:
+    """A device that answers every block of a profile as the fixture's unit does, whatever its engine."""
+    replies = responses(profile, fixture)
+    return lambda planned: replies[planned.key]
 
 
 def _serial_for(pattern: str) -> str:
@@ -150,7 +167,7 @@ def poll(state: DeviceState, ctx: Ctx, device: Device, clock: FakeClock, endpoin
     now = clock.now()
     check = plausible or partial(core_plausible, ctx.profile)
     results = run_plan(plan_cycle(state, now, ctx), device, clock, plausible=check, link_timeout_s=ctx.link_timeout_s,
-                       quiet_s=ctx.quiet_s, endpoint=endpoint)
+                       quiet_s=ctx.quiet_s, per_request_s=request_s(ctx.profile), endpoint=endpoint)
     later = clock.now()
     snapshot, effects = reduce_cycle(state, results, later, clock.local_day(later.wall), ctx, endpoint.view())
     return snapshot, effects, results
@@ -171,9 +188,10 @@ def simulate(profile: Profile, live_s: float, settings_s: float, hours: float) -
     """Poll a healthy device for `hours` of fake time; steady state begins once every slow block was read."""
     clock = FakeClock()
     ctx = make_ctx(profile, live_interval_s=int(live_s), settings_interval_s=int(settings_s))
-    expected = own_identity(profile)
+    expected, fixtures = own_identity(profile), fixtures_of(profile)
     state = make_state(profile, identity=IdentityState(IdentityKind.UNVERIFIED, expected))
-    device, endpoint = image_device(identity_registers(profile, expected)), Endpoint()
+    device = fixture_device(profile, fixtures[0]) if fixtures else image_device(identity_registers(profile, expected))
+    endpoint = Endpoint()
     slow = [block.key for block in profile.blocks if block.cadence in (Cadence.STATUS, Cadence.SETTINGS)]
     reads: dict[str, list[float]] = {key: [] for key in slow}
     starts: list[float] = []

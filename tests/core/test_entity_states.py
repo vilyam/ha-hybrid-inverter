@@ -1,15 +1,16 @@
-"""Every raw a register can hold renders a state Home Assistant accepts (DEVELOPING §5.5).
+"""Every raw a location can hold renders a state Home Assistant accepts (DEVELOPING §5.5).
 
 A sensor with a unit, a class or a precision needs a number, an enum sensor a state in its options, a binary sensor
 or a switch a bool, a select one of its options (HA:components/sensor/entity.py L575-580, L622-667); None (unknown)
-always passes. The test walks every raw of every 16-bit word of every setting and channel location (each decode
-shape once: two locations with the same codec, scale, enum and specials render alike) and every bit of every
-status word:
+always passes. The test walks every raw of every 16-bit word of every number location of a setting or channel, read
+unsigned and signed, since a location says only its width (each decode shape once: two locations with the same
+width, scale, enum and specials render alike; a text location is no number), and every bit of every status word:
 
 - a setting goes through its sensor and its control entity for every raw: a special gives None and `special`, an
   unmapped enum raw None and `raw`;
 - a channel's sensor gets every value the engine decodes from a word: the scaled number, or the enum slug or None
-  (an enum channel's raw is not in the snapshot, so it shows None alone), the engine spot-checked;
+  (an enum channel's raw is not in the snapshot, so it shows None alone), the engine spot-checked on a register
+  image (a text reply is checked by its engine's own tests and the conformance kit's fixtures);
 - a status word gives a named bit, `other` with `bit_<n>`, or `ok`.
 """
 from __future__ import annotations
@@ -27,13 +28,13 @@ import pytest
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import entities
+from custom_components.hybrid_inverter.core.engine import Location
 from custom_components.hybrid_inverter.core.profile import ChannelSpec, Profile
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.core.specs import EntitySpec, FromChannel, FromSetting, FromStatus
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, IdentityKind,
                                                           InstallFacts, LinkKind, LinkState)
 from custom_components.hybrid_inverter.core.types import ControlLevel, Numbering, Platform, SupportLevel, Value
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec, RegisterBlock
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, make_ctx, make_snapshot, make_state
 from tests.support.mini_profile import MINI_PROFILE
@@ -80,23 +81,26 @@ def _signed(word: int) -> int:
     return word - 0x10000 if word & 0x8000 else word
 
 
-def raws(at: Reg) -> Iterator[int]:
-    """Every raw a location gives for each 16-bit word (a u32: each of its two words, the other one zero)."""
-    if at.codec == Codec.S16:
-        return map(_signed, WORDS)
-    if at.codec == Codec.U32:
-        return (raw for word in WORDS for raw in (word, word << 16))
-    return iter(WORDS)
+def raws(at: Location) -> Iterator[int]:
+    """Every raw a location of its width gives for each 16-bit word, unsigned and in two's complement (a 32-bit one:
+    each of its two words, the other one zero)."""
+    top = 1 << at.width
+    for raw in (word << shift for shift in range(0, at.width, 16) for word in WORDS):
+        yield raw
+        if raw >= top >> 1:
+            yield raw - top
 
 
 def _cases(kind: str) -> list[tuple[Profile, str]]:
-    """One (profile, key) per decode shape; a setting's shape prefers a profile that writes it."""
+    """One (profile, key) per decode shape of a number location; a setting's shape prefers a profile that writes it."""
     seen: dict[tuple[Any, ...], tuple[Profile, str]] = {}
     for profile in every_profile():
         for key, spec in (profile.settings if kind == "setting" else profile.channels).items():
+            if spec.at.text:
+                continue
             table = profile.enums[spec.enum].values if spec.enum else None
             special = tuple(sorted(getattr(spec, "special", {}).items()))
-            shape = (getattr(spec, "kind", None), spec.at.codec, spec.scale, table, special)
+            shape = (getattr(spec, "kind", None), spec.at.width, spec.scale, table, special)
             if shape not in seen or getattr(spec, "write", None) is not None:
                 seen[shape] = (profile, key)
     return list(seen.values())
@@ -166,6 +170,8 @@ def test_every_value_of_a_channel(profile: Profile, key: str) -> None:
         state = entities.value(spec, snap, ctx)
         assert accepted(spec, state) and state == values[key], (key, raw, state)
     block = next(b for b in profile.blocks if b.key == channel.block)
+    if not isinstance(block, RegisterBlock):         # the spot check needs a register image
+        return
     enum_raws = tuple(raw for raw, _ in profile.enums[channel.enum].values) if channel.enum else ()
     for word in (0, 1, 0x7FFF, 0x8000, 0xFFFF, *enum_raws):
         regs = [word if block.start + i in (channel.at.address, channel.at.low) else 0 for i in range(block.count)]
@@ -189,7 +195,7 @@ def test_every_bit_of_a_status_word(profile: Profile, key: str) -> None:
              or s.key == "fault" == key]
     assert specs
     named = dict(word.bits)
-    width = 32 if word.at.codec == Codec.U32 else 16
+    width = word.at.width
     offset = 1 if word.numbering == Numbering.ONE_BASED else 0
     for raw in (0, (1 << width) - 1, *(1 << position for position in range(width))):
         status[key] = raw

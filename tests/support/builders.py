@@ -8,9 +8,9 @@ runtime's own builder:
   writable setting, an empty budget and log;
 - `make_ctx` takes the options an entry is created with (`core.options.defaults`, read by `effective`), and the
   runtime's own `core.entry.make_ctx` computes the link timeout, quiet gap, poll and write budgets and the
-  integration gap from the profile's timing;
+  integration gap from the profile's timing; the link is the first registered transport the profile lists;
 - `make_snapshot` and `make_wctx` wrap a state at an instant (the fake clock's start by default);
-- `fixture_regs` reads the holding registers of a fixture.
+- `fixture_regs` reads the holding registers of a register fixture, `fixture_replies` the replies of a text one.
 
 Overrides replace whole fields; a dict, set or list given as an override is frozen, so a test never shares a
 mutable value with the reducers.
@@ -26,7 +26,6 @@ from types import MappingProxyType
 from typing import Any
 
 from tests.support.links import LINKS
-from tests.support.transports import SERIAL
 from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core import entry
 from custom_components.hybrid_inverter.core.options import defaults, effective
@@ -87,17 +86,19 @@ def _options(profile: Profile, facts: InstallFacts, over: Mapping[str, Any]) -> 
 
 
 
-def make_ctx(profile: Profile, transport: str = SERIAL.kind, *, support: SupportLevel | None = None,
+def make_ctx(profile: Profile, transport: str | None = None, *, support: SupportLevel | None = None,
              serial: str = MINI_SERIAL, facts: InstallFacts = InstallFacts(has_pv=True), tz: tzinfo = timezone.utc,
              **options: Any) -> Ctx:
-    """The runtime context of `profile` on the transport of kind `transport`; `options` replaces EffectiveOptions
-    fields of the defaults."""
+    """The runtime context of `profile` on the transport of kind `transport` (by default the first registered one the
+    profile lists); `options` replaces EffectiveOptions fields of the defaults."""
     if support is None:                   # the model's declared support; a family view takes its first fallback's
         support = profile.support if profile.support is not None else profile.identity.fallbacks[0].support
-    link = LINKS[transport](int(profile.link.values.get("device_id", 1)))
+    kind = transport or next(listed for listed in TRANSPORTS if listed in profile.transports)
+    addressed = any(name == "device_id" for name, _ in TRANSPORTS[kind].link.fields())   # a link with a unit id
+    link = LINKS[kind](**({"device_id": int(profile.link.values.get("device_id", 1))} if addressed else {}))
     view = EntryView(serial, link, profile.family_id, profile.model_id, Identity(serial, _EMPTY), facts)
     return entry.make_ctx(profile, support, view, _options(profile, facts, options),
-                          entry.link_timing(profile, transport), tz, TRANSPORTS[transport].opening_s)
+                          entry.link_timing(profile, kind), tz, TRANSPORTS[kind].opening_s)
 
 
 def make_snapshot(state: DeviceState, at: Instant | None = None, day: LocalDay | None = None, *,
@@ -114,6 +115,12 @@ def make_wctx(state: DeviceState, ctx: Ctx, now: Instant | None = None, *, closi
 
 
 def fixture_regs(name: str) -> dict[int, int]:
-    """The holding registers of `tests/fixtures/<name>.json`, by address."""
+    """The holding registers of `tests/fixtures/<name>.json`, a register fixture, by address."""
     raw = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
     return {int(address): int(value) for address, value in raw["holding"].items()}
+
+
+def fixture_replies(name: str) -> dict[str, Any]:
+    """The replies of `tests/fixtures/<name>.json`, a text fixture, by command: each one the list of its fields, as
+    the file holds it."""
+    return dict(json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["replies"])

@@ -35,10 +35,10 @@ from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState,
 from custom_components.hybrid_inverter.core.types import (BatterySource, Cadence, ControlLevel, Instant, Kind,
                                                           LinkError, LocalDay, SupportLevel)
 from tests.support import stubkit
-from tests.support.builders import (FIXTURES, START, fixture_regs, make_ctx, make_snapshot, make_state,
-                                    make_wctx)
+from tests.support.builders import (FIXTURES, START, fixture_regs, fixture_replies, make_ctx, make_snapshot,
+                                    make_state, make_wctx)
 from tests.support.fake_clock import DEFAULT_WALL, FakeClock
-from tests.support.fixtures import REGISTER_FIXTURES, identity_of, shipped_catalogue
+from tests.support.fixtures import REGISTER_FIXTURES, TEXT_FIXTURES, identity_of, shipped_catalogue
 from tests.support.mini_profile import MINI_DOCUMENTS, MINI_IDENTITY, MINI_PROFILE, MINI_REGISTERS, MINI_SERIAL
 from tests.support.scripted_port import Reply, ScriptedPort
 
@@ -316,6 +316,18 @@ def test_fixture_regs_loads_every_register_fixture(name: str) -> None:
     """A fixture is a register image that one family reads as a valid identity, its serial in the family's pattern."""
     regs = fixture_regs(name)
     assert regs and all(isinstance(address, int) and 0 <= word <= 0xFFFF for address, word in regs.items())
+    read = identity_of(name)
+    assert read is not None, f"no family reads {name} as an identity"
+    assert re.fullmatch(shipped_catalogue().families[read[0]].identity.serial_pattern, read[1].serial)
+
+
+@pytest.mark.parametrize("name", TEXT_FIXTURES)
+def test_fixture_replies_loads_every_text_fixture(name: str) -> None:
+    """A text fixture holds each command's reply as a list of texts, and one family reads it as a valid identity, its
+    serial in the family's pattern."""
+    replies = fixture_replies(name)
+    assert replies and all(isinstance(fields, list) and all(isinstance(field, str) for field in fields)
+                           for fields in replies.values())
     read = identity_of(name)
     assert read is not None, f"no family reads {name} as an identity"
     assert re.fullmatch(shipped_catalogue().families[read[0]].identity.serial_pattern, read[1].serial)

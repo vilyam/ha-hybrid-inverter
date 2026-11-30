@@ -1,8 +1,9 @@
 """The conformance kit: every shipped profile, model or family view, passes the same checks, and stays data.
 
-A new inverter is data: a profile document (a family, or a model of one), its phrasebook entries, and a register
-fixture in `tests/fixtures` (a simulator oracle beside it serves the wire suites). Every test here is parametrised over
-the profiles of the catalogue, so a new document goes through the kit as soon as it exists:
+A new inverter is data: a profile document (a family, or a model of one), its phrasebook entries, and a fixture in
+`tests/fixtures`, a register image or a text unit's replies (a simulator oracle beside a register fixture serves the
+wire suites). Every test here is parametrised over the profiles of the catalogue, and reads a fixture through its
+profile's own blocks, so a new document of any engine goes through the kit as soon as it exists:
 - it validates with its family's document alone;
 - its fixtures read as this profile and decode completely: the identity, every canary, channel, setting and word;
 - its entities are unique and translated in en and uk for every support, control level and installation fact;
@@ -30,22 +31,19 @@ import pytest
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.canon import CANON
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, problems
-from custom_components.hybrid_inverter.core.effects import PlannedRequest
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
+from custom_components.hybrid_inverter.core.effects import PlannedRequest, Response
 from custom_components.hybrid_inverter.core.blocks import channel_value
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import location_raw
+from custom_components.hybrid_inverter.core.engine import Location
 from custom_components.hybrid_inverter.core.entities import build_specs, value, wanted_registry
 from custom_components.hybrid_inverter.core.guard import decode_setting, encode
 from custom_components.hybrid_inverter.core.expr import evaluate
-from custom_components.hybrid_inverter.core.profile import Profile, SettingSpec
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
+from custom_components.hybrid_inverter.core.profile import ChannelSpec, Profile, SettingSpec
 from custom_components.hybrid_inverter.core.specs import EntitySpec, FromChannel, FromSetting, FromStatus
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, IdentityKind, InstallFacts, LinkKind,
                                                           LinkState, Snapshot)
 from custom_components.hybrid_inverter.core.types import ControlLevel, Numbering, Platform, SupportLevel, Value
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Codec
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
-from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
+from tests.support.builders import START, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import fixtures_of, responses
 from tests.support.schedule_sim import simulate
 from custom_components.hybrid_inverter.core.blocks import decode, plausible
@@ -80,16 +78,18 @@ def natural_support(profile: Profile) -> SupportLevel:
     return profile.support or profile.identity.fallbacks[0].support
 
 
-def raw_of(at: Reg, fixture: str) -> int | str | None:
-    """A location's raw on a fixture, decoded by the engine's own codec (a register the image lacks reads 0)."""
-    regs = fixture_regs(fixture)
-    return location_raw(at, {address: regs.get(address, 0) for address in at.addresses})
+def raw_of(profile: Profile, spec: ChannelSpec | SettingSpec, replies: Mapping[str, Response]) -> int | str | None:
+    """A channel's or setting's raw in a unit's replies, read by its own block as the engine reads it; None when the
+    unit gave that block no reply."""
+    reply = replies.get(spec.block)
+    return None if reply is None else profile.block(spec.block).raw(reply, spec.at, spec.scale)
 
 
 def raws(profile: Profile, fixture: str) -> dict[str, int]:
     """The raw of every numeric channel and setting of a profile on a fixture: what rules are evaluated on."""
+    replies = responses(profile, fixture)
     specs = (*profile.channels.values(), *profile.settings.values())
-    return {spec.key: found for spec in specs if isinstance(found := raw_of(spec.at, fixture), int)}
+    return {spec.key: found for spec in specs if isinstance(found := raw_of(profile, spec, replies), int)}
 
 
 # ---------------------------------------------------------------- documents, fixtures, entities, rules
@@ -107,11 +107,12 @@ def test_it_validates_with_its_familys_document_alone(profile_id: str) -> None:
 def test_its_fixtures_read_as_it_and_decode_completely(profile_id: str) -> None:
     """The profile has a fixture; every block passes its canary; every channel, setting and word decodes."""
     profile = PROFILES[profile_id]
-    assert fixtures_of(profile), "add a register fixture of this profile to tests/fixtures (tools/scrub.py)"
+    assert fixtures_of(profile), ("add a fixture of this profile to tests/fixtures (DEVELOPING §4.11): a register "
+                                  "image (tools/scrub.py) or a text unit's replies")
     for fixture in fixtures_of(profile):
         replies = responses(profile, fixture)
         assert [b.key for b in profile.blocks if not plausible(
-            profile, PlannedRequest(b.key, ReadRegisters(b.start, b.count)), replies[b.key])] == []
+            profile, PlannedRequest(b.key, b.request()), replies[b.key])] == []
         out = decode(profile, replies)
         assert [key for key in profile.channels if out.values.get(key) is None] == [], fixture
         shown = {key: decode_setting(spec, out.settings[key], profile.enums) for key, spec in profile.settings.items()}
@@ -155,7 +156,8 @@ def test_its_rules_hold_on_its_fixtures(profile_id: str) -> None:
 
 def _shown_raws(spec: SettingSpec, profile: Profile) -> set[int]:
     """The raws a setting may show but a special: its fixtures', its enum's, and its writable range."""
-    found = {raw for fixture in fixtures_of(profile) if isinstance(raw := raw_of(spec.at, fixture), int)}
+    found = {raw for fixture in fixtures_of(profile)
+             if isinstance(raw := raw_of(profile, spec, responses(profile, fixture)), int)}
     if spec.enum is not None:
         found |= {raw for raw, _ in profile.enums[spec.enum].values}
     if spec.write is not None and spec.write.range is not None:
@@ -185,11 +187,11 @@ def _fresh(profile: Profile, fixture: str) -> Snapshot:
     return make_snapshot(state)
 
 
-def _render_raws(known: Iterable[int], at: Reg) -> set[int]:
-    """The raws a location's data names, one unnamed raw past them, and the extremes of its codec."""
-    named = set(known)
-    extremes = {Codec.S16: (-0x8000, 0x7FFF), Codec.U32: (0, 0xFFFF_FFFF)}.get(at.codec, (0, 0xFFFF))
-    return named | {max(named, default=0) + 1, *extremes}
+def _render_raws(known: Iterable[int], at: Location) -> set[int]:
+    """The raws a location's data names, one unnamed raw past them, and the extremes of its width, signed and
+    unsigned (a location does not say which of the two it reads)."""
+    named, top = set(known), 1 << at.width
+    return named | {max(named, default=0) + 1, -(top >> 1), (top >> 1) - 1, 0, top - 1}
 
 
 def _variants(profile: Profile) -> Iterator[tuple[str, str, int, Value]]:
@@ -200,10 +202,10 @@ def _variants(profile: Profile) -> Iterator[tuple[str, str, int, Value]]:
             yield "settings", key, raw, raw
     for key, channel in profile.channels.items():
         enum = profile.enums[channel.enum].values if channel.enum else ()
-        for raw in _render_raws((r for r, _ in enum), channel.at) if channel.at.codec != Codec.ASCII else ():
+        for raw in _render_raws((r for r, _ in enum), channel.at) if not channel.at.text else ():
             yield "values", key, raw, channel_value(channel, raw, profile.enums)
     for word in profile.status:
-        width = 32 if word.at.codec == Codec.U32 else 16
+        width = word.at.width
         for raw in (0, (1 << width) - 1, *(1 << bit for bit in range(width))):
             yield "status", word.key, raw, raw
 
@@ -248,8 +250,7 @@ def test_status_bits_name_their_summary_state(profile_id: str) -> None:
         summary = next(s for s in specs if isinstance(s.value, FromStatus) and s.value.word == word.key
                        and s.value.summary)
         named, offset = dict(word.bits), 1 if word.numbering == Numbering.ONE_BASED else 0
-        width = 32 if word.at.codec == Codec.U32 else 16
-        for position in (None, *range(width)):
+        for position in (None, *range(word.at.width)):
             raw = 0 if position is None else 1 << position
             snap = replace(base, state=replace(base.state, status={**base.state.status, word.key: raw}))
             wanted = "ok" if position is None else named.get(position + offset, "other")

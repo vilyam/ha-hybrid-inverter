@@ -4,8 +4,9 @@ Usage: python tools/validate_profiles.py [--research <path to a model research J
 
 V16 compares every full model with the research record of the same identity: the match values (fingerprints),
 the raw values of every enum, and the write evidence (an FC16 write recorded for every written setting, a write
-checked on the display for every verified one). Experimental and monitor models need no research record. Without
---research, as in CI, V16 is skipped with a notice. Exit 0 when nothing is wrong.
+checked on the display for every verified one). Experimental and monitor models need no research record, and nor
+does a model whose identity is not read from registers: the research records are register data, so V16 is Modbus by
+nature. Without --research, as in CI, V16 is skipped with a notice. Exit 0 when nothing is wrong.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E40
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, problems  # noqa: E402
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile  # noqa: E402
 from custom_components.hybrid_inverter.core.types import SupportLevel  # noqa: E402
+from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg  # noqa: E402
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
 
 PROFILES = Path(__file__).resolve().parents[1] / "custom_components" / "hybrid_inverter" / "profiles"
@@ -69,9 +71,11 @@ def _checks(model: Profile, record: Mapping[str, Any]) -> Iterator[str]:
 
 
 def research_problems(catalogue: Catalogue, research: list[Mapping[str, Any]]) -> list[str]:
-    """V16 for every full model of the catalogue against the research records."""
+    """V16 for every full model of the catalogue whose identity fields are registers, against the research records."""
     found = []
     for model in catalogue.models.values():
+        if not all(isinstance(field.at, Reg) for field in model.identity.fields.values()):
+            continue                                  # no register research can hold it
         record = next((r for r in research if _fingerprint(model, r) == dict(model.match)), None)
         if record is None and model.support == SupportLevel.FULL:
             found.append(f"{model.id}: V16 no research record has this model's identity")
