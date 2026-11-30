@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+.mypy_cache/
 *.zip
 scratch*/

@@ -38,6 +38,8 @@ jobs:
         run: .venv/bin/python -m pytest -p no:cacheprovider -q -rs
       - name: ruff
         run: .venv/bin/ruff check custom_components tools tests
+      - name: mypy (the contract and every engine and transport, pyproject.toml [tool.mypy])
+        run: .venv/bin/mypy
 
   ha:
     name: Home Assistant ${{ matrix.ha }}

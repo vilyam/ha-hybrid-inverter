@@ -16,3 +16,21 @@ target-version = "py313"
 [tool.ruff.lint]
 # ruff's classic defaults; stated so that a new ruff release cannot change what CI checks
 select = ["E4", "E7", "E9", "F"]
+
+[tool.mypy]
+# the type gate of the extension points (DEVELOPING §2.4): the contract and every engine and transport under it, which
+# import no Home Assistant; CI runs `mypy` with this alone
+python_version = "3.13"
+follow_imports = "silent"
+ignore_missing_imports = true
+files = [
+    "custom_components/hybrid_inverter/core/engine.py",
+    "custom_components/hybrid_inverter/core/blocks.py",
+    "custom_components/hybrid_inverter/core/transport.py",
+    "custom_components/hybrid_inverter/core/extensions.py",
+    "custom_components/hybrid_inverter/shell/connect.py",
+    "custom_components/hybrid_inverter/shell/carrier.py",
+    "custom_components/hybrid_inverter/engines",
+    "custom_components/hybrid_inverter/transports",
+    "custom_components/hybrid_inverter/extensions.py",
+]

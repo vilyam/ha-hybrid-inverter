@@ -41,6 +41,7 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
   suit, and `link.tcp_ports` may name only listed transports that take a port.
 - The link timing is a named `LinkTiming`; `CodecPort` alone turns an engine's refusals and garbage into `PortError`s;
   `Frames.size` reads the received bytes alone; the transports' translation paths are `core.i18n`'s.
+- CI type-checks the contract and every engine and transport with mypy (`[tool.mypy]` in `pyproject.toml`).
 
 ## [0.5.0] - 2026-11-29
 

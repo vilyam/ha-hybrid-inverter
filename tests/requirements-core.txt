@@ -9,3 +9,5 @@ serialx
 probatio==0.13.0
 pyflakes
 ruff==0.17.6
+# the type gate of the extension points ([tool.mypy] in pyproject.toml)
+mypy==1.18.2

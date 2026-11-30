@@ -230,6 +230,8 @@ The rules:
   reaches the core through `CoreOps` (§3.3). Only the composition root names the concrete classes; the glue reads it
   because Home Assistant instantiates the flows and the entries itself.
 - A link's transport is found by the link (`Extensions.transport_of`), never by the form on screen.
+- The contract and every module under `engines/` and `transports/` pass `mypy` (CI's `core` job, §15.1), so a new
+  engine or transport is type-checked against the contract it implements.
 - A protocol's versions and its firmware's variants live in data (families, models, `variant`) or inside its
   package (the collector tells its two protocols apart by itself), never in the core.
 - A transport brings its texts in `tools/i18n/transports/<kind>.<lang>.json`, which `tools/gen_translations.py` merges
@@ -1551,7 +1553,8 @@ scheme; `user_id` is dropped. Redacting twice changes nothing.
   hassfest on `uk.json`, the HACS action (`category: integration`, no `ignore`; it also checks the repository's
   description, topics, issues and licence), and every generator `--check`, `validate_profiles.py` and `fsm_check.py`.
   Action SHAs are pinned.
-- `.github/workflows/tests.yaml`: `core` on Python 3.13 and 3.14 (every local suite, `ruff check`; the optional secret
+- `.github/workflows/tests.yaml`: `core` on Python 3.13 and 3.14 (every local suite, `ruff check`, `mypy` on the
+  extension points as `[tool.mypy]` in `pyproject.toml` names them; the optional secret
   `LAB_STRINGS_KEY` reaches the lab-string scan through `env:`), and `ha` on Python 3.14 with pytest-homeassistant
   2026.11.0, 2026.11.2, the latest 2026.11 patch and the current beta (experimental). Each `ha` job installs the
   requirements of HA's `modbus`, `usb` and `hassio` manifests at its tag and fetches the modules
@@ -1601,6 +1604,7 @@ export PYTHONDONTWRITEBYTECODE=1
 .venv/bin/python -m pytest -p no:cacheprovider -q            # every local suite; tests/ha is not collected without HA
 .venv/bin/python -m pyflakes custom_components tools tests
 .venv/bin/ruff check custom_components tools tests
+.venv/bin/mypy                                               # the contract and every engine and transport (pyproject)
 .venv/bin/python tools/fsm_check.py                          # the 12 machines pass, the 13 mutants fail
 .venv/bin/python tools/validate_profiles.py                  # V1-V15, V17 (V16 skips without research data)
 .venv/bin/python tools/gen_translations.py --check           # and without --check: regenerate
