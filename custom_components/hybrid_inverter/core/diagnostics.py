@@ -93,7 +93,7 @@ def _field(key: str, item: Any, serials: list[str], private: Mapping[str, str]) 
 def private_fields(transports: Iterable[Transport[Any]]) -> Mapping[str, str]:
     """The link fields diagnostics hide, by key: a host is redacted, a serial port keeps its device name."""
     return MappingProxyType({name: field.kind for transport in transports for name, field in transport.link.fields()
-                             if field.kind in ("host", "serial_port")})
+                             if field.address})
 
 
 def redact(obj: Any, private: Mapping[str, str]) -> Any:
@@ -160,16 +160,21 @@ def _request(record: RequestRecord) -> dict[str, Any]:
             "result": record.result, "code": record.code, "latency_ms": record.latency_ms}
 
 
+def refusal_label(code: int | None) -> str:
+    """How a raw dump records a block the device refused: `exception`, or `exception_NN` with its code."""
+    return "exception" if code is None else f"exception_{code:02d}"
+
+
 def dump_entry(profile: Profile, result: TxResult) -> Any:
     """One block of the raw dump: its reply as it came, the serial's holder block blanked whole whatever its reply,
-    or the code of the device's refusal."""
+    or the label of the device's refusal."""
     if isinstance(result, TxFailed):
-        return "exception" if result.code is None else f"exception_{result.code:02d}"
+        return refusal_label(result.code)
     return _REDACTED if result.key == profile.identity.fields[SERIAL].block else result.response
 
 
 def build_diagnostics(snap: Snapshot | None, view: EntryView | None, data: Mapping[str, Any],
-                      options: Mapping[str, Any], raw: Mapping[str, Any] | None, ctx: Ctx | None,
+                      options: Mapping[str, Any], raw: Mapping[str, TxResult] | None, ctx: Ctx | None,
                       issues: tuple[IssueSpec, ...], endpoint: Mapping[str, Any] | None) -> dict[str, Any]:
     """Each section of DEVELOPING §13 (pass the result to `redact`); without a runtime, the entry and its identity."""
     stored = plain(data.get(DATA_IDENTITY))
@@ -189,5 +194,5 @@ def build_diagnostics(snap: Snapshot | None, view: EntryView | None, data: Mappi
     found["writes"] = {"log": plain(state.write_log), "locks": plain(state.locks), "budget": plain(state.budget),
                        "writes_24h": writes_today(state.budget, snap.at), "writing": plain(state.writing)}
     found["issues"] = plain(issues)
-    found["raw"] = plain(raw)
+    found["raw"] = None if raw is None else plain({key: dump_entry(profile, r) for key, r in raw.items()})
     return found

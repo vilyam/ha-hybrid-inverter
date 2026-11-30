@@ -27,7 +27,7 @@ import pytest
 from modbus_connection import ModbusTimeoutError, ModbusUnit
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
 from custom_components.hybrid_inverter.core.budget import writes_today
 from custom_components.hybrid_inverter.core.catalogue import profile_of
@@ -58,6 +58,7 @@ from tests.support.fake_clock import FakeClock
 from tests.support.fixtures import shipped_catalogue
 from tests.support.links import serial_link
 from custom_components.hybrid_inverter.core.blocks import decode, plan as plan_reads, plausible
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 CATALOGUE = shipped_catalogue()
 # the fixture of each unit -> what the probe finds: (family, profile, support)
@@ -93,17 +94,17 @@ class Sink:
 
 
 async def probe(unit: ModbusUnit, link: Link, clock: Clock, endpoint: EndpointRecord, *,
-                timing: tuple[float, float] | None = None) -> ProbeOutcome:
+                timing: LinkTiming | None = None) -> ProbeOutcome:
     """The config flow's probe: each family's identity group in probe order, reads only, until one reads VALID."""
     found = []
     families = sorted((f for f in CATALOGUE.families.values() if link.transport in f.transports),
                       key=lambda family: family.probe_order)
     for family in families:
         plan = plan_reads(family, tuple(block.key for block in family.identity.blocks))
-        timeout_s, spacing_s = timing or link_timing(family, link.transport)
+        own = timing or link_timing(family, link.transport)
         quiet_s = family.timing.quiet_after_failure_s
-        results = await run_sequence(UnitPort(unit, timeout_s=timeout_s, spacing_s=spacing_s), plan, clock,
-                                     quiet_s=timeout_s if quiet_s is None else quiet_s, endpoint=endpoint,
+        results = await run_sequence(UnitPort(unit, own), plan, clock,
+                                     quiet_s=own.timeout_s if quiet_s is None else quiet_s, endpoint=endpoint,
                                      plausible=partial(plausible, family))
         replies = {result.key: result.response for result in results if isinstance(result, TxOk)}
         reading = classify(replies, family) if len(replies) == len(plan) else None
@@ -149,7 +150,7 @@ def _spawn(coro: Coroutine[Any, Any, Any], name: str) -> asyncio.Task[Any]:
 
 
 def compose(entry: Entry, unit: ModbusUnit, clock: Clock, endpoint: EndpointRecord, *,
-            stored: Persisted | None = None, timing: tuple[float, float] | None = None,
+            stored: Persisted | None = None, timing: LinkTiming | None = None,
             catalogue: Catalogue = CATALOGUE) -> Inverter:
     """Set an entry up as setup does, without Home Assistant; `stored` is the Store content, through JSON."""
     view = parse_entry(entry.data, entry.serial, TRANSPORTS)
@@ -164,7 +165,7 @@ def compose(entry: Entry, unit: ModbusUnit, clock: Clock, endpoint: EndpointReco
     loaded = None if stored is None else from_json(json.loads(json.dumps(stored)))
     state = bootstrap(loaded, ctx, view.identity, now, clock.local_day(now.wall))
     sink = Sink()
-    shell = DeviceShell(ops=CORE_OPS, ctx=ctx, port=UnitPort(unit, timeout_s=timing[0], spacing_s=timing[1]),
+    shell = DeviceShell(ops=CORE_OPS, ctx=ctx, port=UnitPort(unit, timing),
                         clock=clock, sink=sink, initial=state, spawn=_spawn, endpoint=endpoint)
     return Inverter(ctx, shell, sink, view.facts)
 

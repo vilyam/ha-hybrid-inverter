@@ -19,6 +19,7 @@ from custom_components.hybrid_inverter.shell.carrier import CodecPort
 from custom_components.hybrid_inverter.transports.collector import frame as wire
 from custom_components.hybrid_inverter.transports.collector import link as collector
 from tests.support.simulator import load
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 pytestmark = pytest.mark.wire
 T = 0.5                                     # the link timeout on the loopback, seconds
@@ -165,7 +166,7 @@ async def _port(timeout_s: float = T, spacing_s: float = 0.0) -> AsyncIterator[C
     """The Modbus engine's port to unit 1 behind a collector on a free listener port."""
     line = collector.CollectorListener(_free_port(), _here)
     line.join("test")
-    carrier = collector.CollectorCarrier(line, 1, LOOPBACK, (timeout_s, spacing_s))
+    carrier = collector.CollectorCarrier(line, 1, LOOPBACK, LinkTiming(timeout_s, spacing_s))
     assert MODBUS_BLOCKS.frames is not None
     try:
         yield CodecPort(carrier, MODBUS_BLOCKS.frames, 1)
@@ -308,7 +309,8 @@ async def test_a_listener_port_in_use_is_port_busy() -> None:
     port_number = _free_port()
     server = await asyncio.start_server(lambda reader, writer: None, port=port_number)   # something else holds it
     try:
-        carrier = collector.CollectorCarrier(collector.CollectorListener(port_number, _here), 1, LOOPBACK, (T, 0.0))
+        carrier = collector.CollectorCarrier(collector.CollectorListener(port_number, _here), 1, LOOPBACK,
+                                             LinkTiming(T, 0.0))
         assert MODBUS_BLOCKS.frames is not None
         with pytest.raises(PortError) as raised:
             await CodecPort(carrier, MODBUS_BLOCKS.frames, 1).transact(ReadRegisters(201, 1))

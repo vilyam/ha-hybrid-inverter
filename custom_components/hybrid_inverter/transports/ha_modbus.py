@@ -10,23 +10,22 @@ without it, as the tools and the profile validation need.
 """
 from __future__ import annotations
 
-import errno
 from abc import abstractmethod
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from urllib.parse import urlsplit
 
 from ..core.effects import Port, PortError, Request, Response
 from ..core.engine import Engine
-from ..core.transport import SECTION, Link, facts
-from ..core.types import LinkError
+from ..core.transport import Link, facts, host
+from ..core.types import LinkError, LinkTiming
 from ..engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from ..shell.connect import Connector, Host, LinkRefused
 from ..shell.log import logged
-from .common import EXAMPLE_HOST, HOST, RTU_UNIT, TCP_PORT, TCP_PORTS, netloc, socket_url
+from .common import ERRNO_KINDS, EXAMPLE_HOST, RTU_UNIT, TCP_PORT, TCP_PORTS
 
 if TYPE_CHECKING:
     from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
@@ -35,11 +34,6 @@ SENDS: frozenset[type[Request]] = frozenset({ReadRegisters, WriteRegisters})   #
 _PARITIES: Mapping[str, str] = MappingProxyType({"N": "none", "E": "even", "O": "odd"})   # stored -> form option
 _SOCKET_BAUDRATE = 115200            # HA's spelling of RTU over a socket: tmodbus's 1.75 ms frame-gap floor
 _SOCKET_SCHEME = "socket"            # a typed socket:// port is RTU over TCP
-
-# errno anywhere behind the failure names the port's problem; the first match wins, so EBUSY beats the others
-_ERRNO_KINDS: tuple[tuple[int, LinkError], ...] = (
-    (errno.EBUSY, LinkError.PORT_BUSY), (errno.EADDRINUSE, LinkError.PORT_BUSY),
-    (errno.ENOENT, LinkError.PORT_MISSING), (errno.EACCES, LinkError.PORT_ACCESS))
 _IN_USE = "device_in_use"            # HA's modbus: the endpoint is open with other line settings (connection.py L134-143)
 _NOT_READY = "ConfigEntryNotReady"   # an ESPHome serial proxy that is not ready yet, matched by class name
 
@@ -77,7 +71,7 @@ def classify_exception(exc: BaseException) -> PortError:
     """Classify a failed request (total): an errno behind it, then a conflicting endpoint, then the Modbus classes."""
     chain = _chain(exc)
     codes = {getattr(link, "errno", None) for link in chain}
-    for code, kind in _ERRNO_KINDS:
+    for code, kind in ERRNO_KINDS:                    # an errno anywhere behind the failure names the port's problem
         if code in codes:
             return PortError(kind)
     if any(getattr(link, "translation_key", None) == _IN_USE for link in chain):
@@ -88,10 +82,10 @@ def classify_exception(exc: BaseException) -> PortError:
 class UnitPort:
     """core.effects.Port over one modbus_connection unit: FC03 reads and FC16 writes only."""
 
-    def __init__(self, unit: ModbusUnit, *, timeout_s: float, spacing_s: float) -> None:
+    def __init__(self, unit: ModbusUnit, timing: LinkTiming) -> None:
         """Set the endpoint's link timing on the unit, before any request (INV14)."""
-        unit.require_timeout(timeout_s)
-        unit.set_message_spacing(spacing_s)
+        unit.require_timeout(timing.timeout_s)
+        unit.set_message_spacing(timing.spacing_s)
         self._unit = unit
 
     @property
@@ -119,17 +113,28 @@ class UnitPort:
 
 # ---------------------------------------------------------------- the links
 
+def netloc(host_name: str, port: int) -> str:
+    """`host:port`, an IPv6 literal in brackets."""
+    bracketed = host_name if ":" not in host_name or host_name.startswith("[") else f"[{host_name}]"
+    return f"{bracketed}:{port}"
+
+
+def socket_url(host_name: str, port: int) -> str:
+    """`socket://host:port`, an IPv6 literal in brackets."""
+    return f"{_SOCKET_SCHEME}://{netloc(host_name, port)}"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SerialLink(Link):
-    """A serial port with its line settings."""
+    """A serial port with its line settings, as the library takes them (7 or 8 data bits for RTU)."""
 
     transport: ClassVar[str] = "serial"
     port: str = field(metadata=facts("serial_port"))
     baudrate: int = field(metadata=facts("number", section=True, low=1, high=10_000_000, family="value"))
     device_id: int = field(metadata=RTU_UNIT)
-    bytesize: int = field(metadata=facts("number", section=True, low=5, high=8, family="value"))
-    parity: str = field(metadata=facts("choice", section=True, options=_PARITIES, family="value"))
-    stopbits: int = field(metadata=facts("number", section=True, low=1, high=2, family="value"))
+    bytesize: Literal[7, 8] = field(metadata=facts("number", section=True, low=7, high=8, family="value"))
+    parity: Literal["N", "E", "O"] = field(metadata=facts("choice", section=True, options=_PARITIES, family="value"))
+    stopbits: Literal[1, 2] = field(metadata=facts("number", section=True, low=1, high=2, family="value"))
 
     @property
     def endpoint(self) -> str:
@@ -140,14 +145,12 @@ class SerialLink(Link):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GatewayLink(Link):
-    """A converter or a gateway on the network: its host, its TCP port and the unit behind it."""
+    """A converter or a gateway on the network: its host, its TCP port and the unit behind it. Its endpoint has the
+    host lower-cased: one record per gateway, however its name is typed."""
 
-    host: str = field(metadata=HOST)
+    host: str = field(metadata=facts("host"))
     tcp_port: int = field(metadata=TCP_PORT)
     device_id: int = field(metadata=RTU_UNIT)
-
-    def _netloc(self) -> str:
-        return netloc(self.host.lower(), self.tcp_port)    # one record per gateway, however its name is typed
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -158,7 +161,7 @@ class RtuOverTcpLink(GatewayLink):
 
     @property
     def endpoint(self) -> str:
-        return f"socket://{self._netloc()}"
+        return socket_url(self.host.lower(), self.tcp_port)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -166,11 +169,11 @@ class ModbusTcpLink(GatewayLink):
     """A Modbus TCP to RTU gateway; Modbus TCP addresses units 1-255."""
 
     transport: ClassVar[str] = "modbus_tcp"
-    device_id: int = field(metadata=facts("number", section=True, low=1, high=255, family="value"))   # TCP: 1-255
+    device_id: int = field(metadata=facts("number", section=True, low=1, high=255, family="value"))
 
     @property
     def endpoint(self) -> str:
-        return f"tcp://{self._netloc()}"
+        return f"tcp://{netloc(self.host.lower(), self.tcp_port)}"
 
 
 # ---------------------------------------------------------------- the transports
@@ -179,18 +182,17 @@ class _HomeAssistantModbus[L: SerialLink | GatewayLink](Connector[L]):
     """Home Assistant's shared Modbus connection: one unit per entry, on the endpoint's link timing."""
 
     def carries(self, engine: Engine) -> bool:
-        return bool(engine.requests) and engine.requests <= SENDS
+        return engine.requests <= SENDS
 
     @abstractmethod
     def params(self, link: L) -> ModbusSerialParams | ModbusTcpParams:
         """The parameters of a link's shared connection, spelt as Home Assistant's modbus spells them."""
 
     @asynccontextmanager
-    async def open(self, link: L, engine: Engine, host: Host,
-                   timing: tuple[float, float]) -> AsyncGenerator[Port]:
+    async def open(self, link: L, engine: Engine, host: Host, timing: LinkTiming) -> AsyncGenerator[Port]:
         async with AsyncExitStack() as stack:
             unit = await self._unit(stack, link, host)
-            yield UnitPort(unit, timeout_s=timing[0], spacing_s=timing[1])
+            yield UnitPort(unit, timing)
 
     @logged("Holding the Modbus unit {link.device_id} on {link.endpoint} for {host.holder}",
             failure="Home Assistant refused the Modbus unit on {link.endpoint}: {error!r}")
@@ -214,11 +216,9 @@ class Serial(_HomeAssistantModbus[SerialLink]):
     example = socket_url(EXAMPLE_HOST, 8899)
 
     def from_form(self, values: Mapping[str, Any]) -> Link:
-        """A typed socket:// port is RTU over TCP; any other a serial port."""
-        port = (values.get("port") or "").strip()
-        if urlsplit(port).scheme.lower() == _SOCKET_SCHEME:
-            return _socket_link(port, values[SECTION]["device_id"])
-        return super().from_form(values)
+        """A serial port; a typed socket:// is RTU over TCP to that socket, with the form's unit."""
+        link = self.link.from_form(values)
+        return _socket_link(link.port, link.device_id) if urlsplit(link.port).scheme.lower() == _SOCKET_SCHEME else link
 
     def prefill(self, link: SerialLink, others: Iterable[Link]) -> SerialLink | None:
         """A serial port already in use keeps its line settings: one port has one set (§7.6)."""
@@ -230,7 +230,7 @@ class Serial(_HomeAssistantModbus[SerialLink]):
         if "://" in link.port:
             return link
         if not await host.serial_present(link.port):
-            raise LinkRefused("port", "port_missing")
+            raise LinkRefused(self.address_field, self.diagnoses[LinkError.PORT_MISSING])
         return replace(link, port=await host.serial_by_id(link.port))
 
     def params(self, link: SerialLink) -> ModbusSerialParams:
@@ -240,12 +240,13 @@ class Serial(_HomeAssistantModbus[SerialLink]):
 
 
 def _socket_link(url: str, device_id: int) -> RtuOverTcpLink:
-    """A typed `socket://host:port`: RTU over TCP; ValueError when the URL names no host and port."""
+    """A typed `socket://host:port`: RTU over TCP, its host checked as the RTU-over-TCP form checks one (a URL's port
+    passes through no selector, so its range is checked here); ValueError for an unusable one."""
     parts = urlsplit(url)
     port = parts.port                                   # raises ValueError for garbage
     if not parts.hostname or port is None or not TCP_PORTS[0] <= port <= TCP_PORTS[1]:
         raise ValueError(f"not a socket://host:port URL: {url!r}")
-    return RtuOverTcpLink(host=parts.hostname, tcp_port=port, device_id=device_id)
+    return RtuOverTcpLink(host=host(parts.hostname), tcp_port=port, device_id=device_id)
 
 
 class _Gateway[L: GatewayLink](_HomeAssistantModbus[L]):

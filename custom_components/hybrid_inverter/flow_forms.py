@@ -132,7 +132,8 @@ async def _read_identity(hass: HomeAssistant, link: Link, family: Profile, recor
         except PortError as err:      # the port could not be had: open with other line settings, say
             first = plan[0]
             return (TxFailed(first.key, first.request, err.kind, err.code, clock.now(), 0.0),), None
-        results = await run_sequence(port, plan, clock, quiet_s=family.timing.quiet(timing[0]), endpoint=record,
+        quiet_s = family.timing.quiet(timing.timeout_s)
+        results = await run_sequence(port, plan, clock, quiet_s=quiet_s, endpoint=record,
                                      plausible=partial(plausible, family))
     replies = {result.key: result.response for result in results if isinstance(result, TxOk)}
     return results, classify(replies, family) if len(replies) == len(plan) else None

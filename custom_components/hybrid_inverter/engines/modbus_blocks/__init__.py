@@ -35,7 +35,7 @@ class RtuFrames(Frames):
                 return rtu.write_frame(unit, address, list(values))
         raise TypeError(f"no Modbus request: {request!r}")
 
-    def size(self, request: Request, received: bytes) -> int | None:
+    def size(self, received: bytes) -> int | None:
         return rtu.reply_length(received)
 
     def decode(self, request: Request, unit: int, reply: bytes) -> Response:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime, tzinfo
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import keys
 from .blocks import scale_places
@@ -38,9 +38,17 @@ _ISSUE_VARIANTS: Mapping[IssueKind, tuple[str, ...]] = {
 _CONSENT_PAGES = (keys.PAGE_CONTROL, keys.PAGE_GRID, keys.PAGE_WRITE_LIMITS)   # the pages whose changes raise a risk
 _OPTIONS_ERRORS = (FlowError.CONSENT_REQUIRED, FlowError.NO_COUNTERS, FlowError.INVALID_WINDOW)
 # our config aborts; Home Assistant words `already_in_progress` itself (its own translation domain)
-_CONFIG_ABORTS = ("already_configured", "unsupported", "different_inverter")
-_SETUP_ERRORS = ("invalid_entry", "catalogue_invalid", "profile_missing", "link_settings_conflict")
-_PROBE_PROGRESS = "probe"                                    # the progress action of `probe` and `r_probe`
+ABORT_ALREADY_CONFIGURED, ABORT_UNSUPPORTED, ABORT_DIFFERENT_INVERTER = (
+    "already_configured", "unsupported", "different_inverter")
+_CONFIG_ABORTS = (ABORT_ALREADY_CONFIGURED, ABORT_UNSUPPORTED, ABORT_DIFFERENT_INVERTER)
+# the setup's own errors (exceptions.<key>.message, raised as ConfigEntryError)
+SETUP_INVALID_ENTRY, SETUP_CATALOGUE_INVALID, SETUP_PROFILE_MISSING, SETUP_LINK_CONFLICT = (
+    "invalid_entry", "catalogue_invalid", "profile_missing", "link_settings_conflict")
+_SETUP_ERRORS = (SETUP_INVALID_ENTRY, SETUP_CATALOGUE_INVALID, SETUP_PROFILE_MISSING, SETUP_LINK_CONFLICT)
+PROBE_PROGRESS = "probe"                                     # the progress action of `probe` and `r_probe`
+UNSUPPORTED_MENU = ("add_for_diagnostics", "finish")         # the `unsupported` step's menu
+DEVICE_KEY = "inverter"                                      # the device's translation key: device.inverter.name
+_TRANSPORT_MENUS = ("user", "reconfigure")                   # the config flow's steps that list the transports
 # the label sets: selectors' options, and the labels of the texts the flows render server-side (§12.4)
 STATUS_LABEL, SETTING_NOTE, RISK, VERIFICATION = "status_label", "setting_note", "risk", "verification"
 SUPPORT_LEVEL, WHAT_TO_SEND = "support_level", "what_to_send"
@@ -218,7 +226,7 @@ def fmt_setting(spec: SettingSpec, raw: int | None, enums: Mapping[str, EnumMap]
 def _static_keys() -> frozenset[str]:
     config_steps = ("user", "probe", "unsupported", "reconfigure", "r_probe",
                     *(confirm_variant(s) for s in SupportLevel if s != SupportLevel.UNSUPPORTED))
-    config_menus = {"unsupported": ("add_for_diagnostics", "finish")}
+    config_menus = {"unsupported": UNSUPPORTED_MENU}
     init_variants = {options_variant(level, support) for level in ControlLevel for support in (None, *SupportLevel)}
     option_steps = (*sorted(init_variants), "advanced", "actions", *keys.PAGES, *map(consent_variant, _CONSENT_PAGES),
                     "status", "write_log", "notifications", "unlock_pick", "unlock_confirm", "reset_energy",
@@ -227,10 +235,10 @@ def _static_keys() -> frozenset[str]:
     exceptions = [*(exception_key(Refusal(r)) for r in RefusalReason if r not in _RULE_REASONS),
                   *map(_write_key, _WRITE_VERDICTS), *map(_rejected_key, _REJECTED_MEANINGS), *_SETUP_ERRORS]
     paths = [
-        "title", "device.inverter.name",
+        "title", f"device.{DEVICE_KEY}.name",
         *(f"config.step.{step}" for step in config_steps),
         *(f"config.step.{menu}.menu_options.{option}" for menu, options in config_menus.items() for option in options),
-        f"config.progress.{_PROBE_PROGRESS}",
+        f"config.progress.{PROBE_PROGRESS}",
         *map(flow_error, FlowError),
         *(f"config.abort.{reason}" for reason in _CONFIG_ABORTS),
         *(f"options.step.{step}" for step in option_steps),
@@ -252,6 +260,12 @@ def _static_keys() -> frozenset[str]:
 STATIC_KEYS: frozenset[str] = _static_keys()
 
 
-def extension_keys(transports: Iterable[Transport]) -> frozenset[str]:
-    """The translation paths the registered transports need: their steps, menu entries, errors and choices."""
-    return frozenset(path for transport in transports for path in transport.texts())
+def extension_keys(transports: Iterable[Transport[Any]]) -> frozenset[str]:
+    """The translation paths the registered transports need: each one's form step and menu entries, its errors and
+    its choices' options."""
+    return frozenset(path for transport in transports for path in (
+        f"config.step.{transport.kind}",
+        *(f"config.step.{menu}.menu_options.{transport.kind}" for menu in _TRANSPORT_MENUS),
+        *map(flow_error, transport.errors),
+        *(selector_option(name, option) for name, field in transport.link.fields()
+          for option in field.options.values())))

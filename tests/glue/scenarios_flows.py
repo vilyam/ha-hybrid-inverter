@@ -62,11 +62,12 @@ from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, F
 from custom_components.hybrid_inverter.runtime import InverterRuntime, live_runtime
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents
 from custom_components.hybrid_inverter.shell.clock import SystemClock
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.transports.collector import Collector, CollectorLink
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.builders import make_state
 from tests.support.links import collector_link, modbus_tcp_link, rtu_over_tcp_link, serial_link
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -143,16 +144,16 @@ class FakeModbus:
         finally:
             await release()
 
-    def collector_open(self, link: Link, engine: Any, host: Any, timing: tuple[float, float]) -> Any:
+    def collector_open(self, link: Link, engine: Any, host: Any, timing: LinkTiming) -> Any:
         """`Collector.open`: the collector's device as an in-memory unit behind its listener port, held through the
         host as a Modbus unit would be (an entry's until it unloads, a probe's for the context)."""
         return self._collector_port(link, host, timing)
 
     @asynccontextmanager
-    async def _collector_port(self, link: Link, host: Any, timing: tuple[float, float]) -> AsyncIterator[Any]:
+    async def _collector_port(self, link: Link, host: Any, timing: LinkTiming) -> AsyncIterator[Any]:
         assert isinstance(link, CollectorLink)
         async with host.modbus_unit(_params(link), link.device_id) as unit:
-            yield UnitPort(unit, timeout_s=timing[0], spacing_s=timing[1])
+            yield UnitPort(unit, timing)
 
 
 @dataclass(frozen=True)

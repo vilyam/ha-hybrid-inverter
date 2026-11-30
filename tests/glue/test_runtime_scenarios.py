@@ -33,12 +33,13 @@ from custom_components.hybrid_inverter.core.types import (ActionKind, Actor, Con
                                                           RejectMeaning, Verdict)
 from custom_components.hybrid_inverter.runtime import (export_folder, live_runtime, raise_for,
                                                        resolve_actor)
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from tests.glue import scenarios_runtime as sc
 from tests.glue import stubs_runtime as stubs
 from tests.glue import stubs_kernel
 from tests.support.fake_clock import FakeClock
 from tests.support.links import serial_link
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 PACKAGE_LOGGER = "custom_components.hybrid_inverter"
 
@@ -198,11 +199,11 @@ async def test_endpoint_holders_and_probe_timing(h: StubHarness) -> None:
     """The first holder's timing wins; a probe uses it while held, else its own; the last unload clears it."""
     entry, found = await sc.add(h, "smg_m1")
     record = ha_port.endpoint_record(h.hass, found.link)
-    assert record.holders == {entry.entry_id} and record.timing == (1.5, 0.15)
-    assert ha_port.probe_timing(record, (2.0, 0.25)) == (1.5, 0.15)
+    assert record.holders == {entry.entry_id} and record.timing == LinkTiming(1.5, 0.15)
+    assert ha_port.probe_timing(record, LinkTiming(2.0, 0.25)) == LinkTiming(1.5, 0.15)
     await h.hass.config_entries.async_unload(entry.entry_id)
     assert not record.holders and record.timing is None
-    assert ha_port.probe_timing(record, (2.0, 0.25)) == (2.0, 0.25)
+    assert ha_port.probe_timing(record, LinkTiming(2.0, 0.25)) == LinkTiming(2.0, 0.25)
     async with ha_port.probe_host(h.hass).modbus_unit(TRANSPORTS[found.link.transport].params(found.link),
                                                       found.link.device_id) as unit:
         assert unit is h.unit(found.link)

@@ -180,11 +180,10 @@ def _merge(old: Mapping[str, Any], new: Mapping[str, Any]) -> Mapping[str, Any]:
     return MappingProxyType({**old, **new}) if new else old
 
 
-def _request_record(r: TxResult, ctx: Ctx) -> RequestRecord:
+def _request_record(r: TxResult) -> RequestRecord:
     """One request of the diagnostics ring."""
     result, code = ("ok", None) if isinstance(r, TxOk) else (str(r.error), r.code)
-    return RequestRecord(r.at.mono, r.request, result, code,
-                         round(r.took_s * 1000))
+    return RequestRecord(r.at.mono, r.request, result, code, round(r.took_s * 1000))
 
 
 def _reduce(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day: LocalDay, ctx: Ctx,
@@ -210,7 +209,7 @@ def _reduce(state: DeviceState, results: tuple[TxResult, ...], now: Instant, day
     save = grid_saved or energy_changed and (saved_mono is None or now.mono - saved_mono >= _ENERGY_SAVE_S)
     state = replace(state, seq=state.seq + 1, saved_mono=now.mono if save else saved_mono,
                     shown_energy=state.energy if save else state.shown_energy,
-                    requests=(*state.requests, *(_request_record(r, ctx) for r in results))[-REQUEST_LOG_CAP:])
+                    requests=(*state.requests, *(_request_record(r) for r in results))[-REQUEST_LOG_CAP:])
     effects = (*effects, *logs, *((Persist(),) if save else ()))
     return Snapshot(state, (*grid_events, *status_events), now, day), effects, read
 

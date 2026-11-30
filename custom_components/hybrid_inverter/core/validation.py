@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import string
 from collections.abc import Iterator, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .blocks import holders
 from .canon import CANON, IDENTITY_FIELDS, SERIAL, Canon
@@ -20,6 +20,9 @@ from .expr import derive_bounds, keys
 from .extensions import Extensions
 from .profile import EnumMap, Profile, SettingSpec
 from .types import Cadence, Kind, Numbering, Platform, SupportLevel, SupportReason
+
+if TYPE_CHECKING:
+    from .transport import Transport
 
 
 _PROSE = re.compile(r"(?<![A-Za-z])[a-z]{3,}")      # a lowercase word of prose; units (kW) and names (Classic) pass
@@ -220,7 +223,7 @@ def _identity_plan(p: Profile, d: Mapping[str, Any]) -> Iterator[Problem]:
 
 
 def _link_and_timing(p: Profile, d: Mapping[str, Any], own: Mapping[str, Any] | None, engine: Engine,
-                     extensions: Extensions[Any]) -> Iterator[Problem]:
+                     extensions: Extensions[Transport[Any]]) -> Iterator[Problem]:
     """V1 the transports, the link defaults each listed transport reads and their engine, exception codes and nominal
     raws; V11 link timing from families only; V12 the verify deadline; V13 slow slots."""
     t, transports = p.timing, extensions.transports
@@ -280,7 +283,7 @@ def _grid_and_energy(p: Profile) -> Iterator[Problem]:
 
 
 def profile_problems(profile: Profile, document: Mapping[str, Any], own: Mapping[str, Any] | None,
-                     engine: Engine, extensions: Extensions[Any]) -> Iterator[Problem]:
+                     engine: Engine, extensions: Extensions[Transport[Any]]) -> Iterator[Problem]:
     """Every problem of the rules V2-V14 and V17 on one built profile and its null-free document (`own`: a model's),
     then the engine's own."""
     yield from _keys(profile, document)

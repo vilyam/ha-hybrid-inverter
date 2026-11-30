@@ -19,5 +19,3 @@ if TYPE_CHECKING:
 
 EXTENSIONS: Extensions[Connector[Any]] = Extensions.of(
     engines=(MODBUS_BLOCKS,), transports=(Serial(), RtuOverTcp(), ModbusTcp(), Collector()))
-ENGINES = EXTENSIONS.engines
-TRANSPORTS = EXTENSIONS.transports

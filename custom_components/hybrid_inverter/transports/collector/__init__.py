@@ -16,7 +16,7 @@ from typing import ClassVar
 from ...core.effects import Port
 from ...core.engine import Engine
 from ...core.transport import Link, facts
-from ...core.types import LinkError
+from ...core.types import LinkError, LinkTiming
 from ...shell.carrier import CodecPort
 from ...shell.connect import Connector, Host
 from ..common import EXAMPLE_HOST, RTU_UNIT, TCP_PORT
@@ -54,8 +54,7 @@ class Collector(Connector[CollectorLink]):
         return engine.frames is not None
 
     @asynccontextmanager
-    async def open(self, link: CollectorLink, engine: Engine, host: Host,
-                   timing: tuple[float, float]) -> AsyncGenerator[Port]:
+    async def open(self, link: CollectorLink, engine: Engine, host: Host, timing: LinkTiming) -> AsyncGenerator[Port]:
         """The listener on the link's port is held for the context, shared with every other holder of it."""
         frames = engine.frames
         assert frames is not None                    # V1: a family lists only transports that carry its engine

@@ -100,16 +100,15 @@ def _transact_result(pending: Transact, results: tuple[TxResult, ...], at: Insta
     return TxFailed(pending.planned.key, pending.planned.request, LinkError.CLOSED, None, at, 0.0)
 
 
-def _dump(plan: tuple[PlannedRequest, ...], results: tuple[TxResult, ...],
-          entry: Callable[[TxResult], Any]) -> dict[str, Any]:
-    """The raw dump of a finished sequence, each block as `entry` gives it; PortError for its abort-class failure or
-    for a latched stop."""
+def _dump(plan: tuple[PlannedRequest, ...], results: tuple[TxResult, ...]) -> dict[str, TxResult]:
+    """The raw dump of a finished sequence, each block's result; PortError for its abort-class failure or for a latched
+    stop."""
     for result in results:
         if isinstance(result, TxFailed) and result.error in ABORTS:
             raise PortError(result.error, result.code)
     if len(results) < len(plan):
         raise PortError(LinkError.CLOSED)
-    return {result.key: entry(result) for result in results}
+    return {result.key: result for result in results}
 
 
 class DeviceShell:
@@ -186,10 +185,10 @@ class DeviceShell:
             self._settle(snap, effects)
             return result
 
-    async def async_raw_dump(self) -> dict[str, Any]:
+    async def async_raw_dump(self) -> dict[str, TxResult]:
         """Read every identity block, block and probe block under the device lock (R-SEQ), for the diagnostics."""
-        # a block gives its reply as it came (the serial's block blanked) or `exception_NN` for a refusal; PortError
-        # for the first abort-class failure, CLOSED after the latch, TIMEOUT when the device lock is not had in 10 s
+        # each block's result, a refusal too (diagnostics renders them); PortError for the first abort-class failure,
+        # CLOSED after the latch, TIMEOUT when the device lock is not had within 10 s
         held = HeldLocks()
         try:
             got = not self._closing and await _acquire_within(self._device_lock, self._clock, _DUMP_LOCK_WAIT_S, held)
@@ -199,7 +198,7 @@ class DeviceShell:
             results = await self._read(plan, self._latched, _any_reply)
         finally:
             held.release_all()
-        return _dump(plan, results, partial(self._ops.dump_entry, self._ctx))
+        return _dump(plan, results)
 
     def unlock(self, key: str, actor: Actor) -> ActionResult:
         """Unlock a setting (the owner's action or repair): commit, save and publish; not_loaded once latched."""
@@ -345,7 +344,7 @@ class DeviceShell:
         if isinstance(pending, AwaitDeviceLock):
             got = await acquire_or_cancel(self._device_lock, ticket, held)
             return DeviceLocked(self._clock.now()) if got else self._cancel_input()
-        if isinstance(pending, Transact):                         # the pre-read, the FC16 and each read-back
+        if isinstance(pending, Transact):                         # the pre-read, the write request and each read-back
             if pending.not_before_mono is not None:
                 await self._clock.sleep_until(pending.not_before_mono)
             results = await self._read((*pending.lead, pending.planned), _never, session=pending.session)

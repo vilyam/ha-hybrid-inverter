@@ -30,13 +30,15 @@ import pytest
 from custom_components.hybrid_inverter.core.blocks import plan, plausible, scaled
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, problems
 from custom_components.hybrid_inverter.core.cycle import reduce_cycle
-from custom_components.hybrid_inverter.core.effects import Port, PortError, Request, Response, TxOk
+from custom_components.hybrid_inverter.core.effects import Port, Request, Response, TxOk
 from custom_components.hybrid_inverter.core.engine import Block, Engine, Frames, Garbled, Location, Refused, Schema
 from custom_components.hybrid_inverter.core.entry import make_ctx
 from custom_components.hybrid_inverter.core.extensions import Extensions
 from custom_components.hybrid_inverter.core.flow import probe_outcome
 from custom_components.hybrid_inverter.core.identity import classify
-from custom_components.hybrid_inverter.core.keys import OPT_CHARGE_VOLTAGE_MAX_V, OPT_CONTROL_LEVEL
+from custom_components.hybrid_inverter.core.i18n import extension_keys
+from custom_components.hybrid_inverter.core.keys import (DATA_FAMILY_ID, DATA_HAS_PV, DATA_IDENTITY, DATA_PROFILE_ID,
+                                                         DATA_TRANSPORT, OPT_CHARGE_VOLTAGE_MAX_V, OPT_CONTROL_LEVEL)
 from custom_components.hybrid_inverter.core.ops import CORE_OPS
 from custom_components.hybrid_inverter.core.options import defaults, effective
 from custom_components.hybrid_inverter.core.persist import bootstrap
@@ -44,7 +46,7 @@ from custom_components.hybrid_inverter.core.profile import Profile
 from custom_components.hybrid_inverter.core.state import (EndpointView, EntryView, Identity, IdentityKind,
                                                           IdentityState, InstallFacts, LinkKind, LinkState, LockKind,
                                                           ReadingKind, WriteRequest)
-from custom_components.hybrid_inverter.core.transport import EntryError, Link, facts
+from custom_components.hybrid_inverter.core.transport import SECTION, EntryError, Link, facts
 from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, FlowError, LinkError, LocalDay,
                                                           RejectMeaning, SupportLevel, Verdict)
 from custom_components.hybrid_inverter.extensions import EXTENSIONS as SHIPPED
@@ -52,14 +54,18 @@ from custom_components.hybrid_inverter.shell.carrier import Carrier, CodecPort
 from custom_components.hybrid_inverter.shell.connect import Connector, Host
 from custom_components.hybrid_inverter.shell.device import DeviceShell
 from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence
+from custom_components.hybrid_inverter.transports.collector import Collector
 from tests.integration.test_end_to_end import Sink, run
 from tests.support.builders import START, make_state
 from tests.support.fake_clock import FakeClock
+from tests.support.fixtures import fixtures_of, responses, shipped_catalogue
 from tests.support.mini_profile import MINI_DOCUMENTS, MINI_REGISTERS, MINI_SERIAL
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 ROOT = Path(__file__).resolve().parents[2]
 DAY = LocalDay("2026-11-29")
 NAK = 1                                          # the protocol's one refusal, by the number it gives it
+TIMING = LinkTiming(1.0, 0.0)
 
 
 # ---------------------------------------------------------------- a text protocol of the PI30 kind
@@ -140,7 +146,7 @@ class ToyFrames(Frames):
         text = request.command if isinstance(request, ToyQuery) else cast(ToySet, request).text
         return text.encode("ascii") + b"\r"
 
-    def size(self, request: Request, received: bytes) -> int | None:
+    def size(self, received: bytes) -> int | None:
         return received.index(b"\r") + 1 if b"\r" in received else None
 
     def decode(self, request: Request, unit: int, reply: bytes) -> Response:
@@ -221,12 +227,7 @@ class ToyCarrier(Carrier):
                        decode: Callable[[bytes], Response]) -> Response:
         reply = self._inverter.answer(payload)
         assert size(reply) == len(reply)
-        try:
-            return decode(reply)
-        except Refused as err:
-            raise PortError(LinkError.REJECTED, err.code) from err
-        except Garbled as err:
-            raise PortError(LinkError.PROTOCOL) from err
+        return decode(reply)                     # its refusals and garbage come as PortErrors from CodecPort
 
     async def recycle(self) -> None:
         pass
@@ -247,8 +248,7 @@ class ToyLoop(Connector[ToyLink]):
         return engine.frames is not None
 
     @asynccontextmanager
-    async def open(self, link: ToyLink, engine: Engine, host: Host,
-                   timing: tuple[float, float]) -> AsyncGenerator[Port]:
+    async def open(self, link: ToyLink, engine: Engine, host: Host, timing: LinkTiming) -> AsyncGenerator[Port]:
         assert self.inverter is not None and engine.frames is not None
         yield CodecPort(ToyCarrier(self.inverter), engine.frames, 1)
 
@@ -283,9 +283,8 @@ def _toy_documents() -> dict[str, dict[str, Any]]:
     specs = {spec["key"]: spec for spec in (*family["channels"], *family["settings"])}
     for spec in specs.values():
         spec["at"] = {"number": list(where[_address(spec["at"])])}
-    command, index = where[_address(MINI_DOCUMENTS_FAMILY_AT["bulk_charge_voltage"])]
-    specs["bulk_charge_voltage"]["at"] = {"pair": [command, index, where[_address(
-        MINI_DOCUMENTS_FAMILY_AT["float_charge_voltage"])][1]]}
+    partner = specs["float_charge_voltage"]["at"]["number"][1]
+    specs["bulk_charge_voltage"]["at"] = {"pair": [*specs["bulk_charge_voltage"]["at"]["number"], partner]}
     for word in family.get("status_words", ()):
         word["at"] = {"bits": list(where[_address(word["at"])])}
     family["identity"]["fields"] = {name: {"text" if "ascii" in at else "number": list(where[_address(at)])}
@@ -294,10 +293,6 @@ def _toy_documents() -> dict[str, dict[str, Any]]:
     family.update(engine="toy_text", transports=["toy_loop"], link={}, exceptions={str(NAK): "value"},
                   timing={**family["timing"], "transport_allowance_s": {"toy_loop": 0.5}})
     return docs
-
-
-MINI_DOCUMENTS_FAMILY_AT = {spec["key"]: spec["at"] for spec in (*_family_document()["channels"],
-                                                                  *_family_document()["settings"])}
 
 
 def _inverter() -> ToyInverter:
@@ -316,7 +311,7 @@ def _inverter() -> ToyInverter:
     return ToyInverter(fields)
 
 
-EXTENSIONS = Extensions.of(engines=(ToyText(),), transports=(ToyLoop(),))
+EXTENSIONS = Extensions.of(engines=(ToyText(),), transports=(ToyLoop(), Collector()))   # the shipped byte link too
 
 
 @pytest.fixture(scope="module")
@@ -333,7 +328,7 @@ def _ctx(model: Profile, **options: Any) -> Any:
     facts_ = InstallFacts(has_pv=True)
     view = EntryView(MINI_SERIAL, ToyLink(name="bench"), "mini_v1", model.id, _identity(model), facts_)
     return make_ctx(model, SupportLevel.FULL, view, effective({**defaults(model, facts_), **options}, model),
-                    (1.0, 0.0), timezone.utc, ToyLoop.opening_s)
+                    TIMING, timezone.utc, ToyLoop.opening_s)
 
 
 def _spawn(coro: Coroutine[Any, Any, Any], name: str) -> asyncio.Task[Any]:
@@ -344,7 +339,7 @@ async def _shell(model: Profile, inverter: ToyInverter, clock: FakeClock, **opti
     """The runtime of the model's unit over the toy link, as setup builds it, after one poll."""
     ctx = _ctx(model, **options)
     now = clock.now()
-    port = await ToyLoop(inverter).open(ToyLink(name="bench"), ToyText(), cast(Host, None), (1.0, 0.0)).__aenter__()
+    port = await ToyLoop(inverter).open(ToyLink(name="bench"), ToyText(), cast(Host, None), TIMING).__aenter__()
     shell = DeviceShell(ops=CORE_OPS, ctx=ctx, port=port, clock=clock, sink=Sink(),
                         initial=bootstrap(None, ctx, _identity(model), now, clock.local_day(now.wall)),
                         spawn=_spawn, endpoint=EndpointRecord())
@@ -368,44 +363,91 @@ def test_the_catalogue_reads_the_protocol_s_own_documents(catalogue: Any) -> Non
     assert model.identity.fields["serial"].block == "id_serial" and model.unwritable == frozenset()
 
 
+_SCHEMA_KINDS = {"int": "int", "str": "str", "float": "num", "bool": "bool"}   # annotation -> field-reference kind
+
+
+def _replies(registry: str, profile: Profile) -> dict[str, Response]:
+    """A fitting reply of every block of a profile: the toy unit's, or a shipped fixture's."""
+    if registry == "toy":
+        fields = _inverter().fields
+        return {block.key: tuple(fields[cast(ToyBlock, block).command]) for block in profile.every_block
+                if cast(ToyBlock, block).command in fields}
+    return responses(profile, fixtures_of(profile)[0])
+
+
+def _written_raw(profile: Profile, key: str) -> int:
+    """A raw a written setting's policy allows: its range's least, or its first value's."""
+    spec = profile.settings[key]
+    assert spec.write is not None
+    if spec.write.range is not None:
+        return spec.write.range.min
+    found = profile.enums[cast(str, spec.enum)].raw(cast("tuple[str, ...]", spec.write.values)[0])
+    assert found is not None
+    return found
+
+
 @pytest.mark.parametrize("registry", ["toy", "shipped"])
 def test_every_engine_s_values_keep_the_contract(catalogue: Any, registry: str) -> None:
     """A location's `text` and `width` are a bool and an int (properties, not fields); a block type's own fields are
-    exactly the ones its engine's schema names; every request a block or a written setting makes is one the engine
-    says it sends."""
+    exactly the ones its engine's schema names, with their kinds; every request a block or a written setting makes
+    is one the engine says it sends."""
     extensions, profiles = (EXTENSIONS, catalogue.models.values()) if registry == "toy" else (
-        SHIPPED, [*_shipped().models.values()])
+        SHIPPED, shipped_catalogue().models.values())
+    shared = {item.name for item in dataclasses.fields(Block)}
     for engine in extensions.engines.values():
-        shared = {item.name for item in dataclasses.fields(Block)}
-        own = {item.name for item in dataclasses.fields(engine.block_type)} - shared
-        assert own == {item.split(":")[0] for item in engine.schema.block.split()}, engine.kind
+        own = {item.name: _SCHEMA_KINDS.get(str(item.type), str(item.type))
+               for item in dataclasses.fields(engine.block_type) if item.name not in shared}
+        declared = (item.split(":") for item in engine.schema.block.split())
+        assert own == {name: kind.rstrip("?") for name, kind in declared}, engine.kind
     for profile in profiles:
-        engine = extensions.engines[profile.engine]
+        engine, replies = extensions.engines[profile.engine], _replies(registry, profile)
         located = [*profile.channels.values(), *profile.settings.values(), *profile.status,
                    *profile.identity.fields.values()]
         assert all(type(spec.at.text) is bool and type(spec.at.width) is int for spec in located), profile.id
         assert all(type(block.request()) in engine.requests for block in profile.every_block), profile.id
+        written = [(key, spec) for key, spec in profile.settings.items() if spec.write is not None]
+        assert all(type(spec.at.write(_written_raw(profile, key), spec.scale, replies[spec.block])) in engine.requests
+                   for key, spec in written), profile.id
 
 
-def _shipped() -> Any:
-    from tests.support.fixtures import shipped_catalogue
-    return shipped_catalogue()
+@pytest.mark.parametrize("registry", ["toy", "shipped"])
+def test_a_link_field_name_means_one_thing_across_the_transports(registry: str) -> None:
+    """A link field's name is one key of the entry data, of the families' link defaults and of the forms: one kind,
+    and one role as a family value, across every transport; never the form's section nor an entry key of its own."""
+    reserved = {SECTION, DATA_TRANSPORT, DATA_FAMILY_ID, DATA_PROFILE_ID, DATA_IDENTITY, DATA_HAS_PV}
+    seen: dict[str, tuple[str, bool]] = {}
+    for transport in (EXTENSIONS if registry == "toy" else SHIPPED).transports.values():
+        for name, facts_ in transport.link.fields():
+            assert name not in reserved, (transport.kind, name)
+            assert seen.setdefault(name, (facts_.kind, facts_.family == "value")) == (
+                facts_.kind, facts_.family == "value"), (transport.kind, name)
 
 
-def test_the_catalogue_applies_the_protocol_s_rules_and_the_transport_s(catalogue: Any) -> None:
+def test_the_shipped_collector_carries_the_new_protocol() -> None:
+    """A byte link carries any engine with frames: the toy family offers the shipped collector too, its link
+    defaults giving the inverter's address behind it."""
+    docs = _toy_documents()
+    family = next(doc for doc in docs.values() if doc["kind"] == "family")
+    family.update(transports=["toy_loop", "collector"], link={"device_id": 1, "tcp_ports": {"collector": 8899}},
+                  timing={**family["timing"], "transport_allowance_s": {"toy_loop": 0.5, "collector": 0.5}})
+    assert build_catalogue(docs, EXTENSIONS).families["mini_v1"].transports == frozenset({"toy_loop", "collector"})
+    assert Collector().carries(ToyText())
+
+
+def test_the_catalogue_applies_the_protocol_s_rules_and_the_transport_s() -> None:
     docs = _toy_documents()
     family = next(doc for doc in docs.values() if doc["kind"] == "family")
     family["channels"][0]["at"] = {"register": 7}
     family["transports"] = ["toy_loop", "serial"]
     found = problems(docs, EXTENSIONS)
     assert any("V1 document.channels.mode.at: must be {number|text|bits: [command, index]}" in p for p in found)
-    assert any("transport_kind" not in p and "'serial' is not one of toy_loop" in p for p in found)
+    assert any("'serial' is not one of toy_loop" in p for p in found)
 
 
 async def test_the_probe_identifies_the_unit_through_the_new_engine_and_transport(catalogue: Any) -> None:
     family, transport = catalogue.families["mini_v1"], ToyLoop(_inverter())
     planned = plan(family, tuple(block.key for block in family.identity.blocks))
-    async with transport.open(ToyLink(name="bench"), ToyText(), cast(Host, None), (1.0, 0.0)) as port:
+    async with transport.open(ToyLink(name="bench"), ToyText(), cast(Host, None), TIMING) as port:
         results = await run_sequence(port, planned, FakeClock(), quiet_s=1.0, endpoint=EndpointRecord(),
                                      plausible=partial(plausible, family))
     reading = classify({r.key: r.response for r in results if isinstance(r, TxOk)}, family)
@@ -420,7 +462,7 @@ async def test_a_cycle_reads_records_and_decodes_through_the_new_engine(catalogu
     identity = IdentityState(IdentityKind.CONFIRMED, _identity(model), next_read_mono=START.mono + 3600)
     state = make_state(model, link=LinkState(LinkKind.UP, session=1), identity=identity)
     planned = plan(model, tuple(block.key for block in model.blocks))
-    async with ToyLoop(_inverter()).open(ToyLink(name="bench"), ToyText(), cast(Host, None), (1.0, 0.0)) as port:
+    async with ToyLoop(_inverter()).open(ToyLink(name="bench"), ToyText(), cast(Host, None), TIMING) as port:
         results = await run_sequence(port, planned, FakeClock(), quiet_s=1.0, endpoint=EndpointRecord(),
                                      plausible=partial(plausible, model))
     snapshot, _ = reduce_cycle(state, results, START, DAY, ctx, EndpointView(0, START.mono))   # the same session
@@ -466,8 +508,8 @@ def test_the_transport_brings_its_form_texts_and_diagnoses() -> None:
     link = transport.from_form({"name": " bench "})
     assert link == ToyLink(name="bench") and ToyLink.parse(link.data()) == link and link.endpoint == "toy://bench"
     assert (transport.kind, transport.address_field, link.form_values()) == ("toy_loop", "name", {"name": "bench"})
-    assert transport.texts() >= {"config.step.toy_loop", "config.step.user.menu_options.toy_loop",
-                                 "config.error.toy_silent"}
+    assert extension_keys([transport]) >= {"config.step.toy_loop", "config.step.user.menu_options.toy_loop",
+                                           "config.error.toy_silent"}
     shared = {str(error) for error in FlowError}
     for error in LinkError:
         for seen in (False, True):
@@ -489,5 +531,5 @@ def test_the_support_matrix_renders_the_new_protocol_s_family(catalogue: Any) ->
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     page = tool.full(catalogue, {doc["id"]: doc for doc in _toy_documents().values()}, tool._names())
-    assert "Probe order 1 · transports: toy_loop." in page or "transports: toy_loop" in page
+    assert "Probe order 90 · transports: toy_loop." in page
     assert "`serial` ID_SERIAL field 0" in page and "mini_3000" in page

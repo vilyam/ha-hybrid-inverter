@@ -1,4 +1,4 @@
-"""The write budget (DEVELOPING §8.2 rows 13-14, §6.8): the FC16 sends of the last 24 h, per setting, and the spacing.
+"""The write budget (DEVELOPING §8.2 rows 13-14, §6.8): the writes sent in the last 24 h, per setting, and the spacing.
 
 Stamps are wall times, so the budget survives a reload through the Store; the write spacing is monotonic. A
 window of 24 h rolls: a send counts until exactly 24 h after its stamp. Options come as `options.effective`
@@ -29,7 +29,7 @@ def budget_prune(b: Budget, now: Instant) -> Budget:
 
 
 def writes_today(b: Budget, now: Instant) -> int:
-    """How many FC16 sends the last 24 h hold."""
+    """How many write requests the last 24 h hold."""
     return len(budget_prune(b, now).stamps)
 
 
@@ -57,10 +57,10 @@ def next_allowed_wall(b: Budget, key: str, now: Instant, opts: EffectiveOptions)
 
 
 def spacing_until(b: Budget, spacing_s: float) -> float:
-    """The monotonic time from which the next FC16 may start: the last send plus the spacing (-inf: none sent)."""
+    """The monotonic time from which the next write may start: the last send plus the spacing (-inf: none sent)."""
     return -math.inf if b.last_send_mono is None else b.last_send_mono + spacing_s
 
 
 def budget_consume(b: Budget, key: str, sent: Instant) -> Budget:
-    """The budget after one FC16 sent at `sent` (once per committed request that was not cancelled)."""
+    """The budget after one write request sent at `sent` (once per committed request that was not cancelled)."""
     return Budget((*b.stamps, sent.wall), MappingProxyType({**b.last_by_key, key: sent.wall}), sent.mono)

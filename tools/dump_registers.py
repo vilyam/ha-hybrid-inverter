@@ -29,13 +29,14 @@ if __name__ == "__main__":
 
 from modbus_connection.tmodbus import ModbusConnection  # noqa: E402
 
-from custom_components.hybrid_inverter.core.transport import Link  # noqa: E402
+from custom_components.hybrid_inverter.core.blocks import plan as plan_reads  # noqa: E402
+from custom_components.hybrid_inverter.core.diagnostics import refusal_label  # noqa: E402
+from custom_components.hybrid_inverter.core.transport import EntryError, Link  # noqa: E402
 from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.transports.ha_modbus import (ModbusTcpLink, RtuOverTcpLink,  # noqa: E402
                                                                     SerialLink)
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of  # noqa: E402
 from custom_components.hybrid_inverter.core.effects import PlannedRequest, TxOk  # noqa: E402
-from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters  # noqa: E402
 from custom_components.hybrid_inverter.core.entry import link_timing  # noqa: E402
 from custom_components.hybrid_inverter.core.profile import CatalogueError, Profile  # noqa: E402
 from custom_components.hybrid_inverter.core.types import LinkError  # noqa: E402
@@ -49,8 +50,8 @@ _NOT_READ = "not read"
 
 
 def plan(profile: Profile) -> tuple[PlannedRequest, ...]:
-    """One FC03 per identity block, block and probe block of the profile, in that order."""
-    return tuple(PlannedRequest(b.key, ReadRegisters(b.start, b.count)) for b in profile.every_block)
+    """The request of every identity block, block and probe block of the profile, in that order."""
+    return plan_reads(profile, tuple(block.key for block in profile.every_block))
 
 
 def link(args: argparse.Namespace, profile: Profile) -> Link:
@@ -63,12 +64,13 @@ def link(args: argparse.Namespace, profile: Profile) -> Link:
 
 async def dump(profile: Profile, spec: Link) -> tuple[dict[str, str], dict[int, int]]:
     """Read the plan over the link: the outcome of every block, and the registers that were read."""
-    timeout_s, spacing_s = link_timing(profile, spec.transport)
+    timing = link_timing(profile, spec.transport)
     connection = ModbusConnection(EXTENSIONS.transports[spec.transport].params(spec))
     try:
-        port = UnitPort(connection.for_unit(spec.device_id), timeout_s=timeout_s, spacing_s=spacing_s)
-        results = await run_sequence(port, plan(profile), SystemClock(UTC), quiet_s=profile.timing.quiet(timeout_s),
-                                     endpoint=EndpointRecord(), plausible=lambda _planned, _response: True)
+        port = UnitPort(connection.for_unit(spec.device_id), timing)
+        results = await run_sequence(port, plan(profile), SystemClock(UTC),
+                                     quiet_s=profile.timing.quiet(timing.timeout_s), endpoint=EndpointRecord(),
+                                     plausible=lambda _planned, _response: True)
     finally:
         await connection.close()
     outcome = {planned.key: _NOT_READ for planned in plan(profile)}
@@ -79,7 +81,7 @@ async def dump(profile: Profile, spec: Link) -> tuple[dict[str, str], dict[int, 
             holding.update(zip(range(result.request.address, result.request.address + len(result.response or ())),
                                result.response or (), strict=True))
         elif result.error == LinkError.REJECTED:
-            outcome[result.key] = f"exception_{result.code or 0:02d}"
+            outcome[result.key] = refusal_label(result.code)
         else:
             outcome[result.key] = str(result.error)
     return outcome, holding
@@ -96,9 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tcp-port", type=int)
     parser.add_argument("--device-id", type=int, help="the Modbus address (default: the family's)")
     parser.add_argument("--baudrate", type=int)
-    parser.add_argument("--bytesize", type=int, choices=(7, 8))
-    parser.add_argument("--parity", choices=("N", "E", "O"))
-    parser.add_argument("--stopbits", type=int, choices=(1, 2))
+    parser.add_argument("--bytesize", type=int)                   # the link's own facts judge every value
+    parser.add_argument("--parity")
+    parser.add_argument("--stopbits", type=int)
     parser.add_argument("--out", type=Path, help="the JSON file to write (default: print it)")
     args = parser.parse_args(argv)
     try:
@@ -108,7 +110,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if profile is None:
         parser.error(f"no shipped profile is called {args.profile!r}")
-    spec = link(args, profile)
+    try:
+        spec = link(args, profile)
+    except EntryError as err:
+        parser.error(str(err))
     outcome, holding = asyncio.run(dump(profile, spec))
     document: dict[str, Any] = {
         "about": {"tool": "dump_registers", "profile": profile.id, "transport": str(spec.transport),
@@ -120,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         args.out.write_text(text, encoding="utf-8")
         print(f"written: {args.out}")
-    return 0 if all(value == "ok" or value.startswith("exception_") for value in outcome.values()) else 1
+    return 0 if all(value == "ok" or value.startswith("exception") for value in outcome.values()) else 1
 
 
 if __name__ == "__main__":

@@ -106,7 +106,7 @@ class FakeOps:
         return CoreOps(self.plan_cycle, self.plausible, self.reduce_cycle, self.write_begin, self.write_step,
                        self.write_finish, self.write_result, self.write_fallback, self.plan_action,
                        self.reduce_action, self.unlock, self.reset_energy, self.to_persisted,
-                       CORE_OPS.plan_dump, CORE_OPS.dump_entry)
+                       CORE_OPS.plan_dump)
 
     # ------------------------------------------------------------ the poll and the actions
 

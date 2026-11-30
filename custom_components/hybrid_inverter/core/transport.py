@@ -2,12 +2,16 @@
 of the entry data.
 
 A link is a transport's own frozen dataclass whose fields carry their `Field` facts. From them alone it reads and
-writes itself in the entry data (`parse`, `data`: its attribute names are the stored keys, so they never change) and
-in its form (`from_form`, `form_values`). A transport is a stateless class, one instance per kind: it says which
-engines its ports carry, how its families' link defaults fill and suit its form, and which flow error explains a
-failure. How it opens a port is its other side, `shell.connect.Connector`. A new transport is a new link and a new
-class under `transports/`, registered by the composition root: nothing in the core changes. A field kind beyond the
-four of `FieldKind` is a change of this contract.
+writes itself in the entry data (`parse`, `data`) and in its form (`from_form`, `form_values`). A transport is a
+stateless class, one instance per kind: it says which engines its ports carry, how its families' link defaults fill
+and suit its form, and which flow error explains a failure. How it opens a port is its other side,
+`shell.connect.Connector`. A new transport is a new link and a new class under `transports/`, registered by the
+composition root: nothing in the core changes.
+
+A link field's name is one key across every transport: it is the stored entry key (so it never changes), the key of
+the families' `link` defaults and of the form, so one name has one kind and, for a family value, one type; `link`
+(the form's section) and the entry's own keys are no field's name. A field kind beyond the four of `FieldKind` is a
+change of this contract.
 """
 from __future__ import annotations
 
@@ -58,14 +62,6 @@ def text(data: Mapping[str, Any], key: str) -> str:
     return found
 
 
-def number(data: Mapping[str, Any], key: str, low: int, high: int) -> int:
-    """`data[key]`, an int from `low` to `high`; EntryError otherwise."""
-    found = get(data, key, int)
-    if not low <= found <= high:
-        raise EntryError(f"{key} is outside {low}-{high}: {found}")
-    return found
-
-
 def host(typed: str) -> str:
     """A typed host name or address; ValueError for none, a space, a URL or path, or a `host:port` in one field."""
     found = typed.strip()
@@ -88,6 +84,11 @@ class Field:
     options: Mapping[str, str] = _NO_OPTIONS          # a choice: stored value -> form option (selector.<name>.options)
     family: Literal["value", "port"] | None = None    # its default: the families' link.values[name] or link.ports[kind]
 
+    @property
+    def address(self) -> bool:
+        """Whether it holds an address: a host or a serial port (what diagnostics hide, where a bad one is shown)."""
+        return self.kind in ("host", "serial_port")
+
     def fits(self, value: Any) -> bool:
         """Whether a stored value suits it: a number within its range, one of its choice's values, a text."""
         if self.kind == "number":
@@ -96,6 +97,10 @@ class Field:
             return value in self.options
         return isinstance(value, str) and bool(value)
 
+    def shown(self, value: Any) -> Any:
+        """A stored value as the form shows it: a choice's value as its option, any other value as it is."""
+        return self.options[value] if self.kind == "choice" else value
+
 
 def facts(kind: FieldKind, **given: Any) -> Mapping[str, Field]:
     """A link field's metadata: `port: str = dataclasses.field(metadata=facts("serial_port"))`."""
@@ -103,15 +108,14 @@ def facts(kind: FieldKind, **given: Any) -> Mapping[str, Field]:
 
 
 def _stored(data: Mapping[str, Any], name: str, field: Field) -> Any:
-    """A field's value in the entry data: a number within its range, a choice's value, a text; an optional field's
-    key must be there, its empty text is None."""
-    if field.kind == "number":
-        return number(data, name, field.low, field.high)
-    if field.optional:
-        return get(data, name, (str, NoneType)) or None
-    found = text(data, name)
-    if field.kind == "choice" and found not in field.options:
-        raise EntryError(f"{name} is none of {tuple(field.options)}: {found!r}")
+    """A field's value in the entry data, as its facts allow it; an optional field's key must be there too, and its
+    null or empty value is None."""
+    kind = int if field.kind == "number" else str
+    found = get(data, name, (kind, NoneType) if field.optional else kind)
+    if field.optional and found in (None, ""):
+        return None
+    if not field.fits(found):
+        raise EntryError(f"{name} does not suit its field: {found!r}")
     return found
 
 
@@ -167,8 +171,7 @@ class Link(ABC):
         shown: dict[str, Any] = {}
         inside: dict[str, Any] = {}
         for name, field in self.fields():
-            value = getattr(self, name)
-            (inside if field.section else shown)[name] = field.options[value] if field.kind == "choice" else value
+            (inside if field.section else shown)[name] = field.shown(getattr(self, name))
         return {**shown, SECTION: inside} if inside else shown
 
     def placeholders(self) -> dict[str, str]:
@@ -201,7 +204,7 @@ class Transport[L: Link](ABC):
     @property
     def address_field(self) -> str:
         """The field an unusable address shows its error on: its host or its serial port."""
-        return next(name for name, field in self.link.fields() if field.kind in ("host", "serial_port"))
+        return next(name for name, field in self.link.fields() if field.address)
 
     @property
     def errors(self) -> frozenset[str]:
@@ -228,8 +231,7 @@ class Transport[L: Link](ABC):
             seen = ({link.values[name] for link in links if name in link.values} if field.family == "value"
                     else {link.ports[self.kind] for link in links if self.kind in link.ports})
             if len(seen) == 1:
-                value = seen.pop()
-                found[name] = field.options.get(str(value), value) if field.kind == "choice" else value
+                found[name] = field.shown(seen.pop())
         return found
 
     def accepts(self, defaults: LinkDefaults) -> bool:
@@ -255,11 +257,3 @@ class Transport[L: Link](ABC):
     def prefill(self, link: L, others: Iterable[Link]) -> L | None:
         """The link with what another entry on its endpoint fixes for it (a shared bus's line settings), or None."""
         return None
-
-    def texts(self) -> frozenset[str]:
-        """The translation paths it needs: its step and menu entries, its errors and its choices' options."""
-        options = (f"selector.{name}.options.{option}" for name, field in self.link.fields()
-                   for option in field.options.values())
-        return frozenset({f"config.step.{self.kind}", f"config.step.user.menu_options.{self.kind}",
-                          f"config.step.reconfigure.menu_options.{self.kind}",
-                          *(f"config.error.{error}" for error in self.errors), *options})

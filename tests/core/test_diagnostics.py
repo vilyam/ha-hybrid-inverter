@@ -5,12 +5,11 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
 
 import pytest
 
 from tests.support.transports import PRIVATE
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
@@ -23,13 +22,13 @@ from custom_components.hybrid_inverter.core.options import defaults
 from custom_components.hybrid_inverter.core.profile import Profile
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, Identity, IdentityKind,
                                                           InstallFacts, LinkKind, LinkState, RequestRecord)
-from custom_components.hybrid_inverter.core.types import IssueKind, SupportLevel
+from custom_components.hybrid_inverter.core.types import IssueKind, LinkError, SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.builders import START, fixture_regs, make_ctx, make_snapshot, make_state
 from tests.support.fixtures import fixtures_of, shipped_ids, shipped_profile
 from tests.support.links import rtu_over_tcp_link, serial_link
 from custom_components.hybrid_inverter.core.blocks import decode
-from custom_components.hybrid_inverter.core.effects import TxOk
+from custom_components.hybrid_inverter.core.effects import TxFailed, TxOk, TxResult
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
@@ -54,9 +53,9 @@ def words(profile: Profile, regs: dict[int, int]) -> dict[str, list[int]]:
     return {b.key: [regs.get(a, 0) for a in range(b.start, b.start + b.count)] for b in every_block(profile)}
 
 
-def raw_dump(profile: Profile, regs: dict[int, int]) -> dict[str, Any]:
-    """The shell's raw dump of a register image: each block as `dump_entry` gives it."""
-    return {key: diagnostics.dump_entry(profile, TxOk(key, ReadRegisters(0, len(found)), tuple(found), START, 0.0))
+def raw_dump(profile: Profile, regs: dict[int, int]) -> dict[str, TxResult]:
+    """The shell's raw dump of a register image: each block's result."""
+    return {key: TxOk(key, ReadRegisters(0, len(found)), tuple(found), START, 0.0)
             for key, found in words(profile, regs).items()}
 
 
@@ -167,7 +166,7 @@ def test_redaction_canaries(shipped: dict[str, Profile], profile_id: str, fixtur
     held = profile.identity.fields[SERIAL].block
     assert redacted["raw"][held] == "**REDACTED**" and ascii_text(words(profile, fixture_regs(fixture))[held]) == serial
     other = next(b for b in profile.blocks if b.key != held)
-    assert redacted["raw"][other.key] == list(raw[other.key])
+    assert redacted["raw"][other.key] == words(profile, fixture_regs(fixture))[other.key]
     if link is None:
         assert redacted["entry"]["data"]["port"] == "/dev/serial/…-port0"
     else:
@@ -200,3 +199,16 @@ def test_redaction_is_idempotent_and_leaves_other_values() -> None:
 def test_mask_serial() -> None:
     """`…` and the last 4 characters."""
     assert diagnostics.mask_serial("99000000001234") == "…1234" and diagnostics.mask_serial("AB") == "…AB"
+
+
+def test_the_raw_dump_shows_replies_refusals_and_the_serial_s_block_blanked(shipped: dict[str, Profile]) -> None:
+    """A reply as it came, a refusal as `exception[_NN]`, the serial's block `**REDACTED**` whatever it replied."""
+    profile = shipped["anl_4200t_24l_w"]
+    held = profile.identity.fields[SERIAL].block
+    reply = TxOk("live", ReadRegisters(201, 2), (1, 2), START, 0.0)
+    refused = [TxFailed(key, ReadRegisters(0, 1), LinkError.REJECTED, code, START, 0.0) for key, code in
+               (("config", 2), ("live", None))]
+    assert diagnostics.dump_entry(profile, reply) == (1, 2)
+    assert [diagnostics.dump_entry(profile, r) for r in refused] == ["exception_02", "exception"]
+    assert diagnostics.dump_entry(profile, replace(reply, key=held)) == "**REDACTED**"
+    assert diagnostics.dump_entry(profile, replace(refused[0], key=held)) == "exception_02"

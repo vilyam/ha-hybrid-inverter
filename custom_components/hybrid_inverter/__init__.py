@@ -26,6 +26,7 @@ from .coordinator import InverterCoordinator
 from .core.catalogue import profile_of
 from .core.entities import build_specs, wanted_registry
 from .core.entry import EntryError, link_timing, make_ctx
+from .core.i18n import DEVICE_KEY, SETUP_CATALOGUE_INVALID, SETUP_INVALID_ENTRY, SETUP_PROFILE_MISSING
 from .core.identity import resolve_pinned
 from .core.ops import CORE_OPS
 from .core.options import effective
@@ -41,7 +42,6 @@ from .shell.clock import SystemClock
 from .shell.device import DeviceShell
 from .store import StatePersistence
 
-_DEVICE_KEY = "inverter"            # the device's translation key: device.inverter.name
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: InverterConfigEntry) -> None:
@@ -114,7 +114,7 @@ async def _async_catalogue(hass: HomeAssistant) -> Catalogue:
     try:
         return await async_catalogue(hass)
     except CatalogueError as err:
-        raise ha_error(ConfigEntryError, "catalogue_invalid") from err
+        raise ha_error(ConfigEntryError, SETUP_CATALOGUE_INVALID) from err
 
 
 def _view(entry: InverterConfigEntry) -> EntryView:
@@ -122,7 +122,7 @@ def _view(entry: InverterConfigEntry) -> EntryView:
     try:
         return read_entry(entry)
     except EntryError as err:
-        raise ha_error(ConfigEntryError, "invalid_entry") from err
+        raise ha_error(ConfigEntryError, SETUP_INVALID_ENTRY) from err
 
 
 def _profile(catalogue: Catalogue, view: EntryView) -> tuple[Profile, SupportLevel]:
@@ -130,7 +130,7 @@ def _profile(catalogue: Catalogue, view: EntryView) -> tuple[Profile, SupportLev
     resolution = resolve_pinned(catalogue, view.family_id, view.profile_id, view.identity)
     profile = None if resolution is None else profile_of(catalogue, resolution.profile_id or view.family_id)
     if resolution is None or profile is None:
-        raise ha_error(ConfigEntryError, "profile_missing")
+        raise ha_error(ConfigEntryError, SETUP_PROFILE_MISSING)
     return profile, resolution.support
 
 
@@ -138,4 +138,4 @@ def _device(view: EntryView, profile: Profile) -> DeviceInfo:
     """The inverter's device card; the profile's names may hold identity placeholders (DEVELOPING §5.7)."""
     naming = profile.naming.filled(view.identity.flat())
     return DeviceInfo(identifiers={(DOMAIN, view.unique_id)}, manufacturer=naming.manufacturer, model=naming.model,
-                      model_id=naming.model_id, serial_number=view.unique_id, translation_key=_DEVICE_KEY)
+                      model_id=naming.model_id, serial_number=view.unique_id, translation_key=DEVICE_KEY)

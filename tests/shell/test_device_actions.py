@@ -6,7 +6,7 @@ from types import MappingProxyType
 
 import pytest
 
-from custom_components.hybrid_inverter.core.effects import Log, Persist, PlannedRequest, PortError
+from custom_components.hybrid_inverter.core.effects import Log, Persist, PlannedRequest, PortError, TxFailed, TxOk
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.state import LockKind, LockState
 from custom_components.hybrid_inverter.core.types import ActionKind, Actor, LinkError, LockReason
@@ -117,17 +117,17 @@ async def test_unlock_and_reset_run_while_a_poll_holds_the_device_lock() -> None
 
 
 async def test_the_raw_dump_reads_every_identity_block_block_and_probe_block() -> None:
-    """One sequence under the device lock: the words of every block, keyed by block, replayable as registers; the
-    serial's block blanked whole."""
+    """One sequence under the device lock: each block's result, keyed by block, its words replayable as registers
+    (diagnostics renders them, core/diagnostics.dump_entry)."""
     h = harness()
     dump = await bounded(h.shell.async_raw_dump())
     assert h.port.requests() == list(DUMP)
     assert list(dump) == ["id_serial", "id_info", "live", "pv", "status", "config", "firmware"]
-    assert dump.pop(MINI_PROFILE.identity.fields["serial"].block) == "**REDACTED**"
     blocks = {b.key: b for b in (*MINI_PROFILE.identity.blocks, *MINI_PROFILE.blocks, *MINI_PROFILE.probe_blocks)}
-    for key, words in dump.items():
+    for key, result in dump.items():
         start = blocks[key].start
-        assert words == tuple(MINI_REGISTERS.get(start + i, 0) for i in range(blocks[key].count))
+        assert isinstance(result, TxOk)
+        assert result.response == tuple(MINI_REGISTERS.get(start + i, 0) for i in range(blocks[key].count))
     assert h.ops.cycles == [] and h.sink.calls == [] and h.locks_free()
 
 
@@ -137,7 +137,9 @@ async def test_the_raw_dump_records_an_exception_reply_without_failing() -> None
     h.port.fail(FIRMWARE, LinkError.REJECTED, 2)
     h.port.fail(ReadRegisters(120, 4), LinkError.REJECTED, 11)
     dump = await bounded(h.shell.async_raw_dump())
-    assert (dump["firmware"], dump["pv"]) == ("exception_02", "exception_11")
+    refused = (dump["firmware"], dump["pv"])
+    assert all(isinstance(r, TxFailed) and r.error == LinkError.REJECTED for r in refused)
+    assert tuple(r.code for r in refused) == (2, 11)                  # diagnostics shows exception_02, exception_11
     assert len(dump) == 7
 
 
@@ -156,7 +158,9 @@ async def test_the_raw_dump_records_a_reply_that_fails_its_canary() -> None:
     """A block of another layout is the evidence the dump is read for: it is recorded, not an IMPLAUSIBLE abort."""
     h = harness(FakeOps(implausible={"live"}))
     dump = await bounded(h.shell.async_raw_dump())
-    assert dump["live"] == tuple(MINI_REGISTERS.get(100 + i, 0) for i in range(11)) and len(dump) == 7
+    live = dump["live"]
+    assert isinstance(live, TxOk) and live.response == tuple(MINI_REGISTERS.get(100 + i, 0) for i in range(11))
+    assert len(dump) == 7
 
 
 async def test_the_raw_dump_waits_ten_seconds_at_most_for_the_device_lock() -> None:

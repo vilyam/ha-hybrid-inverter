@@ -9,13 +9,16 @@ from __future__ import annotations
 from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from ..core.transport import Link, Transport
 
 if TYPE_CHECKING:
+    from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
+
     from ..core.effects import Port
     from ..core.engine import Engine
+    from ..core.types import LinkTiming
 
 
 class Host(Protocol):
@@ -25,7 +28,8 @@ class Host(Protocol):
     def holder(self) -> str:
         """Who holds what this host opens: an entry id, or a probe's own name."""
 
-    def modbus_unit(self, params: Any, device_id: int) -> AbstractAsyncContextManager[Any]:
+    def modbus_unit(self, params: ModbusSerialParams | ModbusTcpParams,
+                    device_id: int) -> AbstractAsyncContextManager[ModbusUnit]:
         """Home Assistant's shared Modbus unit for modbus_connection's connection parameters, held for the context;
         the library's error when Home Assistant refuses it."""
 
@@ -54,10 +58,9 @@ class Connector[L: Link](Transport[L]):
     """A transport with its I/O side (DEVELOPING §2.4): every shipped transport subclasses it."""
 
     @abstractmethod
-    def open(self, link: L, engine: Engine, host: Host,
-             timing: tuple[float, float]) -> AbstractAsyncContextManager[Port]:
-        """The port to the device at `link` for `engine`'s requests, on the endpoint's (timeout, spacing), held for
-        the context; `core.effects.PortError` when it cannot be opened."""
+    def open(self, link: L, engine: Engine, host: Host, timing: LinkTiming) -> AbstractAsyncContextManager[Port]:
+        """The port to the device at `link` for `engine`'s requests, on the endpoint's link timing, held for the
+        context; `core.effects.PortError` when it cannot be opened."""
 
     async def prepare(self, link: L, host: Host) -> Link:
         """The link a probe reads: checked on this host and made stable; LinkRefused when it cannot be used."""

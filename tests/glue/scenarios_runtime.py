@@ -673,7 +673,8 @@ async def diagnostics_redact_and_show_the_endpoint(h: Harness) -> None:
     assert found.unique_id not in text and "gateway.example" not in text
     assert dumped["entry"]["version"] == 1 and dumped["entry"]["data"]["host"] == "**REDACTED**"
     endpoint = dumped["link"]["endpoint"]
-    assert endpoint["holders"] == 1 and endpoint["timing"] == [2.5, found.profile.timing.message_spacing_s]
+    assert endpoint["holders"] == 1 and endpoint["timing"] == {"timeout_s": 2.5,
+                                                               "spacing_s": found.profile.timing.message_spacing_s}
     assert endpoint["epoch"] >= 1 and "quiet_until_mono" in endpoint
     assert set(dumped["raw"]) >= {b.key for b in found.profile.blocks}
     assert dumped["raw"][found.profile.identity.fields[SERIAL].block] == "**REDACTED**"     # the serial's block

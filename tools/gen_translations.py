@@ -26,13 +26,14 @@ if __name__ == "__main__":
 
 from custom_components.hybrid_inverter.extensions import EXTENSIONS  # noqa: E402
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue  # noqa: E402
-from custom_components.hybrid_inverter.core.entities import build_specs  # noqa: E402
+from custom_components.hybrid_inverter.core.entities import build_specs, event_key, summary_key  # noqa: E402
 from custom_components.hybrid_inverter.core.i18n import (ENERGY_COUNTER, SETTING_NAME, STATIC_KEYS,  # noqa: E402
-                                                          WARNING_BIT, extension_keys)
+                                                          WARNING_BIT, exception_key, extension_keys)
 from custom_components.hybrid_inverter.core.profile import Catalogue, Profile  # noqa: E402
 from custom_components.hybrid_inverter.core.specs import EntitySpec, FromChannel, FromSetting, FromStatus  # noqa: E402
-from custom_components.hybrid_inverter.core.state import InstallFacts  # noqa: E402
-from custom_components.hybrid_inverter.core.types import ControlLevel, Platform, SupportLevel  # noqa: E402
+from custom_components.hybrid_inverter.core.state import InstallFacts, Refusal  # noqa: E402
+from custom_components.hybrid_inverter.core.types import (ControlLevel, Platform, RefusalReason,  # noqa: E402
+                                                          SupportLevel)
 from custom_components.hybrid_inverter.shell.catalogue_files import read_profile_documents  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,19 +204,25 @@ def _state(texts: _Texts, profile: Profile, spec: EntitySpec, option: str) -> Te
     return texts.family(profile, "enums", enum, option) if enum is not None else None
 
 
+def _refused(reason: RefusalReason, rule_id: str) -> str:
+    """The exception key of a refusal by a rule or a mode rule (core.i18n.exception_key owns its spelling)."""
+    return exception_key(Refusal(reason, rule_id=rule_id))
+
+
 def _event_states(texts: _Texts, profile: Profile, key: str, attr: str) -> Iterator[tuple[str, Text]]:
     """The labels of an event attribute whose values come from the profile: the setting a change wrote, the rule
     or mode rule behind a refusal, the status bit of a fault or warning event (the rest are the phrasebook's)."""
     if (key, attr) == ("setting_change", "setting"):
         yield from ((name, texts.name(profile, name)) for name, spec in profile.settings.items() if spec.write)
     elif (key, attr) == ("setting_change", "reason"):
-        yield from ((f"refused_rule_{rule.id}", texts.family(profile, "rules", rule.id)) for rule in profile.rules)
-        yield from ((f"refused_mode_{mode.id}", texts.family(profile, "mode_rules", mode.id))
+        yield from ((_refused(RefusalReason.RULE, rule.id), texts.family(profile, "rules", rule.id))
+                    for rule in profile.rules)
+        yield from ((_refused(RefusalReason.MODE, mode.id), texts.family(profile, "mode_rules", mode.id))
                     for mode in profile.mode_rules)
     elif attr == "code":
-        for word in (word for word in profile.status if f"{word.key}_event" == key):
+        for word in (word for word in profile.status if event_key(word.key) == key):
             yield from ((bit, texts.family(profile, "bits", word.key, bit)) for _, bit in word.bits)
-            yield "other", texts.entities["states"][f"{word.key}s"]["other"]
+            yield "other", texts.entities["states"][summary_key(word.key)]["other"]
 
 
 def _entity(texts: _Texts, profile: Profile, spec: EntitySpec) -> Iterator[tuple[Path_, Text]]:
@@ -259,9 +266,10 @@ def _profile_texts(texts: _Texts, profile: Profile) -> Iterator[tuple[Path_, Tex
         if spec.write is not None:
             yield ("selector", SETTING_NAME, "options", key), texts.name(profile, key)
     for rule in profile.rules:
-        yield ("exceptions", f"refused_rule_{rule.id}", "message"), texts.family(profile, "rules", rule.id)
+        yield ("exceptions", _refused(RefusalReason.RULE, rule.id), "message"), texts.family(profile, "rules", rule.id)
     for mode in profile.mode_rules:
-        yield ("exceptions", f"refused_mode_{mode.id}", "message"), texts.family(profile, "mode_rules", mode.id)
+        yield (("exceptions", _refused(RefusalReason.MODE, mode.id), "message"),
+               texts.family(profile, "mode_rules", mode.id))
 
 
 def _put(tree: dict[str, Any], path: Path_, text: Text, lang: str, problems: list[str]) -> None:

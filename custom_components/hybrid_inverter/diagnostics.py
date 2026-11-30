@@ -10,7 +10,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
-from .core.diagnostics import build_diagnostics, private_fields, redact
+from .core.diagnostics import build_diagnostics, plain, private_fields, redact
 from .extensions import EXTENSIONS
 from .core.effects import PortError
 from .core.issues import IssueSpec, desired_issues
@@ -62,4 +62,4 @@ def _endpoint(hass: HomeAssistant, view: EntryView) -> dict[str, Any]:
     record = endpoint_record(hass, view.link)
     return {"quiet_until_mono": record.quiet_until_mono, "epoch": record.epoch,
             "last_reply_mono": record.last_reply_mono,
-            "timing": None if record.timing is None else list(record.timing), "holders": len(record.holders)}
+            "timing": plain(record.timing), "holders": len(record.holders)}

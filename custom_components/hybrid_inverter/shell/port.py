@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from ..core.effects import Clock, PlannedRequest, Port, PortError, Response, TxFailed, TxOk, TxResult
 from ..core.state import EndpointView
-from ..core.types import ABORTS, QUIETS, Instant, LinkError
+from ..core.types import ABORTS, QUIETS, Instant, LinkError, LinkTiming
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ class EndpointRecord:
     epoch: int = 0                                             # +1 whenever a request of ours finds the link down
     last_reply_mono: float | None = None                       # the last reply any request of ours got (LINK L9)
     holders: set[str] = field(default_factory=set)             # entry ids of the loaded entries on the endpoint
-    timing: tuple[float, float] | None = None                  # (timeout_s, spacing_s) while holders is not empty
+    timing: LinkTiming | None = None                           # the holders' link timing while there are any
 
     def view(self) -> EndpointView:
         """What a cycle reads from the record: the session epoch and the last reply."""

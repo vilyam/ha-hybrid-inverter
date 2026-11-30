@@ -18,7 +18,7 @@ import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .blocks import holders
 from .canon import CANON, SERIAL
@@ -31,6 +31,9 @@ from .profile import (BatterySourceSpec, Catalogue, CatalogueError, ChannelSpec,
 from .types import (BatterySource, Cadence, Cap, Kind, Note, Numbering, RejectMeaning, Risk, SupportLevel,
                     SupportReason, Tier, is_int)
 from .validation import catalogue_problems, profile_problems
+
+if TYPE_CHECKING:
+    from .transport import Transport
 
 _METADATA = frozenset({"schema", "kind", "id", "version", "extends"})
 _BY_ID = frozenset({"rules", "mode_rules", "sources"})          # arrays merged by `id`; the other arrays by `key`
@@ -129,7 +132,7 @@ SCHEMA: Schema = _objects(_TEXTS)                # the engine-neutral document s
 FLOAT_ANNOTATIONS = ("float", "float | None")   # the annotations (a string: PEP 563) of a float field
 
 
-def document_schema(engine: Engine, extensions: Extensions[Any]) -> Schema:
+def document_schema(engine: Engine, extensions: Extensions[Transport[Any]]) -> Schema:
     """The whole document schema of a family of `engine`: its blocks' and its own fields joined in, and the `link`
     values every registered transport's link reads, each optional (the transports judge them, V1; §2.4)."""
     own = engine.schema
@@ -369,7 +372,7 @@ def _digest(document: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Extensions[Any],
+def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Extensions[Transport[Any]],
           named: Any) -> tuple[Profile | None, list[Problem]]:
     """A family view (own None) or a merged model (`own` its document), and its problems. The family's engine,
     `named`, comes first, since the rest of the document is read the way it says (a model cannot change it)."""
@@ -391,7 +394,8 @@ def _read(doc: Mapping[str, Any], own: Mapping[str, Any] | None, extensions: Ext
     return profile, [*found, *profile_problems(profile, plain, own and _present(own), engine, extensions)]
 
 
-def _build(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -> tuple[Catalogue, tuple[str, ...]]:
+def _build(docs: Mapping[str, Mapping[str, Any]],
+           extensions: Extensions[Transport[Any]]) -> tuple[Catalogue, tuple[str, ...]]:
     out: list[str] = []
     by_id: dict[str, Mapping[str, Any]] = {}
     for name, doc in docs.items():
@@ -422,12 +426,12 @@ def _build(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -
     return Catalogue(_frozen(views), _frozen(built)), tuple(dict.fromkeys(out))
 
 
-def problems(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -> tuple[str, ...]:
+def problems(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Transport[Any]]) -> tuple[str, ...]:
     """Every problem of the profile documents (V1-V15, V17), all at once; () when the catalogue builds."""
     return _build(docs, extensions)[1]
 
 
-def build_catalogue(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Any]) -> Catalogue:
+def build_catalogue(docs: Mapping[str, Mapping[str, Any]], extensions: Extensions[Transport[Any]]) -> Catalogue:
     """The catalogue of every family view and model profile; raises CatalogueError with every problem."""
     catalogue, found = _build(docs, extensions)
     if found:

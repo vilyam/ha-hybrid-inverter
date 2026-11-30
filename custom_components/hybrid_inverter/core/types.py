@@ -154,7 +154,7 @@ class LinkError(StrEnum):
     UNKNOWN = "unknown"
 
 
-# a sequence stops at its first failure of these: every error except an exception reply
+# a sequence stops at its first failure of these: every error except the device's refusal
 ABORTS: frozenset[LinkError] = frozenset(LinkError) - {LinkError.REJECTED}
 # a late reply may still be in flight: the endpoint stays quiet for one link timeout
 QUIETS: frozenset[LinkError] = frozenset(
@@ -162,12 +162,20 @@ QUIETS: frozenset[LinkError] = frozenset(
 )
 # LINK takes `fail` only for a cycle that got no reply at all; an implausible reply is a reply
 LINK_FAILS: frozenset[LinkError] = ABORTS - {LinkError.IMPLAUSIBLE}
+@dataclass(frozen=True, slots=True)
+class LinkTiming:
+    """An endpoint's link timing (§7.3): what one request may take, and the gap the link keeps before the next."""
+
+    timeout_s: float
+    spacing_s: float
+
+
 # no frame came back: the bytes, if any, were no reply of any probed family (a transport's silent diagnosis)
 SILENT: frozenset[LinkError] = frozenset({LinkError.TIMEOUT, LinkError.PROTOCOL, LinkError.IMPLAUSIBLE})
 
 
 class RejectMeaning(StrEnum):
-    """What a Modbus exception reply means for a write; UNCERTAIN: the value may have been applied."""
+    """What the device's refusal of a write means (the family's `exceptions`); UNCERTAIN: it may have applied."""
 
     READ_ONLY = "read_only"
     BAD_ADDRESS = "bad_address"

@@ -22,7 +22,7 @@ import pytest
 from modbus_connection import ModbusUnit
 from modbus_connection.tmodbus import ModbusConnection
 
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue
@@ -40,12 +40,13 @@ from tests.integration.test_end_to_end import (CATALOGUE, PRIORITY, UNITS, Inver
 from tests.support.simulator import Simulator
 from tests.support.stubkit import PACKAGE_DIR
 from tests.support.links import rtu_over_tcp_link
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 pytestmark = pytest.mark.wire
 
 CLOCK = SystemClock(timezone.utc)
-FAST = (0.25, 0.0)                 # (link timeout, spacing) on the loopback
-PATIENT = (2.0, 0.0)               # a link timeout long enough for a test to act while a request is held
+FAST = LinkTiming(0.25, 0.0)       # the link timing on the loopback
+PATIENT = LinkTiming(2.0, 0.0)               # a link timeout long enough for a test to act while a request is held
 _WAIT_S = 5.0                      # the longest real wait for something the simulator or the cable does
 
 
@@ -136,7 +137,7 @@ async def wired(fixture: str) -> AsyncIterator[tuple[Simulator, Cable, ModbusUni
 
 
 async def bring_up(unit: ModbusUnit, cable: Cable, level: ControlLevel = ControlLevel.MONITOR, *,
-                   catalogue: Catalogue = CATALOGUE, timing: tuple[float, float] = FAST
+                   catalogue: Catalogue = CATALOGUE, timing: LinkTiming = FAST
                    ) -> tuple[Inverter, EndpointRecord]:
     """Probe the unit, create its entry at `level`, set it up and poll until every block was read."""
     endpoint = EndpointRecord()

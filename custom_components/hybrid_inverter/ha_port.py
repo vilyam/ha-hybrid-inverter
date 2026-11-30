@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from functools import partial
 from itertools import count
-from typing import Any, cast
+from typing import TYPE_CHECKING, cast
 
 from homeassistant.components.modbus import async_get_temporary_unit, async_get_unit
 from homeassistant.components.network import async_get_source_ip
@@ -25,11 +25,15 @@ from homeassistant.exceptions import ConfigEntryError
 from .const import DOMAIN
 from .core.effects import Port, PortError
 from .core.engine import Engine
+from .core.i18n import SETUP_LINK_CONFLICT
 from .core.transport import Link
-from .core.types import LinkError
+from .core.types import LinkError, LinkTiming
 from .extensions import EXTENSIONS
 from .runtime import ha_error
 from .shell.port import EndpointRecord
+
+if TYPE_CHECKING:
+    from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
 
 _ENDPOINTS = "endpoints"                          # hass.data[DOMAIN][_ENDPOINTS][endpoint key]
 _SHARED = "shared"                                # hass.data[DOMAIN][_SHARED][key]: Host.shared
@@ -38,7 +42,8 @@ _USB_TTY = re.compile(r"^/dev/tty(USB|ACM)[0-9]+$")   # canonicalised to their /
 
 
 @asynccontextmanager
-async def _entry_unit(hass: HomeAssistant, entry: ConfigEntry, params: Any, device_id: int) -> AsyncIterator[Any]:
+async def _entry_unit(hass: HomeAssistant, entry: ConfigEntry, params: ModbusSerialParams | ModbusTcpParams,
+                      device_id: int) -> AsyncIterator[ModbusUnit]:
     """An entry's unit on the shared connection (no I/O); Home Assistant releases it when the entry unloads."""
     yield async_get_unit(hass, entry, params, device_id)
 
@@ -54,7 +59,8 @@ class HaHost:
     def holder(self) -> str:
         return self._holder
 
-    def modbus_unit(self, params: Any, device_id: int) -> AbstractAsyncContextManager[Any]:
+    def modbus_unit(self, params: ModbusSerialParams | ModbusTcpParams,
+                    device_id: int) -> AbstractAsyncContextManager[ModbusUnit]:
         if self._entry is None:
             return async_get_temporary_unit(self._hass, params, device_id)
         return _entry_unit(self._hass, self._entry, params, device_id)
@@ -88,7 +94,7 @@ def probe_host(hass: HomeAssistant) -> HaHost:
 
 
 async def async_open_port(hass: HomeAssistant, entry: ConfigEntry, link: Link, engine: Engine,
-                          timing: tuple[float, float]) -> Port:
+                          timing: LinkTiming) -> Port:
     """The entry's port, opened by its transport and held until the entry unloads; ConfigEntryError when the
     endpoint is open with other settings."""
     stack = AsyncExitStack()
@@ -98,7 +104,7 @@ async def async_open_port(hass: HomeAssistant, entry: ConfigEntry, link: Link, e
     except PortError as err:
         await stack.aclose()
         if err.kind == LinkError.CONFLICT:                        # open with other line settings
-            raise ha_error(ConfigEntryError, "link_settings_conflict") from err
+            raise ha_error(ConfigEntryError, SETUP_LINK_CONFLICT) from err
         raise
     entry.async_on_unload(stack.aclose)
     return port
@@ -114,7 +120,7 @@ def endpoint_record(hass: HomeAssistant, link: Link) -> EndpointRecord:
 
 
 def hold_endpoint(hass: HomeAssistant, entry: ConfigEntry, link: Link,
-                  own: tuple[float, float]) -> tuple[EndpointRecord, tuple[float, float]]:
+                  own: LinkTiming) -> tuple[EndpointRecord, LinkTiming]:
     """Join the endpoint's holders; the first holder's timing wins, and the last one's unload clears it."""
     record = endpoint_record(hass, link)
     if not record.holders:
@@ -124,7 +130,7 @@ def hold_endpoint(hass: HomeAssistant, entry: ConfigEntry, link: Link,
     return record, record.timing or own
 
 
-def probe_timing(record: EndpointRecord, own: tuple[float, float]) -> tuple[float, float]:
+def probe_timing(record: EndpointRecord, own: LinkTiming) -> LinkTiming:
     """The timing a probe uses on an endpoint: its holders', else its own family's (never stored)."""
     return record.timing or own
 

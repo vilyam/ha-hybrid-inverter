@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from tests.support.transports import COLLECTOR, MODBUS_TCP, RTU_OVER_TCP, SERIAL
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core import write
 from custom_components.hybrid_inverter.core.effects import CallerCancelled, Check, Shutdown, Transact, WriteInput
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import WriteRegisters

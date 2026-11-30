@@ -15,7 +15,7 @@ from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCK
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import (Codec, ReadRegisters, Reg, RegisterBlock,
                                                                                WriteRegisters, ascii_text, ascii_words,
                                                                                never_write)
-from custom_components.hybrid_inverter.extensions import ENGINES
+from tests.support.transports import ENGINES
 from tests.support.builders import fixture_regs
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.fixtures import shipped_profile

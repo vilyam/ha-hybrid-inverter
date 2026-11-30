@@ -16,7 +16,7 @@ from custom_components.hybrid_inverter.core.types import (ActionKind, ControlLev
                                                           Kind, LinkDownCause, LockReason, Platform, RefusalReason,
                                                           RejectMeaning, SupportLevel, Verdict)
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
-from custom_components.hybrid_inverter.extensions import TRANSPORTS as SHIPPED
+from tests.support.transports import TRANSPORTS as SHIPPED
 
 # the keys the shipped integration renders: the engine- and transport-neutral ones and each transport's own
 STATIC_KEYS = NEUTRAL_KEYS | extension_keys(SHIPPED.values())

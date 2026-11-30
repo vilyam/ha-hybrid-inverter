@@ -181,7 +181,7 @@ def _reading_age(state: DeviceState, ctx: Ctx, now: Instant) -> str:
 
 
 def summary(snap: Snapshot | None, ctx: Ctx | None, now: Instant) -> dict[str, str]:
-    """The hub's summary line: numbers and codes only (the FC16 sends of the last 24 h); nothing without a runtime."""
+    """The hub's summary line: numbers and codes only (the writes sent in the last 24 h); nothing without a runtime."""
     if snap is None or ctx is None:
         return {}
     state = snap.state

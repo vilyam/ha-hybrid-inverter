@@ -20,11 +20,11 @@ from custom_components.hybrid_inverter.core.profile import Fallback, GridPolicy,
 from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState, Budget, Ctx, DeviceState,
                                                           EffectiveOptions, GridPhase, GridState, Identity,
                                                           IdentityKind, IdentityState, LinkKind, LinkState)
-from custom_components.hybrid_inverter.transports.common import socket_url
+from custom_components.hybrid_inverter.transports.ha_modbus import socket_url
 from custom_components.hybrid_inverter.core.types import (ABORTS, LINK_FAILS, QUIETS, BatterySource, Cadence,
                                                           ControlLevel, Instant, LinkError, SupportLevel,
                                                           SupportReason)
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from tests.support.links import modbus_tcp_link, rtu_over_tcp_link, serial_link
 
 ROOT = Path(__file__).resolve().parents[2]

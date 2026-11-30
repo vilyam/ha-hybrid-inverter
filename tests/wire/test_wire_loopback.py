@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from modbus_connection.tmodbus import ModbusConnection
 
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core.catalogue import build_catalogue, profile_of
 from custom_components.hybrid_inverter.core.effects import PlannedRequest, Request, Response, TxFailed, TxOk
@@ -28,6 +28,7 @@ from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.simulator import Simulator, load
 from tests.support.links import rtu_over_tcp_link
 from custom_components.hybrid_inverter.core.blocks import plausible
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 pytestmark = pytest.mark.wire
 
@@ -53,7 +54,7 @@ async def _link(sim: Simulator, *, timeout_s: float = T, spacing_s: float = 0.0,
     conn = ModbusConnection(TRANSPORTS["rtu_over_tcp"].params(rtu_over_tcp_link(unit_id, host="127.0.0.1",
                                                  tcp_port=port)))
     try:
-        yield conn, UnitPort(conn.for_unit(unit_id), timeout_s=timeout_s, spacing_s=spacing_s)
+        yield conn, UnitPort(conn.for_unit(unit_id), LinkTiming(timeout_s, spacing_s))
     finally:
         await conn.close()
 
@@ -221,7 +222,7 @@ async def test_nothing_listening_is_a_connection_failure() -> None:
                                                  tcp_port=int(url.rsplit(":", 1)[1]))))
     try:
         endpoint = EndpointRecord()
-        (result,) = await _send(UnitPort(conn.for_unit(1), timeout_s=T, spacing_s=0.0), ReadRegisters(100, 10),
+        (result,) = await _send(UnitPort(conn.for_unit(1), LinkTiming(T, 0.0)), ReadRegisters(100, 10),
                                 endpoint=endpoint)
     finally:
         await conn.close()
@@ -235,6 +236,6 @@ async def test_a_second_handle_with_the_holders_timing_keeps_the_session() -> No
     async with Simulator("smg_m1") as sim, _link(sim, timeout_s=T, spacing_s=0.05) as (conn, port):
         endpoint = EndpointRecord()
         await _send(port, ReadRegisters(100, 10), endpoint=endpoint)
-        UnitPort(conn.for_unit(1), timeout_s=T, spacing_s=0.05)
+        UnitPort(conn.for_unit(1), LinkTiming(T, 0.05))
         (result,) = await _send(port, ReadRegisters(100, 10), endpoint=endpoint)
     assert isinstance(result, TxOk) and endpoint.epoch == 1          # one session: the second handle changed nothing

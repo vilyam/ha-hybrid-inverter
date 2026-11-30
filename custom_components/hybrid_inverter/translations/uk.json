@@ -45,7 +45,7 @@
         "sections": {
           "link": {
             "data": {
-              "device_id": "Адреса Modbus"
+              "device_id": "Адреса інвертора"
             },
             "data_description": {
               "device_id": "Адреса інвертора за модулем, 1–247; зазвичай 1."

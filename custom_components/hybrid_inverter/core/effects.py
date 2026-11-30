@@ -49,7 +49,7 @@ class TxOk:
 
 @dataclass(frozen=True, slots=True)
 class TxFailed:
-    """A request that failed; `code` is the Modbus exception code of a REJECTED reply."""
+    """A request that failed; `code` is the device's refusal code of a REJECTED reply."""
 
     key: str
     request: Request
@@ -243,4 +243,3 @@ class CoreOps:
                            tuple[Snapshot, tuple[Effect, ...], ActionResult]]
     to_persisted: Callable[[DeviceState, Instant], Persisted]
     plan_dump: Callable[[Ctx], tuple[PlannedRequest, ...]]          # the raw dump's requests
-    dump_entry: Callable[[Ctx, TxResult], object]                   # one block of the raw dump

@@ -45,7 +45,7 @@
         "sections": {
           "link": {
             "data": {
-              "device_id": "Modbus address"
+              "device_id": "Inverter address"
             },
             "data_description": {
               "device_id": "The inverter's address behind the collector, 1–247; usually 1."

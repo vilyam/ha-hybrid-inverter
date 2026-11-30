@@ -50,6 +50,7 @@ from custom_components.hybrid_inverter.shell.clock import SystemClock  # noqa: E
 from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence  # noqa: E402
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort  # noqa: E402
 from tests.support.k05_slave import FC03, FC16, K05Slave, run_virtual  # noqa: E402
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 pytestmark = pytest.mark.wire
 
@@ -71,7 +72,7 @@ class _Line:
         self.slave = slave
         self.conn = ModbusConnection(ModbusSerialParams(device=slave.url, baudrate=115200))
         self.unit = self.conn.for_unit(1)
-        self.port = UnitPort(self.unit, timeout_s=timeout_s, spacing_s=0.0)
+        self.port = UnitPort(self.unit, LinkTiming(timeout_s, 0.0))
         self.endpoint = EndpointRecord()
         self.timeout_s = timeout_s
 

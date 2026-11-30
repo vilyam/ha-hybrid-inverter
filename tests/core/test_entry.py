@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core.transport import Link
 from tests.support.transports import MODBUS_TCP as MODBUS_TCP_TRANSPORT, RTU_OVER_TCP, SERIAL
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
@@ -21,6 +21,7 @@ from custom_components.hybrid_inverter.core.state import EntryView, Identity, In
 from custom_components.hybrid_inverter.core.types import SupportLevel
 from custom_components.hybrid_inverter.shell import catalogue_files
 from tests.support.links import modbus_tcp_link, rtu_over_tcp_link, serial_link
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 PROFILES = Path(__file__).resolve().parents[2] / "custom_components" / "hybrid_inverter" / "profiles"
 SERIAL_LINK = serial_link(1, port="/dev/serial/by-id/usb-adapter-if00", baudrate=9600, parity="E", stopbits=1)
@@ -151,7 +152,7 @@ TIMING = {
 GAPS = {"anj_4000w_24v_p1": {30: 45.0, 60: 75.0}, "cvte_3ku_6k5": {30: 46.5, 60: 76.5}}   # serial, DEVELOPING §9.3
 
 
-def _ctx(profile: Profile, link: Link, *, live_s: int = 5, timing: tuple[float, float] | None = None):
+def _ctx(profile: Profile, link: Link, *, live_s: int = 5, timing: LinkTiming | None = None):
     view = EntryView("SN00000001", link, profile.family_id, profile.id, IDENTITY, InstallFacts(has_pv=True))
     stored = {"live_interval_s": live_s}
     return entry.make_ctx(profile, SupportLevel.FULL, view, effective(stored, profile),
@@ -178,17 +179,17 @@ def test_make_ctx_carries_the_entry_the_tz_and_the_endpoint_timing(shipped: dict
     profile = shipped["anj_4000w_24v_p1"]
     ctx = _ctx(profile, GATEWAY)
     assert (ctx.serial, ctx.tz, ctx.support) == ("SN00000001", KYIV, SupportLevel.FULL)
-    shared = _ctx(profile, SERIAL_LINK, timing=(2.0, 0.25))           # another family holds the endpoint
+    shared = _ctx(profile, SERIAL_LINK, timing=LinkTiming(2.0, 0.25))  # another family holds the endpoint
     assert (shared.link_timeout_s, shared.quiet_s, shared.poll_budget_s, shared.write_budget_s) == pytest.approx(
         (2.0, 2.0, 4.5, 11.0))
 
 
 def test_link_timing_is_the_family_s(shipped: dict[str, Profile]) -> None:
-    """(response timeout + the transport's allowance, the message spacing)."""
+    """The response timeout plus the transport's allowance, and the message spacing."""
     smg, cvte = shipped["anl_4200t_24l_w"], shipped["cvte_3ku_v1"]
-    assert entry.link_timing(smg, SERIAL.kind) == (1.5, 0.15)
-    assert entry.link_timing(smg, MODBUS_TCP_TRANSPORT.kind) == (2.5, 0.15)
-    assert entry.link_timing(cvte, RTU_OVER_TCP.kind) == (3.0, 0.25)
+    assert entry.link_timing(smg, SERIAL.kind) == LinkTiming(1.5, 0.15)
+    assert entry.link_timing(smg, MODBUS_TCP_TRANSPORT.kind) == LinkTiming(2.5, 0.15)
+    assert entry.link_timing(cvte, RTU_OVER_TCP.kind) == LinkTiming(3.0, 0.25)
 
 
 def test_prefill_gives_the_line_settings_of_a_shared_bus() -> None:

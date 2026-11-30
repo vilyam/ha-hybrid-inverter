@@ -24,7 +24,8 @@ from .core.catalogue import profile_of
 from .core.diagnostics import mask_serial
 from .core.entry import entry_data
 from .core.flow import ProbeOutcome
-from .core.i18n import NO_VALUE, confirm_variant, flow_error_key, fmt_number
+from .core.i18n import (ABORT_DIFFERENT_INVERTER, ABORT_UNSUPPORTED, NO_VALUE, PROBE_PROGRESS, UNSUPPORTED_MENU,
+                        confirm_variant, flow_error_key, fmt_number)
 from .core.identity import rated_power
 from .core.keys import DATA_HAS_PV
 from .core.options import defaults
@@ -40,7 +41,6 @@ from .runtime import async_catalogue, entry_view
 
 _LOGGER = logging.getLogger(__name__)
 _TRANSPORTS = list(EXTENSIONS.transports)          # the menu, in the composition root's order
-_UNSUPPORTED_MENU = ["add_for_diagnostics", "finish"]
 _RESULT_STEP = {"probe": "probe_result", "r_probe": "r_result"}
 _HAS_PV = True                         # the confirm step's prefill; an owner without panels unticks it
 _UNKNOWN = ProbeOutcome("failed", FlowError.UNKNOWN, None, None, None, None)
@@ -151,7 +151,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._task is None:
             self._task = self.hass.async_create_task(self._probe(), f"{DOMAIN} probe", eager_start=False)
         if not self._task.done():
-            return self.async_show_progress(step_id=step_id, progress_action="probe", progress_task=self._task)
+            return self.async_show_progress(step_id=step_id, progress_action=PROBE_PROGRESS, progress_task=self._task)
         return self.async_show_progress_done(next_step_id=_RESULT_STEP[step_id])
 
     async def _probe(self) -> ProbeOutcome:
@@ -188,9 +188,9 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         if found.identity is None:
             return await self._again(found)
         await self.async_set_unique_id(found.identity.serial)
-        self._abort_if_unique_id_mismatch(reason="different_inverter")
+        self._abort_if_unique_id_mismatch(reason=ABORT_DIFFERENT_INVERTER)
         if found.kind == "unsupported":
-            return self.async_abort(reason="unsupported")
+            return self.async_abort(reason=ABORT_UNSUPPORTED)
         own, entry = self._own_view(), self._get_reconfigure_entry()
         facts = InstallFacts(_HAS_PV) if own is None else own.facts
         data = entry_data(self._link, found.identity, found.family_id, found.resolution.profile_id, facts)
@@ -221,7 +221,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_unsupported(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The values of an inverter we cannot serve yet, and what to send; add it for diagnostics or finish."""
-        return self.async_show_menu(step_id="unsupported", menu_options=_UNSUPPORTED_MENU,
+        return self.async_show_menu(step_id="unsupported", menu_options=list(UNSUPPORTED_MENU),
                                     description_placeholders=await self._identity_values())
 
     async def async_step_add_for_diagnostics(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -230,7 +230,7 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Nothing is added (F13)."""
-        return self.async_abort(reason="unsupported")
+        return self.async_abort(reason=ABORT_UNSUPPORTED)
 
     async def _profile(self) -> Profile:
         """The profile the outcome resolved: a model, or the family view."""

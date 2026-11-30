@@ -27,7 +27,7 @@ from typing import Any
 
 from tests.support.links import LINKS
 from tests.support.transports import SERIAL
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core import entry
 from custom_components.hybrid_inverter.core.options import defaults, effective
 from custom_components.hybrid_inverter.core.profile import Profile

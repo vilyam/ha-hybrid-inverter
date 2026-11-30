@@ -98,10 +98,20 @@ def _channels(profile: Profile, facts: InstallFacts) -> Iterator[EntitySpec]:
                     enabled=_enabled(c.key, facts), **_shape(c.key, Platform.SENSOR, options, _MEASUREMENT))
 
 
+def summary_key(word: str) -> str:
+    """The key of a status word's summary sensor: `faults`, `warnings`."""
+    return f"{word}s"
+
+
+def event_key(word: str) -> str:
+    """The key of a status word's event entity: `fault_event`, `warning_event`."""
+    return f"{word}_event"
+
+
 def _summaries(profile: Profile) -> Iterator[EntitySpec]:
     for word in profile.status:
         muted = ("muted",) if word.key == _WARNING else ()
-        yield _fixed(f"{word.key}s", Platform.SENSOR, FromStatus(word.key, True), Availability.FRESH, word.block,
+        yield _fixed(summary_key(word.key), Platform.SENSOR, FromStatus(word.key, True), Availability.FRESH, word.block,
                      options=(_OK, *(key for _, key in word.bits), _OTHER), attributes=("active", "count", *muted))
 
 
@@ -185,7 +195,7 @@ def _events(profile: Profile, controls: bool) -> Iterator[EntitySpec]:
                  attributes=("lost_at", "restored_at", "duration_s", "uncertain"))
     for word in profile.status:
         muted = ("muted",) if word.key == _WARNING else ()
-        yield _fixed(f"{word.key}_event", Platform.EVENT, None, Availability.ALWAYS, event_types=_STATUS_EVENTS,
+        yield _fixed(event_key(word.key), Platform.EVENT, None, Availability.ALWAYS, event_types=_STATUS_EVENTS,
                      attributes=("code", "bit", *muted))
     if controls:
         yield _fixed("setting_change", Platform.EVENT, None, Availability.ALWAYS,

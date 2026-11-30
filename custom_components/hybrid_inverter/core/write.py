@@ -3,8 +3,8 @@
 The shell performs the single pending action of each state (`WriteState.pending`) and feeds its result back through
 `write_step`; the updates are pure and return no effects. Nothing is sent before W8, the commit, which needs a
 fresh pre-read under the device lock of the setting's block and of every block its mode rules and rules judge
-(`guard.admission_blocks`). The FC16 and its read-backs go out in the link session the pre-read was judged in, or
-not at all. `write_finish` turns the verdict of an admitted request into the next snapshot; `fallback_finish` is the
+(`guard.admission_blocks`). The write and its read-backs go out in the link session the pre-read was judged in, or not
+at all. `write_finish` turns the verdict of an admitted request into the next snapshot; `fallback_finish` is the
 verdict whenever anything raised.
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ type _Update = tuple[WriteState, tuple[Effect, ...]]
 
 # ---------------------------------------------------------------- the adapter
 
-def _fc16_event(result: TxOk | TxFailed) -> str:
+def _sent_event(result: TxOk | TxFailed) -> str:
     if isinstance(result, TxOk):
         return "acked"
     if result.error == LinkError.REJECTED:
@@ -70,7 +70,7 @@ def event_of(ws: WriteState, inp: WriteInput) -> WriteEvent:
     if not _answers(pending, inp):
         raise FsmError(f"WRITE: the reply to {inp.key} answers no pending request of {ws.request.key}")
     if ws.kind == WritePhase.SENDING:              # the one request of that phase is the write itself (W8)
-        return WriteEvent(_fc16_event(inp), inp)
+        return WriteEvent(_sent_event(inp), inp)
     return WriteEvent("read_ok" if isinstance(inp, TxOk) else "read_failed", inp)
 
 
@@ -203,7 +203,7 @@ def _w9(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
 
 
 def _verify(ws: WriteState, e: WriteEvent, c: WriteCtx, wait_s: float, **fields: object) -> _Update:
-    """W10, W11, W14: the first read-back of the setting's block, `wait_s` after the FC16's result (`sent_at`)."""
+    """W10, W11, W14: the first read-back of the setting's block, `wait_s` after the write's result (`sent_at`)."""
     sent = e.input.at
     pending = Transact(_read_for(ws, c), sent.mono + wait_s, ws.session)
     return _to(ws, WritePhase.VERIFYING, sent_at=sent, attempts=0, pending=pending, **fields)
@@ -284,7 +284,7 @@ def _cancelled(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
 
 
 def _w31(ws: WriteState, e: WriteEvent, c: WriteCtx) -> _Update:
-    """A shutdown while the FC16 is out: it may have arrived, so it counts as sent at the shutdown."""
+    """A shutdown while the write request is out: it may have arrived, so it counts as sent at the shutdown."""
     return _to(ws, Verdict.UNCONFIRMED, sent_at=e.input.at, lock_reason=LockReason.UNCONFIRMED, pending=None)
 
 
@@ -360,7 +360,7 @@ def _settings_only(profile: Profile, block: str) -> bool:
 
 
 def _ingest(state: DeviceState, ws: WriteState, now: Instant, ctx: Ctx) -> DeviceState:
-    """The setting raws of the request's last read, unless it predates an FC16 that may have applied.
+    """The setting raws of the request's last read, unless it predates a write that may have applied.
 
     The setting's block counts as read (BLOCK B9) only when it holds settings alone: its channels and status words
     are the poll's to ingest, so their freshness never outlives their value and a status change fires its event.
@@ -398,7 +398,7 @@ def fallback_finish(state: DeviceState, ws: WriteState, now: Instant) -> tuple[D
     """The verdict when anything raised: committed → UNCONFIRMED and locked, else REFUSED(internal); no effects.
 
     The request goes into the write log like any admitted one, and a committed one spends the budget at its
-    `sent_at` (now when the FC16's result never got stepped): its frame may have landed.
+    `sent_at` (now when the write's result never got stepped): its frame may have landed.
     """
     # no table and nothing that can raise: the lock is set directly, and the key leaves `writing`
     key, locks, budget = _key(ws), state.locks, state.budget

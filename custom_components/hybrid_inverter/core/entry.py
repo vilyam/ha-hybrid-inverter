@@ -17,7 +17,7 @@ from .keys import DATA_FAMILY_ID, DATA_HAS_PV, DATA_IDENTITY, DATA_PROFILE_ID, D
 from .profile import Profile
 from .state import Ctx, EffectiveOptions, EntryView, Identity, InstallFacts
 from .transport import EntryError, get, text
-from .types import SupportLevel
+from .types import LinkTiming, SupportLevel
 
 if TYPE_CHECKING:
     from .transport import Link, Transport
@@ -59,9 +59,9 @@ def entry_data(link: Link, identity: Identity, family_id: str, profile_id: str |
             DATA_IDENTITY: dict(identity.flat()), DATA_HAS_PV: facts.has_pv}
 
 
-def link_timing(profile: Profile, transport: str) -> tuple[float, float]:
-    """The family's link timing on a transport: (response timeout plus the transport's allowance, spacing)."""
-    return profile.timing.link_timeout(transport), profile.timing.message_spacing_s
+def link_timing(profile: Profile, transport: str) -> LinkTiming:
+    """The family's link timing on a transport: the response timeout plus the transport's allowance, and its spacing."""
+    return LinkTiming(profile.timing.link_timeout(transport), profile.timing.message_spacing_s)
 
 
 def pre_reads(profile: Profile) -> int:
@@ -71,13 +71,13 @@ def pre_reads(profile: Profile) -> int:
 
 
 def make_ctx(profile: Profile, support: SupportLevel, view: EntryView, options: EffectiveOptions,
-             timing: tuple[float, float], tz: tzinfo, opening_s: float) -> Ctx:
+             timing: LinkTiming, tz: tzinfo, opening_s: float) -> Ctx:
     """The context of one runtime on the endpoint's timing: quiet gap, poll and write budgets, the gap (§7.3).
 
     The write budget is the device lock's hold: every request of the pre-read and the write within the link timeout
     each, then the verification. Both budgets include `opening_s`, what the transport may take to open the link (a
     poll and a write open it only with their first request: later ones never reconnect, DEVELOPING §7.2)."""
-    link_timeout = timing[0]
+    link_timeout = timing.timeout_s
     own = profile.timing
     poll_budget = opening_s + link_timeout + own.healthy_cycle_s
     write_budget = opening_s + (pre_reads(profile) + 1) * link_timeout + own.verify_deadline_s

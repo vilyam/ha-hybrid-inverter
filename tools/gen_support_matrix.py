@@ -150,12 +150,9 @@ def _locations(family: Profile) -> str:
     return ", ".join(f"`{name}` {field.at}" for name, field in family.identity.fields.items())
 
 
-def _line(link: Mapping[str, Any]) -> str:
-    """The family's serial line settings and address, from the link defaults it gives."""
-    serial = ("baudrate", "bytesize", "parity", "stopbits")
-    parts = ([f"line {link['baudrate']} {link['bytesize']}{link['parity']}{link['stopbits']}"]
-             if all(name in link for name in serial) else [])
-    return ", ".join([*parts, *([f"address {link['device_id']}"] if "device_id" in link else [])])
+def _defaults(link: Mapping[str, Any]) -> str:
+    """The family's link defaults as it gives them, each with its field's name."""
+    return ", ".join(f"`{name}` {value}" for name, value in link.items())
 
 
 def _family(family: Profile, documents: Documents) -> list[str]:
@@ -165,9 +162,10 @@ def _family(family: Profile, documents: Documents) -> list[str]:
                  for row, when in zip(family.identity.fallbacks, _conditions(documents, family), strict=True)]
     return [f"## `{family.id}`: {family.naming.manufacturer}", "",
             " · ".join([f"Probe order {family.probe_order}", f"transports: {', '.join(sorted(family.transports))}",
-                        *([_line(link)] if _line(link) else []), *([f"TCP ports: {ports}"] if ports else [])]) + ".",
+                        *([f"link defaults: {_defaults(link)}"] if link else []),
+                        *([f"TCP ports: {ports}"] if ports else [])]) + ".",
             "",
-            f"Identity registers: {_locations(family)}.", "",
+            f"Identity fields: {_locations(family)}.", "",
             *_table(("Identity that no model matches (the first row that holds wins)", "Support", "Reason"), fallbacks),
             "", "Sources:", "", *_sources(family), ""]
 

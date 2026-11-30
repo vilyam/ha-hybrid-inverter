@@ -2,7 +2,7 @@
 
 The glue runs the probe's I/O, family by family in probe order, reads only; these functions decide on its results.
 The diagnosis is vendor-neutral, because it is made before the inverter is identified, and it is the most specific
-one the results allow: an unusable identity over an exception reply over a transport error, which the transport
+one the results allow: an unusable identity over a refusal over a transport error, which the transport
 names (Transport.diagnose).
 """
 from __future__ import annotations
@@ -63,7 +63,8 @@ def probe_outcome(per_family: Sequence[tuple[str, tuple[TxResult, ...], Identity
     failures = [r for r in results if isinstance(r, TxFailed)]
     rejected = next((r for r in failures if r.error == LinkError.REJECTED), None)
     if rejected is not None:
-        return ProbeOutcome("failed", FlowError.DEVICE_EXCEPTION, rejected.code, None, None, None)
+        error = transport.diagnose(LinkError.REJECTED, frame_seen=True)
+        return ProbeOutcome("failed", error, rejected.code, None, None, None)
     if not failures:                              # no family was tried
         return ProbeOutcome("failed", FlowError.UNKNOWN, None, None, None, None)
     error = transport.diagnose(failures[0].error, frame_seen=not no_reply(results))

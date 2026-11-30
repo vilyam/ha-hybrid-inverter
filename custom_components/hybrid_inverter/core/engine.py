@@ -109,7 +109,7 @@ class Frames(ABC):
         """The bytes of `request` to the device at address `unit`."""
 
     @abstractmethod
-    def size(self, request: Request, received: bytes) -> int | None:
+    def size(self, received: bytes) -> int | None:
         """The whole reply's length once the bytes received so far tell it; None while one more byte is needed."""
 
     @abstractmethod
@@ -123,9 +123,8 @@ class Engine(ABC):
     kind: ClassVar[str]                                    # the `engine` a family document names
     schema: ClassVar[Schema]
     block_type: ClassVar[type[Block[Any]]]                 # its blocks; the catalogue fills one per block object
-    requests: ClassVar[frozenset[type[Request]]] = frozenset()   # the requests its blocks and locations send: a link
-    #                                                        that maps a library's requests carries the engines whose
-    #                                                        requests it maps
+    requests: ClassVar[frozenset[type[Request]]]          # the requests its blocks and locations send: a library
+    #                                                        link carries the engines whose requests it maps
     frames: ClassVar[Frames | None] = None                 # its bytes on a byte link; None: only library links carry it
 
     @abstractmethod

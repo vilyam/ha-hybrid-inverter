@@ -8,7 +8,7 @@ from types import MappingProxyType
 import pytest
 
 from tests.support.transports import MODBUS_TCP, RTU_OVER_TCP, SERIAL
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter.core import catalogue as catalogue_module
 from custom_components.hybrid_inverter.core import flow
@@ -101,11 +101,11 @@ def test_the_first_valid_family_wins(catalogue: Catalogue) -> None:
     """A VALID reading resolves in its family; a later family is not looked at, an earlier unusable one is passed."""
     smg = (SMG, (ok(), ok()), valid(MODEL_2))
     cvte = (CVTE, (ok(),), valid(CVTE_6K5))
-    found = flow.probe_outcome([smg, cvte], catalogue, SERIAL.kind, frozenset())
+    found = flow.probe_outcome([smg, cvte], catalogue, SERIAL, frozenset())
     assert (found.kind, found.family_id, found.identity, found.error, found.code) == ("ok", SMG, MODEL_2, None, None)
     assert (found.resolution.support, found.resolution.reason, found.resolution.profile_id) == (
         SupportLevel.FULL, SupportReason.EXACT, "anj_4000w_24v_p1")
-    later = flow.probe_outcome([(SMG, (ok(),), EMPTY), cvte], catalogue, SERIAL.kind, frozenset())
+    later = flow.probe_outcome([(SMG, (ok(),), EMPTY), cvte], catalogue, SERIAL, frozenset())
     assert (later.kind, later.family_id, later.resolution.support, later.resolution.profile_id) == (
         "ok", CVTE, SupportLevel.EXPERIMENTAL, "cvte_3ku_6k5")
 
@@ -113,12 +113,12 @@ def test_the_first_valid_family_wins(catalogue: Catalogue) -> None:
 def test_configured_comes_before_unsupported(catalogue: Catalogue) -> None:
     """A serial another entry holds is `configured`, even when unsupported; else unsupported, with its resolution."""
     probe = [(SMG, (ok(),), valid(VARIANT_2))]
-    configured = flow.probe_outcome(probe, catalogue, SERIAL.kind, frozenset({VARIANT_2.serial}))
+    configured = flow.probe_outcome(probe, catalogue, SERIAL, frozenset({VARIANT_2.serial}))
     assert (configured.kind, configured.identity) == ("configured", VARIANT_2)
-    unsupported = flow.probe_outcome(probe, catalogue, SERIAL.kind, frozenset({"OTHER"}))
+    unsupported = flow.probe_outcome(probe, catalogue, SERIAL, frozenset({"OTHER"}))
     assert (unsupported.kind, unsupported.resolution.support, unsupported.resolution.reason) == (
         "unsupported", SupportLevel.UNSUPPORTED, SupportReason.DIFFERENT_ENUMS)
-    assert flow.probe_outcome([(SMG, (ok(),), valid(MODEL_2))], catalogue, SERIAL.kind,
+    assert flow.probe_outcome([(SMG, (ok(),), valid(MODEL_2))], catalogue, SERIAL,
                               frozenset({MODEL_2.serial})).kind == "configured"
 
 
@@ -126,14 +126,14 @@ def test_reconfigure_is_never_configured(catalogue: Catalogue) -> None:
     """With no configured serials (Reconfigure compares the serial itself) the outcome is never `configured`."""
     for identity in (MODEL_2, VARIANT_2, CVTE_6K5):
         family = CVTE if identity is CVTE_6K5 else SMG
-        assert flow.probe_outcome([(family, (ok(),), valid(identity))], catalogue, MODBUS_TCP.kind,
+        assert flow.probe_outcome([(family, (ok(),), valid(identity))], catalogue, MODBUS_TCP,
                                   frozenset()).kind != "configured"
 
 
 def test_identity_empty_over_device_exception_over_transport_errors(catalogue: Catalogue) -> None:
     """Without a VALID reading the most specific error wins."""
     def outcome(*families):
-        return flow.probe_outcome(list(families), catalogue, SERIAL.kind, frozenset({"SN1"}))
+        return flow.probe_outcome(list(families), catalogue, SERIAL, frozenset({"SN1"}))
 
     empty = outcome((SMG, (failed(LinkError.TIMEOUT),), None), (CVTE, (ok(), ok()), IMPLAUSIBLE))
     assert (empty.kind, empty.error, empty.family_id, empty.identity) == (
@@ -175,5 +175,5 @@ def test_transport_errors_after_a_frame(catalogue: Catalogue) -> None:
 
 def test_nothing_probed_is_unknown(catalogue: Catalogue) -> None:
     """No family supports the transport: an unknown failure, never a guess."""
-    found = flow.probe_outcome([], catalogue, SERIAL.kind, frozenset())
+    found = flow.probe_outcome([], catalogue, SERIAL, frozenset())
     assert (found.kind, found.error) == ("failed", FlowError.UNKNOWN)

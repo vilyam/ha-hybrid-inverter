@@ -3,7 +3,6 @@ overrides a field. A link itself has no defaults: production builds it whole, fr
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
 
 from custom_components.hybrid_inverter.core.transport import Link
 from custom_components.hybrid_inverter.transports.collector import CollectorLink
@@ -30,8 +29,3 @@ def collector_link(device_id: int = 1, *, tcp_port: int = 8899, host: str | None
 
 LINKS: dict[str, Callable[..., Link]] = {"serial": serial_link, "rtu_over_tcp": rtu_over_tcp_link,
                                          "modbus_tcp": modbus_tcp_link, "collector": collector_link}
-
-
-def link_of(kind: str, device_id: int = 1, **given: Any) -> Link:
-    """The usual link of a transport kind."""
-    return LINKS[kind](device_id, **given)

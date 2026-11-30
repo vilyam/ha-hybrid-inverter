@@ -195,7 +195,7 @@ class LockState:
 
 @dataclass(frozen=True, slots=True)
 class Budget:
-    """The write budget: wall stamps of the FC16 sends of the last 24 h, per setting, and the write spacing."""
+    """The write budget: wall stamps of the write requests sent in the last 24 h, per setting, and the write spacing."""
 
     stamps: tuple[float, ...] = ()
     last_by_key: Mapping[str, float] = _EMPTY
@@ -405,7 +405,7 @@ class WriteState:
     refusal: Refusal | None
     committed: bool
     lock_reason: LockReason | None
-    session: int | None                # the link session of the commit: the FC16 and every read-back go out in it
+    session: int | None                # the link session of the commit: the write and every read-back go out in it
 
 
 @dataclass(frozen=True, slots=True)

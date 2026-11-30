@@ -16,8 +16,16 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
 
 - **Diagnostics.** A request of the diagnostics ring shows its type and its fields (`"request": {"type":
   "ReadRegisters", "address": 201, "count": 34}`); the raw dump shows the serial's block as `**REDACTED**` instead of
-  zeroed registers. The settings export gives a setting's location as `"at"` (address and codec).
-- **Texts.** The setup's «device refused the request» message no longer assumes Modbus.
+  zeroed registers; the endpoint's timing has names (`timeout_s`, `spacing_s`). The settings export gives a setting's
+  location as `"at"`, its engine's own location fields (Modbus: address, codec, words, low).
+- **Serial line.** The form and the entry take 7 or 8 data bits, the ones Home Assistant's Modbus library takes.
+- **Texts.** The setup's «device refused the request» message no longer assumes Modbus, and the collector form calls
+  its unit the inverter's address.
+
+### Fixes
+
+- A `socket://` typed into the serial port with an unusable host now shows «invalid address» instead of failing to
+  connect, as the RTU-over-TCP form does.
 
 ### For contributors
 
@@ -29,7 +37,10 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
   `extensions.py` and injected into the core, which names neither: a text protocol such as PI30 or PI18 is a new
   engine package and one line there, which `tests/contracts/test_extension_points.py` proves with a toy protocol
   (DEVELOPING §2.4). Entries, profiles and translations keep their keys.
-- The V1 link texts name the transport whose defaults do not suit the family.
+- V1 judges a family's link defaults by each listed transport's own field limits and names the transport they do not
+  suit, and `link.tcp_ports` may name only listed transports that take a port.
+- The link timing is a named `LinkTiming`; `CodecPort` alone turns an engine's refusals and garbage into `PortError`s;
+  `Frames.size` reads the received bytes alone; the transports' translation paths are `core.i18n`'s.
 
 ## [0.5.0] - 2026-11-29
 

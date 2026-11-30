@@ -75,9 +75,9 @@ Each invariant has a test.
 
 | Id | Invariant | Tests |
 |---|---|---|
-| INV1 | `core/` imports only the pure standard-library modules (no I/O, clock or entropy) and `core.*`; `shell/` adds `asyncio`, `logging`, `pathlib`, `time`, `uuid` and `modbus_connection`, never `homeassistant`; `transports/` also `serialx`. Core calls no `open`, `print`, `eval`…, reads no clock, keeps no global state and declares coroutines only in `Protocol` classes. No package module imports `pymodbus`, `pytest`, `tests`, `hypothesis`, `yaml` or `PIL` | `tests/static/test_layering.py` |
+| INV1 | `core/` imports only the pure standard-library modules (no I/O, clock or entropy) and `core.*`; `engines/` follows core's rules within its own ring; `shell/` adds `asyncio`, `inspect`, `logging`, `pathlib`, `time`, `uuid` and `modbus_connection`, never `homeassistant`; `transports/` also `serialx`. Core calls no `open`, `print`, `eval`…, reads no clock, keeps no global state and declares coroutines only in `Protocol` classes. No package module imports `pymodbus`, `pytest`, `tests`, `hypothesis`, `yaml` or `PIL` | `tests/static/test_layering.py` |
 | INV2 | No vendor token in `core/` or `shell/` | `tests/static/test_vendor_free.py`; the family-is-data scan of the conformance kit |
-| INV3 | No FC06 anywhere; `Port` takes only `ReadRegisters` and `WriteRegisters` | `tests/static/test_fc16_only.py`, `tests/shell/test_port.py` |
+| INV3 | No FC06 anywhere; a `Port` takes its engine's requests, and Home Assistant's Modbus unit (`UnitPort`) only `ReadRegisters` and `WriteRegisters` | `tests/static/test_fc16_only.py`, `tests/shell/test_port.py` |
 | INV4 | Every write request ends in exactly one verdict. Every admitted request (past W2) fires exactly one `setting_change` event, except one whose verdict a bug decides (the fallback verdict of §7.4, logged with its traceback) and one whose verdict comes after quiesce has latched (INV19 forbids its publish); both are in the Store | `tests/core/test_walks_write.py`, `test_write.py`, `tests/shell/test_device_write.py`, `tests/ha/test_unload_during_write.py` |
 | INV5 | A setting is locked if and only if its `setting_locked` issue is desired; issues are reconciled after every publish and at setup | `tests/core/test_issues.py`, the runtime scenarios |
 | INV6 | Energy totals never decrease except through the reset action; a lost Store restarts them at 0 | `tests/core/test_energy.py`, `test_walks_read.py` |
@@ -178,10 +178,11 @@ profile and its null-free document. Its values know themselves:
   word or an identity field) and `absent` (the refusal codes that mean «no such block» to an optional block);
 - a `Location`, a frozen dataclass with `text` and `width` as properties (what it holds, for V10 and V4),
   `write(raw, scale, reply)` (the request that writes it, from the fresh pre-read reply of the setting's own block, so
-  a setter that sends a partner's value with its own can: PI18's `MCHGV<bulk>,<float>`; ValueError when it cannot be
-  written), and `str()`, how the documentation shows it;
-- its requests, frozen dataclasses of `core.effects.Request`. A refusal code is always a number: a protocol with one
-  refusal, a text protocol's NAK, names it, and its families say what it means in `exceptions`.
+  a setter that sends a partner's value with its own can: PI18's `MCHGV<bulk>,<float>`; a ValueError for a location
+  that cannot be written is a bug, which the engine's own rules keep out of written settings, and ends the write in
+  the fallback verdict), and `str()`, how the documentation shows it;
+- its requests, frozen dataclasses of `core.effects.Request`. A refusal code is always a number, 1–255 (V1, §4.5): a
+  protocol with one refusal, a text protocol's NAK, names it, and its families say what it means in `exceptions`.
 
 Every block and location of a profile is made by its engine, so a block is only asked about its own engine's
 locations (its type parameter `L` names them). The rest is done once for every engine by `core/blocks.py`:
@@ -193,22 +194,27 @@ reply) and the arithmetic of raws (`scaled`, `scale_places`, `channel_value`).
 - Its `Link`: a frozen, keyword-only dataclass without defaults whose fields carry their facts (`Field`, given by
   `facts(kind, …)`: one of `serial_port`, `host`, `number`, `choice`; in the collapsed section or not; optional; a
   number's range; a choice's stored values and form options; whether the families' link defaults give it). From them
-  alone a link reads and writes itself: `parse` and `data` (the entry data: its attribute names are the stored keys,
-  so they never change), `from_form` and `form_values` (its form) and `placeholders`. A field kind beyond these four
-  is a change of the contract.
+  alone a link reads and writes itself: `parse` and `data` (the entry data), `from_form` and `form_values` (its form)
+  and `placeholders`. A field's name is one key across every transport: the stored entry key (so it never changes),
+  the key of the families' `link` defaults and of the form. One name therefore has one kind and one role as a family
+  value, and `link` (the form's section) and the entry's own keys are no field's name
+  (`tests/contracts/test_extension_points.py` holds it for the registry). A field kind beyond these four is a change
+  of the contract.
 - `Transport[L]`, pure: `link`; `diagnoses` (its flow errors by `LinkError`) and `silent` (when nothing framed came
   back), which give `diagnose`, total, and `errors`; `carries(engine)`; `opening_s` (what opening the link adds to a
   first request, §7.3) and `example`; derived from the link's fields: `kind`, `defaults` (what its families agree
-  on), `accepts` (V1 on a family's link defaults), `takes_port`, `address_field` and `texts`. It overrides only what
-  is its own: the serial transport's `from_form` (a typed `socket://` is RTU over TCP) and `prefill` (a shared port's
+  on), `accepts` (V1 on a family's link defaults), `takes_port` and `address_field`; its translation paths are
+  `core.i18n.extension_keys`'s. It overrides only what is its own: the serial transport's `from_form` (a typed `socket://` is RTU over TCP) and `prefill` (a shared port's
   line settings).
-- `Connector[L]` (shell), the same class with its I/O: `open(link, engine, host, timing)`, an async context manager
-  of a `Port` that raises `PortError`, and `prepare` (check a link on this host before a probe; `LinkRefused`). It
-  reaches Home Assistant only through the injected `Host` (`modbus_unit`, `source_address`, `shared`,
-  `serial_present`, `serial_by_id`), which `ha_port.HaHost` implements: one host per holder, an entry or a probe. A
-  transport may open a byte serial port itself with `serialx`, Home Assistant's serial layer (INV1).
+- `Connector[L]` (shell), the same class with its I/O: `open(link, engine, host, timing)` (`timing`, the endpoint's
+  `LinkTiming`), an async context manager of a `Port` that raises `PortError`, and `prepare` (check a link on this
+  host before a probe; `LinkRefused`). It reaches Home Assistant only through the injected `Host` (`holder`,
+  `modbus_unit`, `source_address`, `shared`, `serial_present`, `serial_by_id`), which `ha_port.HaHost` implements:
+  one host per holder, an entry or a probe. A transport may open a byte serial port itself with `serialx`, Home
+  Assistant's serial layer (INV1).
 - On a byte link the port is `shell.carrier.CodecPort`: an engine's `Frames` over the transport's `Carrier`, so an
-  engine and a byte link meet without knowing each other.
+  engine and a byte link meet without knowing each other. `CodecPort` alone turns the engine's `Refused` and
+  `Garbled` into the `PortError`s every link raises; a carrier raises its link's own failures.
 
 **Extensions** (`core/extensions.py`): the engines and the transports by kind, and `transport_of(link)`. The
 composition root builds `Extensions[Connector]`, which the core takes as `Extensions[Transport]`: its type parameter
@@ -216,10 +222,11 @@ is declared covariant (a dataclass's generated `__replace__` would make an infer
 
 The rules:
 
-- The classes hold no state: their methods are pure functions of their arguments, and the I/O of a `Connector` runs
-  only inside the context it returns. One instance of each serves every profile or entry of its kind.
-- Dependencies are injected: the core takes `Extensions` (`build_catalogue`, `parse_entry`) or the value it needs
-  (`make_ctx` the transport's `opening_s`, `probe_outcome` the transport); the transports take a `Host`; the shell
+- The classes hold no state: their methods are pure functions of their arguments, and a `Connector`'s I/O runs
+  inside the context `open` returns, or in `prepare`. One instance of each serves every profile or entry of its kind.
+- Dependencies are injected: the core takes `Extensions` (`build_catalogue`) or the value it needs (`parse_entry` the
+  transports by kind, `make_ctx` the transport's `opening_s`, `probe_outcome` the transport); the transports take a
+  `Host`; the shell
   reaches the core through `CoreOps` (§3.3). Only the composition root names the concrete classes; the glue reads it
   because Home Assistant instantiates the flows and the entries itself.
 - A link's transport is found by the link (`Extensions.transport_of`), never by the form on screen.
@@ -232,7 +239,9 @@ The rules:
 
 Adding a protocol (PI30 or PI18): a package under `engines/` with its `Engine`, its `Block` and `Location`, its
 requests, `Frames` and rules; its families and models as data, their `exceptions` naming its refusals; one line in
-`extensions.py`. The collector carries it as it is. A cable is a transport of its own kind that opens the port as a
+`extensions.py`. The collector carries it as it is, its families giving `link.device_id`, the address behind the
+collector, as every family that offers it does; a text protocol behind it first meets the heartbeat by which the
+collector's protocol is told apart (§7.8). A cable is a transport of its own kind that opens the port as a
 byte stream with `serialx` and yields a `CodecPort` over a stream `Carrier`; the serial transport stays Modbus. Out
 of the contract by design: PI18's dated energy queries (the core integrates energy itself) and USB-HID units; the
 tools that are Modbus by nature (`dump_registers`, `scrub`, `new_profile`, `validate_profiles --research`) stay so.
@@ -274,8 +283,8 @@ state accepts), `Step`, `FsmError` and `Executable` with its `step`. The checker
   the `Engine` contract itself is `core/engine.py` and the reading every engine shares `core/blocks.py` (§2.4);
 - `CoreOps`, the pure operations the shell interprets, bound once in `core/ops.py` as `CORE_OPS`: `plan_cycle`,
   `plausible`, `reduce_cycle`, `write_begin`, `write_step`, `write_finish`, `write_result`, `write_fallback`,
-  `plan_action`, `reduce_action`, `unlock`, `reset_energy`, `to_persisted`, and the raw dump's `plan_dump` and
-  `dump_entry`. This is the shell's dependency injection; tests bind fakes.
+  `plan_action`, `reduce_action`, `unlock`, `reset_energy`, `to_persisted`, and the raw dump's `plan_dump`. This is
+  the shell's dependency injection; tests bind fakes.
 
 ### 3.4 – 3.6 Profile, state and specs
 
@@ -311,11 +320,12 @@ has a docstring that says what it decides.
 - `shell/connect.py`: `Connector`, a transport with its I/O side, `Host`, what the platform lends it, and
   `LinkRefused` (§2.4). `shell/carrier.py`: `Carrier` and `CodecPort`, an engine's frames over a byte link. `shell/log.py`:
   `logged`, the decorator that logs a call of the I/O edge once it returns or fails.
-- `transports/ha_modbus.py`: `UnitPort(unit, timeout_s=, spacing_s=)` sets the endpoint's timing on the unit before
-  any request (INV14) and maps `ReadRegisters` to `read_holding_registers` and `WriteRegisters` to `write_registers`;
-  `classify_exception`, total: an errno behind the failure first (EBUSY → `port_busy`, ENOENT → `port_missing`,
-  EACCES → `port_access`), then HA's `device_in_use` (→ `conflict`), then modbus-connection's classes (an exception
-  reply → `rejected` with its code, timeout, protocol, closed, connection), anything else `unknown`; the transports
+- `transports/ha_modbus.py`: `UnitPort(unit, timing)` sets the endpoint's `LinkTiming` on the unit before any
+  request (INV14) and maps `ReadRegisters` to `read_holding_registers` and `WriteRegisters` to `write_registers`;
+  `classify_exception`, total: an errno behind the failure first (`transports/common.ERRNO_KINDS`: EBUSY and
+  EADDRINUSE → `port_busy`, ENOENT → `port_missing`, EACCES → `port_access`), then HA's `device_in_use`
+  (→ `conflict`), then modbus-connection's classes (an exception reply → `rejected` with its code, timeout, protocol,
+  closed, connection) and an ESPHome proxy's `ConfigEntryNotReady` (→ `connection`), anything else `unknown`; the transports
   `Serial`, `RtuOverTcp` and `ModbusTcp` with their links and their `params` (RTU over TCP is a serial link on
   `socket://host:port` at 115200, Modbus TCP takes no framer).
 - `shell/cancel.py`: a write task's `Ticket` (its cancel flag and the verdict a quiesce leaves), `HeldLocks` (released
@@ -326,9 +336,9 @@ has a docstring that says what it decides.
   `async_write` (raises only a cancelled caller's `CancelledError`), `async_action` (`refresh_settings`,
   `reprobe_identity`), `async_raw_dump`, `unlock`, `reset_energy` and `async_quiesce` (§7.5).
   - `async_raw_dump` reads every identity block, block and probe block under the device lock (waited for at most 10 s),
-    with R-SEQ and no canary, so a block of another layout is recorded. It returns `{block: reply}`, each reply as it
-    came (the Modbus engine's register words) and the serial's block blanked whole (`core.diagnostics.dump_entry`,
-    through `CoreOps`), or `exception_NN` for a block answered with an exception, and raises the first abort-class
+    with R-SEQ and no canary, so a block of another layout is recorded. It returns each block's result
+    (`{block: TxResult}`, a refusal too), which the diagnostics render (`core.diagnostics.dump_entry`: a reply as it
+    came, the serial's block blanked whole, a refusal as `exception_NN`), and raises the first abort-class
     `PortError`, `TIMEOUT` without the lock, `CLOSED` after the latch.
   - After the latch, writes refuse with `shutting_down`, actions and unlock/reset return `not_loaded`, and polls
     return the last snapshot.
@@ -350,7 +360,7 @@ has a docstring that says what it decides.
 - `entity.py`: `InverterEntity`, spec-driven (`unique_id = f"{serial}_{key}"`, `translation_key = key`); event
   entities fire their snapshot's events in `_handle_coordinator_update`, once per snapshot.
 - `store.py`: `StatePersistence` (§9.6). `registry.py`: `async_reconcile_entities` (§5.8).
-- `extensions.py`: the composition root, `EXTENSIONS` (with `ENGINES` and `TRANSPORTS`), §2.4.
+- `extensions.py`: the composition root, `EXTENSIONS`, §2.4.
 - `ha_port.py` imports `async_get_unit` and `async_get_temporary_unit` from `homeassistant.components.modbus` at module
   level (the two names that package binds, HA:components/modbus/__init__.py L8-20). **Tests patch them, and
   `async_port_present` and `async_canonical_port`, on `custom_components.hybrid_inverter.ha_port` by dotted path**;
@@ -402,7 +412,7 @@ table; `special` maps a raw to a slug (`{"0": "auto"}`).
 | Object | Fields |
 |---|---|
 | top | `schema` (1), `kind`, `id`, `version`, `extends` (model), `engine` (family), `probe_order` (family; unique), `transports` (family), `support` (model: `full` / `monitor` / `experimental`), `sources[]` {`id`, `title`, `url`, `licence`}, `naming`, `warnings_without_pv[]` (the warning bits that are noise without panels: muted then, and listed last) |
-| `link` (family) | `baudrate`, `bytesize`, `parity`, `stopbits`, `device_id`, `tcp_ports` {`rtu_over_tcp`, `modbus_tcp`}: the transport forms' defaults (§10.1) |
+| `link` (family) | the value fields of the transports' links (`baudrate`, `bytesize`, `parity`, `stopbits`, `device_id`) and `tcp_ports` {`rtu_over_tcp`, `modbus_tcp`, `collector`}: the transport forms' defaults (§10.1) |
 | `timing` (family; a model may override all but the link-level three) | `message_spacing_s`, `response_timeout_s`, `transport_allowance_s` {per transport}, `quiet_after_failure_s` (null: the link timeout), `settle_s`, `readback_attempts`, `readback_gap_s`, `verify_deadline_s`, `write_spacing_s`, `status_s`, `identity_s`, `stop_grace_s`, `max_slow_per_cycle`, `healthy_cycle_s` |
 | `identity` (family) | `blocks[]` {`key`, `start`, `count`}, `fields{}` (an identity field of the vocabulary → location: `serial` (ascii, required), `model_code`, `variant`, `rated_power_w`), `serial_pattern`, `empty_fields[]`, `match_fields[]`, `accept` (expression or null), `fallbacks[]` {`when` (expression or null), `support`, `reason`} |
 | `blocks[]` | `key`, `start`, `count` (1–125), `cadence` (`live`, `status`, `settings`), `optional`, `canary` (expression) |
@@ -446,7 +456,7 @@ setting (§8.4). There are no register numbers, floats, calls or `eval`.
 
 | Id | Rule |
 |---|---|
-| V1 | `schema == 1`; known fields only; the types of §4.3; `extends` resolves; depth 2; the `link` block within the limits the entry data obey (parity, an RTU unit id, line settings, TCP ports), since the transport forms suggest it; the keys of `grid.nominal_by_raw` are raw integers and those of `exceptions` codes 1–255 (decimal digits that `int()` takes) |
+| V1 | `schema == 1`; known fields only; the types of §4.3; `extends` resolves; depth 2; the `link` block suits each listed transport's link (each of its value fields there and within its limits, a TCP port within its field's range; a unit id within each listed transport's range), and `tcp_ports` names only listed transports that take a port, since the transport forms suggest it; the keys of `grid.nominal_by_raw` are raw integers and those of `exceptions` codes 1–255 (decimal digits that `int()` takes) |
 | V2 | keys match `[a-z0-9_]+`, unique per profile across channels, settings, flags and identity fields; every key is canonical or marked `extension: true` |
 | V3 | blocks do not overlap and count 1–125; every location lies inside exactly one block |
 | V4 | enums exist; slugs are unique per enum; `special` raws lie outside `range`; a flag names an enum channel and one of its slugs |
@@ -1367,20 +1377,15 @@ blueprint links are placeholders built from `const.REPOSITORY`.
   with `has_pv`, ticked by default (an owner without panels unticks it). The created entry's options are
   `options.defaults(profile, facts)`, every option stored (INV21).
 
-**Diagnosis catalogue** (`flow.diagnosis_key`, total, vendor-neutral):
-
-| Condition | Serial | TCP kinds |
-|---|---|---|
-| no Modbus frame from any family (every failure a timeout, garbled or implausible) | `no_modbus_serial` | `no_modbus_tcp` |
-| port missing / busy / access denied | `port_missing` / `port_busy` / `port_access` | — / `port_busy` / — |
-| the port is open with other line settings | `link_settings_conflict` | `link_settings_conflict` |
-| connection failed or closed | `cannot_connect_serial` | `cannot_connect_tcp` |
-| a timeout after a frame was seen | `no_answer_serial` | `no_answer_tcp` |
-| garbled or implausible | `garbled_serial` | `garbled_tcp` |
-| an exception reply | `device_exception` (`{code}`; 4–6: not served just then, try again) | the same |
-| anything else | `unknown` | `unknown` |
-| an EMPTY or IMPLAUSIBLE identity (any answer that is no known identity: zeros, an empty serial, another layout) | `identity_empty` (check the link, then report the model) | `identity_empty` |
-| an unparseable `socket://` | `invalid_address` | `invalid_address` |
+**Diagnosis** (`core.flow.probe_outcome` with `Transport.diagnose`, total, vendor-neutral): an EMPTY or IMPLAUSIBLE
+identity (any answer that is no known identity: zeros, an empty serial, another layout) gives `identity_empty`
+(check the link, then report the model); a refusal `device_exception` (`{code}`; 4–6 of a Modbus device: not served
+just then, try again); a failure of the link the transport's own text: its `silent` key when no frame came back from
+any family (every failure a timeout, garbled or implausible: `no_modbus_serial`, `no_modbus_tcp`,
+`no_modbus_collector`), else its `diagnoses` key for the error (each transport's module lists them:
+`transports/ha_modbus.py`, `transports/collector/`), else the shared `link_settings_conflict` or `unknown`. An
+unusable typed address (a host, or a `socket://` typed into the serial port) is `invalid_address` on the
+transport's address field.
 
 The `no_modbus_*` texts name a likely text protocol (PI30) and what to send.
 
@@ -1393,7 +1398,7 @@ issue form all ask for the same.
 
 ### 10.2 Reconfigure
 
-The same forms and probe as setup, prefilled from `entry.data` through `flow_forms.form_values` (the nested `link`
+The same forms and probe as setup, prefilled from `entry.data` through `Link.form_values` (the nested `link`
 section and the parity slugs). The entry stays loaded during the probe; another serial aborts with
 `different_inverter`; success is `async_update_reload_and_abort(entry, data_updates=…)`, which merges into
 `entry.data` and reloads.
@@ -1421,9 +1426,10 @@ holds numbers and codes only (`writes_today`, `daily_limit`, `locks`, `age_s`, `
 
 `InverterConfigFlow.VERSION = 1`, `MINOR_VERSION = 1`. Every key is spelled in `core/keys.py`.
 
-**`entry.data`** (`unique_id` = the serial): `transport`; `port`, `baudrate`, `bytesize`, `parity` (N/E/O),
-`stopbits` (serial); `host`, `tcp_port` (TCP kinds); `device_id`; `family_id`, `profile_id` (null for an entry added
-for diagnostics); `identity` (the identity fields read at creation); `has_pv`.
+**`entry.data`** (`unique_id` = the serial): `transport`; the link's fields by their attribute names (serial: `port`,
+`baudrate`, `bytesize` 7 or 8, `parity` N/E/O, `stopbits`; TCP kinds: `host`, `tcp_port`; the collector: `tcp_port`,
+`host`, null for a broadcast; every kind: `device_id`); `family_id`, `profile_id` (null for an entry added for
+diagnostics); `identity` (the identity fields read at creation); `has_pv`.
 
 **`entry.options`** (every key stored at creation; `options.effective` clamps out-of-range values without
 rewriting them):

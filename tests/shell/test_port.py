@@ -10,7 +10,7 @@ from modbus_connection import (ClientClosedError, IllegalDataAddressError, Illeg
                                ModbusTimeoutError)
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
-from custom_components.hybrid_inverter.extensions import TRANSPORTS
+from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.core.effects import PortError
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.core.state import EndpointView
@@ -19,6 +19,7 @@ from custom_components.hybrid_inverter.shell.port import EndpointRecord
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.builders import fixture_regs
 from tests.support.links import modbus_tcp_link, rtu_over_tcp_link, serial_link
+from custom_components.hybrid_inverter.core.types import LinkTiming
 
 
 class SpyUnit(MockModbusUnit):
@@ -48,7 +49,7 @@ class SpyUnit(MockModbusUnit):
 async def test_the_link_timing_is_set_once_in_init_before_any_request() -> None:
     """require_timeout and set_message_spacing are called exactly once, by __init__, before the first request."""
     unit = SpyUnit()
-    port = UnitPort(unit, timeout_s=1.5, spacing_s=0.15)
+    port = UnitPort(unit, LinkTiming(1.5, 0.15))
     assert unit.log == ["require_timeout 1.5", "set_message_spacing 0.15"]
     await port.transact(ReadRegisters(201, 2))
     await port.transact(WriteRegisters(301, (2,)))
@@ -63,7 +64,7 @@ async def test_every_write_is_fc16() -> None:
     unit = MockModbusConnection().for_unit(1)
     seen: list[WriteEvent] = []
     unit.on_write(seen.append)
-    port = UnitPort(unit, timeout_s=1.5, spacing_s=0.0)
+    port = UnitPort(unit, LinkTiming(1.5, 0.0))
     assert await port.transact(WriteRegisters(301, (2,))) is None
     await port.transact(WriteRegisters(320, (2300, 5000)))
     assert [(e.function_code, e.address, e.values) for e in seen] == [(0x10, 301, [2]), (0x10, 320, [2300, 5000])]
@@ -74,7 +75,7 @@ async def test_a_read_returns_the_words_of_the_whole_block() -> None:
     unit = MockModbusConnection().for_unit(1)
     unit.load_raw({"holding": fixture_regs("smg_m1")})
     regs = fixture_regs("smg_m1")
-    words = await UnitPort(unit, timeout_s=1.5, spacing_s=0.0).transact(ReadRegisters(201, 34))
+    words = await UnitPort(unit, LinkTiming(1.5, 0.0)).transact(ReadRegisters(201, 34))
     assert words == tuple(regs.get(201 + i, 0) for i in range(34))
     assert [(e.register_type, e.address, e.count) for e in unit.read_events] == [("holding", 201, 34)]
 
@@ -82,7 +83,7 @@ async def test_a_read_returns_the_words_of_the_whole_block() -> None:
 async def test_a_request_that_is_not_modbus_raises_unknown() -> None:
     """Anything but ReadRegisters and WriteRegisters is refused before it reaches the unit."""
     unit = SpyUnit()
-    port = UnitPort(unit, timeout_s=1.5, spacing_s=0.0)
+    port = UnitPort(unit, LinkTiming(1.5, 0.0))
     with pytest.raises(PortError) as caught:
         await port.transact(("read", 201, 2))  # type: ignore[arg-type]
     assert (caught.value.kind, caught.value.code) == (LinkError.UNKNOWN, None)
@@ -115,7 +116,7 @@ async def test_failures_map_to_their_link_error(where: str, error: Exception, ki
                                                 code: int | None) -> None:
     """A failed request raises PortError with its LinkError and code, chained to the library's exception."""
     unit = MockModbusConnection().for_unit(1)
-    port = UnitPort(unit, timeout_s=1.5, spacing_s=0.0)
+    port = UnitPort(unit, LinkTiming(1.5, 0.0))
     if where == "read":
         unit.fail_read(201, error)
     elif where == "write":
@@ -132,7 +133,7 @@ async def test_failures_map_to_their_link_error(where: str, error: Exception, ki
 async def test_connected_follows_the_link_and_recycle_drops_it() -> None:
     """`connected` is the shared connection's; recycle disconnects it and the next request reconnects."""
     unit = MockModbusConnection().for_unit(1)
-    port = UnitPort(unit, timeout_s=1.5, spacing_s=0.0)
+    port = UnitPort(unit, LinkTiming(1.5, 0.0))
     assert not port.connected
     await port.transact(ReadRegisters(201, 2))
     assert port.connected

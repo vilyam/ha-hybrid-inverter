@@ -21,16 +21,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import errno
 import logging
 import time
 from collections.abc import Awaitable, Callable
 
 from ...core.effects import PortError, Response
-from ...core.engine import Garbled, Refused
-from ...core.types import LinkError
+from ...core.types import LinkError, LinkTiming
 from ...shell.carrier import Carrier
 from ...shell.log import logged
+from ..common import ERRNO_KINDS
 from . import frame as wire
 
 ANNOUNCE_PORT = 58899                  # the collector's fixed command port
@@ -41,7 +40,6 @@ HEARTBEAT_EVERY_S = 60.0               # framed protocol: our heartbeat interval
 BEAT_WAIT_S = 10.0                     # framed protocol: silence after a heartbeat that ends the session
 BROADCAST = "255.255.255.255"
 _PROBE_TID = 0xFF00                    # passed on by a bare collector, it reads as unit 255, function 0: ignored
-_LISTEN_ERRNO = {errno.EADDRINUSE: LinkError.PORT_BUSY, errno.EACCES: LinkError.PORT_ACCESS}
 _LOGGER = logging.getLogger(__name__)    # the read loop's events, which have no function of their own to decorate
 
 type Advertise = Callable[[str | None], Awaitable[str]]    # our address as the collector at that target reaches it
@@ -185,8 +183,8 @@ class _Framed(_Session):
                 route, answer = pending
                 if (head.device_code, head.address) == route:
                     answer.set_result(payload)
-                else:
-                    answer.set_exception(Garbled(f"an answer through tunnel {head.device_code}/{head.address}"))
+                else:                                     # an answer through another tunnel: no reply to this one
+                    answer.set_exception(PortError(LinkError.PROTOCOL))
         except (OSError, asyncio.IncompleteReadError, wire.FrameError) as err:
             _LOGGER.debug("The collector connection ended: %r", err)
         finally:
@@ -284,7 +282,8 @@ class CollectorListener:
         try:
             self._server = await asyncio.start_server(self._accept, port=self.port, reuse_address=True)
         except OSError as err:                        # the port is in use, or not ours to take
-            raise PortError(_LISTEN_ERRNO.get(err.errno or 0, LinkError.CONNECTION)) from err
+            raise PortError(next((kind for code, kind in ERRNO_KINDS if code == err.errno),
+                                 LinkError.CONNECTION)) from err
 
     @logged("Announced port {self.port} to {target}")
     async def _announce(self, target: str | None) -> None:
@@ -349,11 +348,10 @@ class CollectorListener:
 
 
 class CollectorCarrier(Carrier):
-    """The carrier of one unit behind a collector, on the endpoint's (timeout, spacing)."""
+    """The carrier of one unit behind a collector, on the endpoint's link timing."""
 
-    def __init__(self, line: CollectorListener, unit: int, target: str | None, timing: tuple[float, float]) -> None:
-        self._line, self._unit, self._target = line, unit, target
-        self._timeout_s, self._spacing_s = timing
+    def __init__(self, line: CollectorListener, unit: int, target: str | None, timing: LinkTiming) -> None:
+        self._line, self._unit, self._target, self._timing = line, unit, target, timing
 
     @property
     def connected(self) -> bool:
@@ -373,18 +371,22 @@ class CollectorCarrier(Carrier):
     async def _bare(self, session: _Bare, payload: bytes, size: Callable[[bytes], int | None],
                     decode: Callable[[bytes], Response]) -> Response:
         try:
-            return decode(await session.exchange(payload, size, self._timeout_s, self._spacing_s))
-        except Refused as err:
-            raise PortError(LinkError.REJECTED, err.code) from err
+            reply = await session.exchange(payload, size, self._timing.timeout_s, self._timing.spacing_s)
         except TimeoutError as err:                   # its reply may still come and pass for the next one's
             self._line.drop()
             raise PortError(LinkError.TIMEOUT) from err
-        except (Garbled, asyncio.LimitOverrunError) as err:
+        except asyncio.LimitOverrunError as err:
             self._line.drop()
             raise PortError(LinkError.PROTOCOL) from err
         except (OSError, asyncio.IncompleteReadError) as err:
             self._line.drop()
             raise PortError(LinkError.CONNECTION) from err
+        try:
+            return decode(reply)
+        except PortError as err:
+            if err.kind == LinkError.PROTOCOL:        # bytes that are no reply: the next frame cannot be trusted
+                self._line.drop()
+            raise
 
     async def _framed(self, session: _Framed, payload: bytes, decode: Callable[[bytes], Response]) -> Response:
         """Through the tunnel that answered before, or else each likely one in turn: a reply, even a refusal, proves
@@ -394,19 +396,20 @@ class CollectorCarrier(Carrier):
         routes = (known,) if known else wire.routes(session.code, self._unit)
         failure = LinkError.UNKNOWN
         for index, route in enumerate(routes):
-            wait_s = self._timeout_s * (1 if index == len(routes) - 1 else 2)
+            wait_s = self._timing.timeout_s * (1 if index == len(routes) - 1 else 2)
             try:
-                result = decode(await session.forward(payload, route, wait_s, self._spacing_s))
-            except Refused as err:
-                self._line.learn(session.code, self._unit, route)
-                raise PortError(LinkError.REJECTED, err.code) from err
+                result = decode(await session.forward(payload, route, wait_s, self._timing.spacing_s))
             except TimeoutError:                      # before OSError, its base class
                 failure = LinkError.TIMEOUT
             except (OSError, asyncio.IncompleteReadError) as err:
                 self._line.drop()
                 raise PortError(LinkError.CONNECTION) from err
-            except Garbled:
-                failure = LinkError.PROTOCOL
+            except PortError as err:
+                if err.kind != LinkError.REJECTED:    # garbage, or an answer through another tunnel: the next one
+                    failure = err.kind
+                    continue
+                self._line.learn(session.code, self._unit, route)       # a refusal proves the tunnel
+                raise
             else:
                 self._line.learn(session.code, self._unit, route)
                 return result
