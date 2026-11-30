@@ -23,15 +23,15 @@ from ..core.engine import Engine
 from ..core.transport import Link, facts, host
 from ..core.types import LinkError, LinkTiming
 from ..engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
-from ..shell.connect import Connector, Host, LinkRefused
+from ..shell.connect import Connector, Host
 from ..shell.log import logged
-from .common import ERRNO_KINDS, EXAMPLE_HOST, RTU_UNIT, TCP_PORT, TCP_PORTS
+from .common import (BAUDRATE, BYTESIZE, ERRNO_KINDS, EXAMPLE_HOST, PARITY, RTU_UNIT, STOPBITS, TCP_PORT, TCP_PORTS,
+                     stable_port)
 
 if TYPE_CHECKING:
     from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
 
 SENDS: frozenset[type[Request]] = frozenset({ReadRegisters, WriteRegisters})   # what the library's unit maps
-_PARITIES: Mapping[str, str] = MappingProxyType({"N": "none", "E": "even", "O": "odd"})   # stored -> form option
 _SOCKET_BAUDRATE = 115200            # HA's spelling of RTU over a socket: tmodbus's 1.75 ms frame-gap floor
 _SOCKET_SCHEME = "socket"            # a typed socket:// port is RTU over TCP
 _IN_USE = "device_in_use"            # HA's modbus: the endpoint is open with other line settings (connection.py L134-143)
@@ -130,11 +130,11 @@ class SerialLink(Link):
 
     transport: ClassVar[str] = "serial"
     port: str = field(metadata=facts("serial_port"))
-    baudrate: int = field(metadata=facts("number", section=True, low=1, high=10_000_000, family="value"))
+    baudrate: int = field(metadata=BAUDRATE)
     device_id: int = field(metadata=RTU_UNIT)
-    bytesize: Literal[7, 8] = field(metadata=facts("number", section=True, low=7, high=8, family="value"))
-    parity: Literal["N", "E", "O"] = field(metadata=facts("choice", section=True, options=_PARITIES, family="value"))
-    stopbits: Literal[1, 2] = field(metadata=facts("number", section=True, low=1, high=2, family="value"))
+    bytesize: Literal[7, 8] = field(metadata=BYTESIZE)
+    parity: Literal["N", "E", "O"] = field(metadata=PARITY)
+    stopbits: Literal[1, 2] = field(metadata=STOPBITS)
 
     @property
     def endpoint(self) -> str:
@@ -227,11 +227,8 @@ class Serial(_HomeAssistantModbus[SerialLink]):
 
     async def prepare(self, link: SerialLink, host: Host) -> Link:
         """A device path of this host (no URL) must be present; a USB adapter is stored as its by-id alias."""
-        if "://" in link.port:
-            return link
-        if not await host.serial_present(link.port):
-            raise LinkRefused(self.address_field, self.diagnoses[LinkError.PORT_MISSING])
-        return replace(link, port=await host.serial_by_id(link.port))
+        port = await stable_port(link.port, host, self.address_field, self.diagnoses[LinkError.PORT_MISSING])
+        return replace(link, port=port)
 
     def params(self, link: SerialLink) -> ModbusSerialParams:
         from modbus_connection import ModbusSerialParams

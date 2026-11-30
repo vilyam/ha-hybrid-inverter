@@ -31,7 +31,7 @@ from ...core.effects import PortError, Response
 from ...core.types import LinkError, LinkTiming
 from ...shell.carrier import Carrier
 from ...shell.log import logged
-from ..common import ERRNO_KINDS
+from ..common import port_error, read_frame
 from . import frame as wire
 
 ANNOUNCE_PORT = 58899                  # the collector's fixed command port
@@ -122,9 +122,7 @@ class _Bare(_Session):
                 while head == b"AT+":                 # a control line of the collector's own, never our reply
                     await self._reader.readuntil(b"\n")
                     head = await self._reader.readexactly(3)
-                while (total := size(head)) is None:
-                    head += await self._reader.readexactly(1)
-                return head + await self._reader.readexactly(max(0, total - len(head)))
+                return await read_frame(self._reader, size, head)
         finally:
             self._idle_from = asyncio.get_running_loop().time()
 
@@ -328,8 +326,7 @@ class CollectorListener:
                 self._server = await asyncio.start_server(self._accept, host="0.0.0.0", port=self.port,
                                                           reuse_address=True)
             except OSError as err:                    # the port is in use, or not ours to take
-                raise PortError(next((kind for code, kind in ERRNO_KINDS if code == err.errno),
-                                     LinkError.CONNECTION)) from err
+                raise port_error(err) from err
 
     @logged("Announced port {self.port} to {target}")
     async def _announce(self, target: str) -> None:
