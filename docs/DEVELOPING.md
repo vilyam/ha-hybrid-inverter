@@ -207,8 +207,10 @@ reply) and the arithmetic of raws (`scaled`, `scale_places`, `channel_value`).
   `core.i18n.extension_keys`'s. It overrides only what is its own: the serial transport's `from_form` (a typed `socket://` is RTU over TCP) and `prefill` (a shared port's
   line settings).
 - `Connector[L]` (shell), the same class with its I/O: `open(link, engine, host, timing)` (`timing`, the endpoint's
-  `LinkTiming`), an async context manager of a `Port` that raises `PortError`, and `prepare` (check a link on this
-  host before a probe; `LinkRefused`). It reaches Home Assistant only through the injected `Host` (`holder`,
+  `LinkTiming`), an async context manager of a `Port` that raises `PortError`, `prepare` (check a link on this
+  host before a probe; `LinkRefused`) and `discover(host, defaults)` (the addresses of devices it finds on the
+  network, which a setup form offers on its address field; none by default; the collector's search, §7.8). It
+  reaches Home Assistant only through the injected `Host` (`holder`,
   `modbus_unit`, `source_address`, `shared`, `serial_present`, `serial_by_id`), which `ha_port.HaHost` implements:
   one host per holder, an entry or a probe. A transport may open a byte serial port itself with `serialx`, Home
   Assistant's serial layer (INV1).
@@ -223,7 +225,9 @@ is declared covariant (a dataclass's generated `__replace__` would make an infer
 The rules:
 
 - The classes hold no state: their methods are pure functions of their arguments, and a `Connector`'s I/O runs
-  inside the context `open` returns, or in `prepare`. One instance of each serves every profile or entry of its kind.
+  inside the context `open` returns, in `prepare`, or in `discover`, which only a setup's transport form calls (once
+  per form; a Reconfigure never searches, so it cannot disturb the running entry). One instance of each serves every
+  profile or entry of its kind.
 - Dependencies are injected: the core takes `Extensions` (`build_catalogue`) or the value it needs (`parse_entry` the
   transports by kind, `make_ctx` the transport's `opening_s`, `probe_outcome` the transport); the transports take a
   `Host`; the shell
@@ -1142,11 +1146,33 @@ The link itself:
   still proves its tunnel and the collector, busy on its serial port until then, does not lose the next request. A
   reply, even a Modbus refusal, proves a tunnel; the listener keeps it per (device code, unit) for the process. The
   trial runs once per collector and unit in a run, so the budgets of `core.entry` leave it out.
-- The announce goes out only while a request waits for a session: to the collector's address when the entry has
-  one, else as a broadcast, every 3 s for at most 10 s (`Collector.opening_s` allows for it). The address announced is Home
-  Assistant's source address towards the collector (the `network` component).
+- **The collector's address.** A link names its collector by an IPv4 address that one device can have
+  (`CollectorLink.__post_init__` refuses a name, an IPv6 literal and an unspecified, loopback, multicast or reserved
+  address, as `EntryError`: `invalid_address` on the form, an unusable entry that Reconfigure mends). The listener
+  binds IPv4 only and takes a connection only from an address that one of its holders named (`join(holder,
+  address)`); any other is closed before it is told apart and never touches the session. A NAT between the collector
+  and Home Assistant is therefore not supported: the peer must be the collector itself. An owner reserves the
+  collector's address in the router.
+- **Link sessions.** A session counts only for the holder whose collector it comes from (`_Session.peer`), and a new
+  connection is a new link session until a request of ours goes out on it (`_Session.used`, set when `session()`
+  hands it out): `connected_to(address)` is False until then, so the endpoint's epoch advances once for a redial,
+  whichever holder's request comes first, and the identity is read again before any write (§7.1, INV8); a probe that
+  joins a used session advances nothing.
+- The announce goes out only while a request waits for a session, only to the collector's address, every 3 s for at
+  most 10 s (`Collector.opening_s` allows for it), without SO_BROADCAST, so no address can make it a broadcast. The
+  address announced is Home Assistant's source address towards the collector (the `network` component).
+- **The setup search** (`Collector.discover`, `CollectorListener.search`). A setup's collector form first holds the
+  listener on its default port, broadcasts the command once in each line end over `SEARCH_S` (5 s), and offers the
+  addresses that dialled in, each once, in the order they came, without those other entries use (a single one is
+  prefilled; a typed one is taken too). The search leaves the runtime's line-end state alone and adopts no session.
+  Every collector that hears it is re-pointed here for the moment, which keeps its saved cloud endpoint (the
+  «Cloud + Home Assistant» mode of the ha-eybond-local docs): one that is not added is refused and uses its cloud
+  again after its next restart at the latest; the collector of a running entry redials, which is one new link session
+  for that entry, and one on another port comes back with its entry's next announce. A busy port gives no addresses
+  (the probe then reports it).
 - One listener port serves one collector: its link's endpoint is `collector://:<port>`, and an entry and its flow
-  probes share the listener. Several collectors need an address and a port each.
+  probes share the listener. Several collectors need a port each; two live collectors on one port take the session
+  from each other.
 - Not yet: a relay that keeps the vendor app fed.
 
 ## 8. The write path

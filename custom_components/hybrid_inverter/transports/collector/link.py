@@ -12,10 +12,12 @@ within about a second. It speaks one of two protocols on that socket, told apart
   inverter from a collector that is gone.
 
 A collector told to re-point while it is connected redials, so the announce goes out only while no session is up
-and no connection is being told apart, and an ended session waits for the next request's announce. One listener
-per port serves one collector: several collectors need an address and a port each. For this transport the carrier
-is the link library, so the link timeout is the carrier's (INV13). DEVELOPING §7.8 cites the measurements behind
-these facts.
+and no connection is being told apart, and an ended session waits for the next request's announce. The announce
+goes to the collector's own address; only a setup search broadcasts. The listener refuses a connection from any
+address its holders did not name, and a session is a new link session until a request of ours goes out on it. One
+listener per port serves one collector: several collectors need a port each. For this transport the carrier is the
+link library, so the link timeout is the carrier's (INV13). DEVELOPING §7.8 cites the measurements behind these
+facts.
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ CONNECT_WAIT_S = 10.0                  # how long a request waits for a session 
 IDENTIFY_S = 2.0                       # how long a new connection has to show the framed protocol
 HEARTBEAT_EVERY_S = 60.0               # framed protocol: our heartbeat interval, which each heartbeat states
 BEAT_WAIT_S = 10.0                     # framed protocol: silence after a heartbeat that ends the session
+SEARCH_S = 5.0                         # a setup search: how long it lists the collectors that dial in
 BROADCAST = "255.255.255.255"
 _PROBE_TID = 0xFF00                    # passed on by a bare collector, it reads as unit 255, function 0: ignored
 _LOGGER = logging.getLogger(__name__)    # the read loop's events, which have no function of their own to decorate
@@ -54,6 +57,23 @@ def _heartbeat(tid: int) -> bytes:
     return wire.heartbeat(tid, max(1, round(HEARTBEAT_EVERY_S)), _utc())
 
 
+def _peer(writer: asyncio.StreamWriter) -> str:
+    """The address a connection comes from."""
+    peer = writer.get_extra_info("peername")
+    return str(peer[0]) if peer else ""
+
+
+async def _send(command: bytes, target: str, *, broadcast: bool) -> None:
+    """One datagram to the collectors' command port. Only a search sets SO_BROADCAST: without it the kernel refuses
+    a broadcast address, so an entry's address can never re-point every collector."""
+    transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+        asyncio.DatagramProtocol, local_addr=("0.0.0.0", 0), allow_broadcast=broadcast)
+    try:
+        transport.sendto(command, (target, ANNOUNCE_PORT))
+    finally:
+        transport.close()
+
+
 class _Session:
     """One collector connection: one exchange at a time, our spacing between exchanges."""
 
@@ -61,6 +81,8 @@ class _Session:
         self._reader, self._writer = reader, writer
         self.lock = asyncio.Lock()
         self._idle_from = 0.0
+        self.peer = _peer(writer)                      # the collector's address
+        self.used = False                              # a request of ours went out on it: no new link session now
 
     @property
     def alive(self) -> bool:
@@ -236,30 +258,52 @@ async def _identify(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) 
 
 
 class CollectorListener:
-    """The TCP listener on one port; the newest connection is the collector's session."""
+    """The TCP listener on one port. It takes connections only from the collectors its holders named; the newest one
+    from such a collector is the session."""
 
     def __init__(self, port: int, advertise: Advertise) -> None:
         self.port, self._advertise = port, advertise
         self._server: asyncio.Server | None = None
+        self._starting = asyncio.Lock()                        # one start of the server at a time
         self._session: _Bare | _Framed | None = None
         self._arrived = asyncio.Event()
-        self._users: set[str] = set()
+        self._holders: dict[str, str | None] = {}              # holder -> its collector's address (None: a search)
+        self._searches: list[list[str]] = []                   # the addresses each running search heard from
         self._newest = 0                                       # the connection that may become the session
         self._opening = 0                                      # connections being told apart: announce none
         self._variant = self._announced = 0                    # the callback line ends, tried in turn
         self._routes: dict[tuple[int, int], wire.Route] = {}   # (device code, unit) -> the tunnel that answered
 
-    @property
-    def connected(self) -> bool:
-        return self._session is not None and self._session.alive
+    def _live(self, target: str) -> _Bare | _Framed | None:
+        """The session, while it is up and comes from the collector at `target`."""
+        session = self._session
+        return session if session is not None and session.alive and session.peer == target else None
 
-    @logged("Collector on port {self.port} from {peer}: {session}")
-    def _adopt(self, session: _Bare | _Framed, peer: object) -> None:
+    def connected_to(self, target: str) -> bool:
+        """Whether the collector at `target` has a session that a request of ours already went out on. A new
+        connection is a new link session until then, so the endpoint's epoch advances once for it (shell/port.py),
+        whichever holder's request comes first."""
+        session = self._live(target)
+        return session is not None and session.used
+
+    @logged("Collector on port {self.port} from {session.peer}: {session}")
+    def _adopt(self, session: _Bare | _Framed) -> None:
         self._session, self._variant = session, self._announced
         session.start()
         self._arrived.set()
 
+    @logged("Refused a connection to port {self.port} from {peer}: no entry names that collector")
+    def _refuse(self, writer: asyncio.StreamWriter, peer: str) -> None:
+        writer.close()
+
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peer = _peer(writer)
+        for heard in self._searches:
+            if peer not in heard:
+                heard.append(peer)
+        if peer not in self._holders.values():        # refused before it can touch the session
+            self._refuse(writer, peer)
+            return
         self._newest += 1
         mine = self._newest
         self.drop()                                   # a collector that redials leaves its old socket behind
@@ -274,38 +318,51 @@ class CollectorListener:
         if mine != self._newest or self._server is None:     # a newer connection came, or the listener closed
             await session.aclose()
             return
-        self._adopt(session, writer.get_extra_info("peername"))
+        self._adopt(session)
 
     async def _ensure_started(self) -> None:
-        if self._server is not None:
-            return
-        try:
-            self._server = await asyncio.start_server(self._accept, port=self.port, reuse_address=True)
-        except OSError as err:                        # the port is in use, or not ours to take
-            raise PortError(next((kind for code, kind in ERRNO_KINDS if code == err.errno),
-                                 LinkError.CONNECTION)) from err
+        async with self._starting:
+            if self._server is not None:
+                return
+            try:
+                self._server = await asyncio.start_server(self._accept, host="0.0.0.0", port=self.port,
+                                                          reuse_address=True)
+            except OSError as err:                    # the port is in use, or not ours to take
+                raise PortError(next((kind for code, kind in ERRNO_KINDS if code == err.errno),
+                                     LinkError.CONNECTION)) from err
 
     @logged("Announced port {self.port} to {target}")
-    async def _announce(self, target: str | None) -> None:
-        """Tell the collector (or, without its address, every collector on the network) to dial this port."""
-        payload = wire.callback(await self._advertise(target), self.port, self._variant)
+    async def _announce(self, target: str) -> None:
+        """Tell the collector at `target` to dial this port, in the next line end."""
+        command = wire.callback(await self._advertise(target), self.port, self._variant)
         self._announced, self._variant = self._variant, self._variant + 1
-        loop = asyncio.get_running_loop()
-        transport, _ = await loop.create_datagram_endpoint(asyncio.DatagramProtocol, local_addr=("0.0.0.0", 0),
-                                                           allow_broadcast=True)
-        try:
-            transport.sendto(payload, (target or BROADCAST, ANNOUNCE_PORT))
-        finally:
-            transport.close()
+        await _send(command, target, broadcast=False)
 
-    async def session(self, target: str | None, wait_s: float) -> _Bare | _Framed:
-        """The collector's live session; while there is none, announce and wait up to `wait_s` for it to dial in
-        (PortError CLOSED when it does not). No announce goes out while a connection is being told apart:
-        re-pointed then, the collector would redial."""
+    @logged("Searched port {self.port} for collectors: {result}")
+    async def search(self, wait_s: float) -> tuple[str, ...]:
+        """The addresses of the collectors that dial in within `wait_s` of a broadcast of the callback command in each
+        line end, in the order they came (a setup search, DEVELOPING §7.8). Every collector that hears it dials here
+        for the moment, and one that no holder named is refused; the runtime's line-end state stays as it was."""
+        await self._ensure_started()
+        heard: list[str] = []
+        self._searches.append(heard)
+        try:
+            commands = wire.callbacks(await self._advertise(None), self.port)
+            for command in commands:
+                await _send(command, BROADCAST, broadcast=True)
+                await asyncio.sleep(wait_s / len(commands))
+        finally:
+            self._searches.remove(heard)
+        return tuple(heard)
+
+    async def session(self, target: str, wait_s: float) -> _Bare | _Framed:
+        """The live session of the collector at `target`, marked as used; while there is none, announce to it and
+        wait up to `wait_s` for it to dial in (PortError CLOSED when it does not). No announce goes out while a
+        connection is being told apart: re-pointed then, the collector would redial."""
         await self._ensure_started()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_s
-        while not self.connected:
+        while (session := self._live(target)) is None:
             if loop.time() >= deadline:
                 raise PortError(LinkError.CLOSED)
             self._arrived.clear()
@@ -314,8 +371,8 @@ class CollectorListener:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(min(ANNOUNCE_EVERY_S, deadline - loop.time())):
                     await self._arrived.wait()
-        assert self._session is not None
-        return self._session
+        session.used = True
+        return session
 
     def route(self, code: int, unit: int) -> wire.Route | None:
         """The tunnel that answered for `unit` behind a collector reporting `code`."""
@@ -330,13 +387,14 @@ class CollectorListener:
             self._session.close()
             self._session = None
 
-    def join(self, user: str) -> None:
-        self._users.add(user)
+    def join(self, user: str, address: str | None) -> None:
+        """`user` holds the listener for the collector at `address`; a search holds it for none."""
+        self._holders[user] = address
 
     async def async_leave(self, user: str) -> None:
-        """The last user closes the session and the listener."""
-        self._users.discard(user)
-        if self._users:
+        """The last holder closes the session and the listener."""
+        self._holders.pop(user, None)
+        if self._holders:
             return
         session, self._session = self._session, None
         if session is not None:
@@ -348,14 +406,14 @@ class CollectorListener:
 
 
 class CollectorCarrier(Carrier):
-    """The carrier of one unit behind a collector, on the endpoint's link timing."""
+    """The carrier of one unit behind the collector at `target`, on the endpoint's link timing."""
 
-    def __init__(self, line: CollectorListener, unit: int, target: str | None, timing: LinkTiming) -> None:
+    def __init__(self, line: CollectorListener, unit: int, target: str, timing: LinkTiming) -> None:
         self._line, self._unit, self._target, self._timing = line, unit, target, timing
 
     @property
     def connected(self) -> bool:
-        return self._line.connected
+        return self._line.connected_to(self._target)
 
     async def recycle(self) -> None:
         self._line.drop()

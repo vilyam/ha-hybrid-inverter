@@ -347,7 +347,7 @@
     "write_rejected_bad_address": {"message": "The inverter does not know this register. The setting is locked."},
     "write_rejected_value": {"message": "The inverter did not accept the value: it is out of its range or conflicts with other settings."},
     "write_rejected_mode": {"message": "The inverter does not accept this write in its current operating mode."},
-    "invalid_entry": {"message": "The entry's data is damaged; delete the entry and add the inverter again."},
+    "invalid_entry": {"message": "The entry's data is damaged or no longer accepted; choose “Reconfigure” to set up its connection again."},
     "catalogue_invalid": {"message": "The integration's profile files are damaged; reinstall the integration."},
     "profile_missing": {"message": "The integration no longer has this inverter's profile; choose “Reconfigure” to find a new one."},
     "link_settings_conflict": {"message": "The port is already in use with other link settings. Use the same settings, or delete the entries on this port and add them again."}

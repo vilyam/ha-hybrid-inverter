@@ -31,11 +31,11 @@ from .core.keys import DATA_HAS_PV
 from .core.options import defaults
 from .core.profile import CatalogueError, Profile
 from .core.state import EntryView, Identity, InstallFacts
-from .core.transport import Link, Transport
+from .core.transport import Link
 from .core.types import FlowError
 from .extensions import EXTENSIONS
 from .flow_forms import async_probe, error_placeholders, transport_schema
-from .shell.connect import LinkRefused
+from .shell.connect import Connector, LinkRefused
 from .options_flow import InverterOptionsFlow
 from .runtime import async_catalogue, entry_view
 
@@ -70,7 +70,8 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Start on the serial form with nothing probed."""
-        self._transport: Transport[Any] = EXTENSIONS.transports[_TRANSPORTS[0]]
+        self._transport: Connector[Any] = EXTENSIONS.transports[_TRANSPORTS[0]]
+        self._hints: tuple[str, ...] = ()               # the addresses a setup's search found for the address field
         self._entered: dict[str, Any] | None = None     # the submitted form, shown again with an error
         self._link: Link | None = None                  # the link the probe reads
         self._task: asyncio.Task[ProbeOutcome] | None = None
@@ -97,6 +98,8 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             own = self._own_view()
             same = own is not None and own.link.transport == kind
+            if self.source != SOURCE_RECONFIGURE:     # a setup searches once; a Reconfigure leaves the entry alone
+                self._hints = await self._discovered(transport)
             return await self._show_form(own.link.form_values() if own is not None and same else None)
         try:
             link = transport.from_form(user_input)
@@ -117,9 +120,15 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         shared = None if link is None else EXTENSIONS.transport_of(link).prefill(link, others)
         if values is not None and shared is not None:
             values = shared.form_values()
-        schema = transport_schema(self._transport, values, await self._link_defaults())
+        schema = transport_schema(self._transport, values, await self._link_defaults(), self._hints)
         return self.async_show_form(step_id=self._transport.kind, data_schema=schema, errors=errors,
                                     description_placeholders=error_placeholders(link, code, self._transport))
+
+    async def _discovered(self, transport: Connector[Any]) -> tuple[str, ...]:
+        """What the transport finds on the network for its form, without the addresses other entries already use."""
+        taken = {getattr(view.link, transport.address_field, None) for view in self._views()}
+        found = await transport.discover(ha_port.probe_host(self.hass), await self._link_defaults())
+        return tuple(address for address in found if address not in taken)
 
     async def _link_defaults(self) -> dict[str, Any]:
         """The link fields the families agree on; none when the profile files are damaged (the probe then reports

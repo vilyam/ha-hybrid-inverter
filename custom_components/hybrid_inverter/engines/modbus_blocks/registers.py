@@ -102,7 +102,9 @@ class RegisterBlock(Block[Reg]):
         return all(self.start <= word < self.start + self.count for word in at.addresses)
 
     def raw(self, reply: Response, at: Reg, scale: float) -> int | str | None:
-        return location_raw(at, dict(enumerate(cast("Sequence[int]", reply), self.start)))
+        words = cast("Sequence[int]", reply)                 # only the location's own words, not the whole reply
+        return location_raw(at, {address: words[address - self.start] for address in at.addresses
+                                 if 0 <= address - self.start < len(words)})
 
 
 def never_write(document: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:

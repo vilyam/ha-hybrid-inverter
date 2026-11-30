@@ -23,7 +23,10 @@ def modbus_tcp_link(device_id: int = 1, *, host: str = "gateway.local", tcp_port
     return ModbusTcpLink(host=host, tcp_port=tcp_port, device_id=device_id)
 
 
-def collector_link(device_id: int = 1, *, tcp_port: int = 8899, host: str | None = None) -> CollectorLink:
+COLLECTOR_HOST = "192.0.2.10"                    # a documentation address (RFC 5737)
+
+
+def collector_link(device_id: int = 1, *, tcp_port: int = 8899, host: str = COLLECTOR_HOST) -> CollectorLink:
     return CollectorLink(tcp_port=tcp_port, host=host, device_id=device_id)
 
 

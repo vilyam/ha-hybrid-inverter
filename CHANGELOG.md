@@ -2,6 +2,45 @@
 
 All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a release tag equals its version.
 
+## [0.6.1] - 2026-11-30
+
+A security and setup update of the vendor's Wi-Fi collector (beta), and two fixes.
+
+### Security
+
+- **The collector link talks only to its collector.** In 0.6.0 any host on the local network could dial the
+  listener port and take the collector's place: answer the reads and acknowledge writes. The listener now takes a
+  connection only from the entry's collector address and closes any other before reading it, leaving the session
+  as it was.
+- **A new collector connection is a new link session.** When the collector redials, the integration reads the
+  inverter's identity again before any write, and a write never goes on over another connection.
+- **No broadcasts at run time.** Without an address, 0.6.0 re-pointed every collector in the network whenever it
+  waited for its own. The command now goes only to the entry's collector, and never as a broadcast.
+
+### Features
+
+- **The setup finds the collectors.** Choosing the collector starts a search of a few seconds. The form offers the
+  collectors that dialled in, prefills the only one, and still takes a typed address. Reconfigure changes the
+  address by hand and never searches, so the running entry is left alone. The search points every collector in the
+  network at Home Assistant for the moment; one that is not added keeps its cloud address and uses it again after
+  its next restart at the latest.
+
+### Changed
+
+- **The collector's address is required:** the IPv4 address of one device (no name, IPv6, broadcast, multicast or
+  loopback address). The integration talks only to it, so reserve it in the router. A collector entry from 0.6.0
+  without one no longer loads: choose «Reconfigure», the collector, and its address. Reconfigure cannot read the
+  «has solar panels» answer of an entry that no longer loads, and stores yes.
+- A NAT between the collector and Home Assistant is not supported: the connection must come from the collector's
+  own address.
+- An entry that no longer loads now says to choose «Reconfigure» instead of deleting it.
+
+### Fixes
+
+- The debug log no longer prints the serial device path (a `/dev/serial/by-id/…` path names the adapter's serial
+  number) when an entry takes its Modbus unit.
+- Decoding a poll's values reads each value's own registers instead of copying the whole reply for every value.
+
 ## [0.6.0] - 2026-11-30
 
 A beta update: inverters with the vendor's Wi-Fi collector connect without a cable, and the integration is now built
@@ -21,7 +60,12 @@ as a core with protocols and connections that plug into it, ready for the next p
   "ReadRegisters", "address": 201, "count": 34}`); the raw dump shows the serial's block as `**REDACTED**` instead of
   zeroed registers; the endpoint's timing has names (`timeout_s`, `spacing_s`). The settings export gives a setting's
   location as `"at"`, its protocol's own location fields (Modbus: address, codec, words, low).
-- **Serial line.** The form and the entry take 7 or 8 data bits, the ones Home Assistant's Modbus library takes.
+- **Serial line.** The form and the entry take 7 or 8 data bits, the ones Home Assistant's Modbus library takes;
+  an entry stored with 5 or 6 data bits no longer loads and is set up again with Reconfigure.
+- **Requirements.** The integration depends on Home Assistant's `network` integration, which gives the address
+  the collector dials; Home Assistant OS and the default configuration load it.
+- **Profile digest.** The SMG-II classic family lists the collector, so its digest in the diagnostics and on the
+  status page changes; its version stays 1, as no register changed.
 - **Texts.** The setup's «device refused the request» message no longer assumes Modbus, and the collector form calls
   its unit the inverter's address.
 
@@ -110,5 +154,6 @@ The full matrix is in [docs/support-matrix.md](docs/support-matrix.md).
 - Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet.
 - More in the README: [Known limitations](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#known-limitations).
 
+[0.6.1]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.6.1
 [0.6.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.6.0
 [0.5.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.5.0

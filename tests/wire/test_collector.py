@@ -12,18 +12,22 @@ from typing import Any
 
 import pytest
 from custom_components.hybrid_inverter.core.effects import PortError
+from custom_components.hybrid_inverter.core.transport import EntryError
 from custom_components.hybrid_inverter.core.types import LinkError
 from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCKS, rtu
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from custom_components.hybrid_inverter.shell.carrier import CodecPort
+from custom_components.hybrid_inverter.transports.collector import CollectorLink
 from custom_components.hybrid_inverter.transports.collector import frame as wire
 from custom_components.hybrid_inverter.transports.collector import link as collector
+from tests.support.links import collector_link
 from tests.support.simulator import load
 from custom_components.hybrid_inverter.core.types import LinkTiming
 
 pytestmark = pytest.mark.wire
 T = 0.5                                     # the link timeout on the loopback, seconds
 LOOPBACK = "127.0.0.1"
+STRANGER = "127.0.0.2"                      # another host: Linux answers the whole 127/8 on the loopback
 PN = b"Q0123456789ABC"
 AT_LINE = b"AT+DTUPN:Q0123456789ABC\r\n"
 
@@ -162,16 +166,29 @@ async def _collector(monkeypatch: pytest.MonkeyPatch, **kind: Any) -> AsyncItera
 
 
 @contextlib.asynccontextmanager
-async def _port(timeout_s: float = T, spacing_s: float = 0.0) -> AsyncIterator[CodecPort]:
-    """The Modbus engine's port to unit 1 behind a collector on a free listener port."""
+async def _line(target: str | None) -> AsyncIterator[collector.CollectorListener]:
+    """A listener on a free port, held for the collector at `target` (None: as a search holds it)."""
     line = collector.CollectorListener(_free_port(), _here)
-    line.join("test")
-    carrier = collector.CollectorCarrier(line, 1, LOOPBACK, LinkTiming(timeout_s, spacing_s))
-    assert MODBUS_BLOCKS.frames is not None
+    line.join("test", target)
     try:
-        yield CodecPort(carrier, MODBUS_BLOCKS.frames, 1)
+        yield line
     finally:
         await line.async_leave("test")
+
+
+def _codec(line: collector.CollectorListener, target: str = LOOPBACK, timeout_s: float = T,
+           spacing_s: float = 0.0) -> CodecPort:
+    """The Modbus engine's port to unit 1 behind the collector at `target`, through `line`."""
+    assert MODBUS_BLOCKS.frames is not None
+    carrier = collector.CollectorCarrier(line, 1, target, LinkTiming(timeout_s, spacing_s))
+    return CodecPort(carrier, MODBUS_BLOCKS.frames, 1)
+
+
+@contextlib.asynccontextmanager
+async def _port(timeout_s: float = T, spacing_s: float = 0.0) -> AsyncIterator[CodecPort]:
+    """The Modbus engine's port to unit 1 behind the collector on the loopback, on a free listener port."""
+    async with _line(LOOPBACK) as line:
+        yield _codec(line, LOOPBACK, timeout_s, spacing_s)
 
 
 async def _read(port: CodecPort, address: int, count: int) -> list[int]:
@@ -303,6 +320,75 @@ async def test_without_a_collector_a_request_gives_up_after_the_wait(monkeypatch
         with pytest.raises(PortError) as raised:
             await _read(port, 201, 1)
     assert raised.value.kind == LinkError.CLOSED
+
+
+async def test_a_connection_from_an_address_no_holder_named_is_refused_and_the_session_stays(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another host dials the listener: it is closed before it is told apart, and the collector's session goes on as
+    it was, with no new announce and no new link session."""
+    async with _collector(monkeypatch) as fake, _line(LOOPBACK) as line:
+        port = _codec(line)
+        assert await _read(port, 201, 2) == fake.words(201, 2)
+        reader, writer = await asyncio.open_connection(LOOPBACK, line.port, local_addr=(STRANGER, 0))
+        assert await asyncio.wait_for(reader.read(), 2.0) == b""
+        writer.close()
+        assert port.connected and await _read(port, 201, 2) == fake.words(201, 2)
+        assert (fake.announces, fake.dials) == (1, 1)
+
+
+async def test_a_redial_is_one_new_link_session_for_every_holder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A holder that joins a session already used finds it connected, so a probe next to an entry starts no link
+    session; a redial leaves every holder unconnected until the first request on the new session, which counts for
+    all of them."""
+    async with _collector(monkeypatch) as fake, _line(LOOPBACK) as line:
+        entry = _codec(line)
+        assert not entry.connected                          # nothing went out yet: its first request opens a session
+        await _read(entry, 201, 1)
+        probe = _codec(line)
+        assert entry.connected and probe.connected
+        fake._spawn(fake._dial(LOOPBACK, line.port))      # the collector redials, as after a re-point
+        await _until(lambda: not entry.connected)
+        assert not probe.connected
+        assert await _read(probe, 201, 1) == fake.words(201, 1)
+        assert entry.connected and probe.connected and (fake.announces, fake.dials) == (1, 2)
+
+
+async def test_a_holder_for_another_address_never_reads_through_the_live_session(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The live session is the collector at the loopback; a holder for another address announces to that one and
+    gives up waiting for it, instead of reading the inverter behind a collector it did not name."""
+    monkeypatch.setattr(collector, "CONNECT_WAIT_S", 0.3)
+    async with _collector(monkeypatch) as fake, _line(LOOPBACK) as line:
+        await _read(_codec(line), 201, 1)
+        line.join("probe", STRANGER)
+        try:
+            with pytest.raises(PortError) as raised:
+                await _read(_codec(line, STRANGER), 201, 1)
+        finally:
+            await line.async_leave("probe")
+        assert raised.value.kind == LinkError.CLOSED and (fake.heard, fake.dials) == (1, 1)
+
+
+async def test_a_search_lists_each_collector_once_and_adopts_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A search broadcasts the command once in each line end and lists the collector that dialled after each, once;
+    no holder named it, so it is refused, and the runtime's line-end state stays where it was."""
+    monkeypatch.setattr(collector, "BROADCAST", LOOPBACK)          # what the fake on the loopback hears
+    async with _collector(monkeypatch) as fake, _line(None) as line:
+        assert await line.search(0.6) == (LOOPBACK,)
+        assert (fake.heard, fake.dials) == (3, 3) and not line.connected_to(LOOPBACK)
+        assert (line._variant, line._announced) == (0, 0)        # a search is no runtime announce
+
+
+@pytest.mark.parametrize("host", ["collector.local", "fe80::1", "", "255.255.255.255", "224.0.0.1", "127.0.0.1",
+                                  "0.0.0.0", "192.168.001.010"])
+def test_a_collector_link_takes_only_an_ipv4_address_of_one_device(host: str) -> None:
+    """The command and the listener's check need one device's IPv4 address: anything else is no link, from the form
+    or from the stored entry."""
+    assert CollectorLink.parse(collector_link().data()) == collector_link()
+    with pytest.raises(EntryError):
+        CollectorLink(tcp_port=8899, host=host, device_id=1)
+    with pytest.raises(EntryError):
+        CollectorLink.parse({**collector_link().data(), "host": host})
 
 
 async def test_a_listener_port_in_use_is_port_busy() -> None:

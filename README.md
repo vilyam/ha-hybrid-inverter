@@ -212,8 +212,13 @@ inverter's Modbus frames unchanged, or the older framed protocol, whose tunnel t
 - While Home Assistant holds the collector, **the SmartESS app shows no data**; there is no relay to the cloud yet.
 - Home Assistant must be **reachable on that port in the local network**: Home Assistant OS and a container with
   host networking are; a container in bridge mode is not.
-- The collector is found by a broadcast. Behind another VLAN, or with **several collectors**, give each entry its
-  collector's IP address and **its own listener port**.
+- **Its address.** The setup searches the network once and offers the collectors that dialled in; pick one, or type
+  its IPv4 address (another VLAN, say). The integration talks only to that address and refuses every other host, so
+  **reserve the collector's address in your router**; after it changes, choose «Reconfigure» and type the new one.
+  A router that translates addresses (NAT) between the collector and Home Assistant is not supported.
+- The search points every collector in the network at Home Assistant for the moment: one you do not add keeps its
+  cloud address and uses it again after its next restart at the latest.
+- **Several collectors** need a listener port each.
 - **Beta:** the protocol facts come from what the Svitgrid project and andreas-glaser/ha-dessmonitor published from
   their hardware; the collector path has not met our own test inverter yet. A report on how it works for you is the
   most useful feedback.
@@ -225,7 +230,7 @@ inverter's Modbus frames unchanged, or the older framed protocol, whose tunnel t
 | Cable to a COM or USB port | a USB-RS232, RS485 or 3.3 V TTL adapter, a built-in serial port, or an ESPHome serial proxy that Home Assistant lists | port; collapsed «Link settings»: speed, Modbus address (1–247), data bits, parity, stop bits |
 | Network converter (transparent mode) | Modbus RTU over a TCP socket | host (a name such as `converter.local` survives a router restart), TCP port (8899); address (1–247) |
 | Modbus TCP gateway | Modbus TCP to RTU | host, TCP port (502); address (1–255; 0, the broadcast address, is refused) |
-| Vendor Wi-Fi collector (SmartESS, EyeBond; beta) | a SmartESS / EyeBond collector in the inverter, which dials Home Assistant | listener port (8899), the collector's address (optional); address (1–247) |
+| Vendor Wi-Fi collector (SmartESS, EyeBond; beta) | a SmartESS / EyeBond collector in the inverter, which dials Home Assistant | listener port (8899), the collector's IPv4 address (a setup search offers it); address (1–247) |
 
 - A USB adapter's `/dev/ttyUSB…` or `/dev/ttyACM…` path is stored as its stable `/dev/serial/by-id/…` alias, so the
   entry survives a reboot that renumbers the adapters. A path typed by hand is checked for existence first.
@@ -509,8 +514,8 @@ allows those settings.
 **Diagnostics.** Settings → Devices & services → Hybrid Inverter (Local) → ⋮ → Download diagnostics, or the same on
 the device page. The file holds the entry, the profile, the link and its last requests, the block states, the
 values, the write log, the locks and a fresh raw read of every register block. The serial number is masked to its
-last four characters, hosts are hidden, and the serial registers of the raw read are zeroed. Debug logs: add
-`custom_components.hybrid_inverter: debug` under `logger:` → `logs:`.
+last four characters, hosts are hidden, and the raw read shows the block that holds the serial number as
+`**REDACTED**`. Debug logs: add `custom_components.hybrid_inverter: debug` under `logger:` → `logs:`.
 
 ## Known limitations
 

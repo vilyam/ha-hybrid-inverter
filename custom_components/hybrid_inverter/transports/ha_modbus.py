@@ -194,7 +194,7 @@ class _HomeAssistantModbus[L: SerialLink | GatewayLink](Connector[L]):
             unit = await self._unit(stack, link, host)
             yield UnitPort(unit, timing)
 
-    @logged("Holding the Modbus unit {link.device_id} on {link.endpoint} for {host.holder}",
+    @logged("Holding the Modbus unit {link.device_id} on a {link.transport} link for {host.holder}",
             failure="Home Assistant refused the Modbus unit on {link.endpoint}: {error!r}")
     async def _unit(self, stack: AsyncExitStack, link: L, host: Host) -> ModbusUnit:
         try:

@@ -49,6 +49,11 @@ def callback(address: str, port: int, variant: int) -> bytes:
     return f"set>server={address}:{port};".encode("ascii") + _CALLBACK_ENDS[variant % len(_CALLBACK_ENDS)]
 
 
+def callbacks(address: str, port: int) -> tuple[bytes, ...]:
+    """The callback command in every line end, in the order `callback` tries them."""
+    return tuple(callback(address, port, variant) for variant in range(len(_CALLBACK_ENDS)))
+
+
 def _frame(tid: int, device_code: int, address: int, function: int, payload: bytes) -> bytes:
     total = HEADER + len(payload)
     if total > MAX_FRAME:

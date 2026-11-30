@@ -7,9 +7,9 @@ what it opens until it unloads, or a probe, for its reads) and injects it.
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ..core.transport import Link, Transport
 
@@ -65,3 +65,8 @@ class Connector[L: Link](Transport[L]):
     async def prepare(self, link: L, host: Host) -> Link:
         """The link a probe reads: checked on this host and made stable; LinkRefused when it cannot be used."""
         return link
+
+    async def discover(self, host: Host, defaults: Mapping[str, Any]) -> tuple[str, ...]:
+        """The addresses of devices it finds on the network, offered on its setup form's address field; `defaults`,
+        the form's defaults, say where to look. None by default."""
+        return ()

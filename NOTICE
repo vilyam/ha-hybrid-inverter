@@ -13,7 +13,7 @@ SMG-II classic register map (profiles/families/smg_classic_v1.json and its model
   - The EyeBond local SMG profiles of the ha-eybond-local project, licensed under the Mozilla Public License 2.0:
     facts only (field definitions of the supported models); no file of that project is included.
 
-Vendor Wi-Fi collector link (shell/collector.py, core/rtu.py, core/collector_frame.py)
+Vendor Wi-Fi collector link (transports/collector/, engines/modbus_blocks/rtu.py)
   - The measurements of the collector protocol in docs/anenji-eybond-at.md of the Svitgrid project,
     https://github.com/svitgrid/home-assistant-svitgrid, licensed under the MIT License: facts only (the UDP
     re-point command, the AT-line and bare RTU framing and the serialisation).

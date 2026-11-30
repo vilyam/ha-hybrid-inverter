@@ -32,6 +32,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.data_entry_flow import InvalidData, UnknownFlow, section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.selector import SelectSelector
 from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusExceptionError, ModbusProtocolError,
                                ModbusTimeoutError)
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
@@ -66,7 +67,8 @@ from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.transports.collector import Collector, CollectorLink
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
 from tests.support.builders import make_state
-from tests.support.links import collector_link, modbus_tcp_link, rtu_over_tcp_link, serial_link
+from tests.support.links import (COLLECTOR_HOST, collector_link, modbus_tcp_link, rtu_over_tcp_link,
+                                 serial_link)
 from custom_components.hybrid_inverter.core.types import LinkTiming
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,6 +100,8 @@ class FakeModbus:
         self._shared: dict[Any, list[Any]] = {}            # endpoint -> [params, connection, holds]
         self._watched: set[int] = set()
         self.writes: list[WriteEvent] = []
+        self.hints: tuple[str, ...] = ()                   # what a collector search finds
+        self.searches: list[dict[str, Any]] = []           # the form defaults each search was given
 
     def _endpoint(self, params: Any) -> list[Any]:
         if params.endpoint not in self._shared:
@@ -148,6 +152,11 @@ class FakeModbus:
         """`Collector.open`: the collector's device as an in-memory unit behind its listener port, held through the
         host as a Modbus unit would be (an entry's until it unloads, a probe's for the context)."""
         return self._collector_port(link, host, timing)
+
+    async def collector_discover(self, host: Any, defaults: Mapping[str, Any]) -> tuple[str, ...]:
+        """`Collector.discover`: the scenario's addresses, without a network."""
+        self.searches.append(dict(defaults))
+        return self.hints
 
     @asynccontextmanager
     async def _collector_port(self, link: Link, host: Any, timing: LinkTiming) -> AsyncIterator[Any]:
@@ -202,6 +211,7 @@ def patched(modbus: FakeModbus, ports: Ports) -> Iterator[None]:
     with patch.multiple(ha_port, async_get_unit=modbus.get_unit, async_get_temporary_unit=modbus.temporary_unit,
                         async_port_present=ports.present_now, async_canonical_port=ports.canonical), \
             patch.object(Collector, "open", modbus.collector_open), \
+            patch.object(Collector, "discover", modbus.collector_discover), \
             patch.object(flow_forms, "SystemClock", NoWaitClock):
         yield
 
@@ -502,9 +512,20 @@ def tcp_form(tcp_port: int, device_id: int = 1, host: str = GATEWAY) -> dict[str
     return {"host": host, "tcp_port": tcp_port, "link": {"device_id": device_id}}
 
 
-def collector_form(tcp_port: int, device_id: int = 1, host: str | None = None) -> dict[str, Any]:
-    """A collector form's values: the listener port, and the collector's address only when one is typed."""
-    return {"tcp_port": tcp_port, "link": {"device_id": device_id}, **({"host": host} if host else {})}
+def collector_form(tcp_port: int, device_id: int = 1, host: str = COLLECTOR_HOST) -> dict[str, Any]:
+    """A collector form's values: the listener port, the collector's address and the unit id."""
+    return {"tcp_port": tcp_port, "host": host, "link": {"device_id": device_id}}
+
+
+def address_options(result: Mapping[str, Any]) -> list[str] | None:
+    """The addresses a form offers on its host field (it also takes a typed one); None for a plain text box."""
+    for marker, selector in result["data_schema"].schema.items():
+        if marker.schema == "host":
+            if not isinstance(selector, SelectSelector):
+                return None
+            assert selector.config["custom_value"]
+            return list(selector.config["options"])
+    raise AssertionError("the form has no host field")
 
 
 def shown(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -772,6 +793,42 @@ async def config_socket_url_in_the_serial_form(bench: Bench) -> None:
     assert "port" not in data and not bench.ports.checked
 
 
+@scenario("F1", "F4", "F5", "F10", "F11", "F1", "F15")
+async def config_a_collector_the_search_found(bench: Bench) -> None:
+    """A setup searches once on the form's default port: the form offers what it found, a single address prefilled,
+    and the entry stores it; a second setup no longer offers the address the first entry took."""
+    bench.modbus.unit(collector_link(1)).load_raw(registers("smg_m1"))
+    bench.modbus.hints = (COLLECTOR_HOST,)
+    walk = await config(bench)
+    result = await walk.pick("F1", "collector")
+    assert shown(result) == {"tcp_port": 8899, "host": COLLECTOR_HOST, "device_id": 1}
+    assert address_options(result) == [COLLECTOR_HOST]
+    assert [search["tcp_port"] for search in bench.modbus.searches] == [8899]
+    await probe_to_result(walk, collector_form(8899), edges=("F4", "F5", "F10"))
+    data = (await walk.submit("F11", {"has_pv": True}))["result"].data
+    assert data["transport"] == "collector" and data["host"] == COLLECTOR_HOST
+    bench.modbus.hints = (COLLECTOR_HOST, "192.0.2.11")
+    walk = await config(bench)
+    result = await walk.pick("F1", "collector")
+    assert address_options(result) == ["192.0.2.11"] and shown(result)["host"] == "192.0.2.11"
+    await walk.close("F15")
+
+
+@scenario("F1", "F2", "F2", "F2", "F2", "F2", "F2", "F15")
+async def config_a_collector_address_of_no_single_device(bench: Bench) -> None:
+    """With nothing found the address is a text box with nothing in it, and it takes only an IPv4 address of one
+    device: a name, an IPv6 literal, a broadcast, multicast, loopback or unspecified address stays on the form (F2)
+    with an IPv4 address for example."""
+    walk = await config(bench)
+    result = await walk.pick("F1", "collector")
+    assert "host" not in shown(result) and address_options(result) is None
+    for host in ("collector.local", "fe80::1", "255.255.255.255", "224.0.0.1", "127.0.0.1", "0.0.0.0"):
+        result = await walk.submit("F2", collector_form(8899, host=host))
+        assert result["errors"] == {"host": flow_error_key(FlowError.INVALID_ADDRESS)}, host
+        assert walk.placeholders["example_url"] == "192.168.1.50"
+    await walk.close("F15")
+
+
 @scenario("F1", "F4", "F5", "F10", "F18")
 async def config_other_url_skips_the_presence_check(bench: Bench) -> None:
     """An rfc2217:// port goes to the probe without a presence check (HA reports URLs only from scanners)."""
@@ -881,7 +938,7 @@ def _case(transport: str, device_id: int) -> tuple[Link, dict[str, Any]]:
     if transport == SERIAL.kind:
         return serial_link(device_id, port=BY_ID), serial_form(device_id=device_id)
     port = _TCP_PORTS[transport]
-    if transport == COLLECTOR.kind:          # no collector address: a broadcast
+    if transport == COLLECTOR.kind:
         return collector_link(device_id, tcp_port=port), collector_form(port, device_id)
     gateway = rtu_over_tcp_link if transport == RTU_OVER_TCP.kind else modbus_tcp_link
     return gateway(device_id, host=GATEWAY, tcp_port=port), tcp_form(port, device_id)
@@ -942,6 +999,21 @@ async def reconfigure_a_gateway_entry(bench: Bench) -> None:
     await probe_to_result(walk, tcp_form(8899, host="converter2.local"), edges=("R3", "R4", "R8"))
     await settle(bench)
     assert entry.data["host"] == "converter2.local" and entry.state is ConfigEntryState.LOADED
+
+
+@scenario("R1", "R3", "R4", "R8")
+async def reconfigure_a_collector_entry_without_a_search(bench: Bench) -> None:
+    """A collector entry's form shows its address in a text box and searches nothing, which would disturb the running
+    entry; a typed new address merges into the entry."""
+    entry, _ = await add(bench, "smg_m2", link=collector_link(1))
+    bench.modbus.hints = ("192.0.2.12",)
+    walk = await reconfigure(bench, entry)
+    result = await walk.pick("R1", "collector")
+    assert shown(result) == {"tcp_port": 8899, "host": COLLECTOR_HOST, "device_id": 1}
+    assert address_options(result) is None and not bench.modbus.searches
+    await probe_to_result(walk, collector_form(8899, host="192.0.2.12"), edges=("R3", "R4", "R8"))
+    await settle(bench)
+    assert entry.data["host"] == "192.0.2.12" and entry.state is ConfigEntryState.LOADED
 
 
 @scenario("O2", "O17", "O25", "R1", "R3", "R4", "R8")

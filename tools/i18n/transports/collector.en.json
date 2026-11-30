@@ -6,7 +6,7 @@
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)"
         },
         "menu_option_descriptions": {
-          "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud."
+          "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud. Home Assistant first searches your network for collectors."
         }
       },
       "reconfigure": {
@@ -14,19 +14,19 @@
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)"
         },
         "menu_option_descriptions": {
-          "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud."
+          "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud. Home Assistant first searches your network for collectors."
         }
       },
       "collector": {
         "title": "Vendor Wi-Fi collector",
-        "description": "Home Assistant listens on the TCP port below and tells the collector to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. SmartESS collectors and the older EyeBond ones both work; the integration tells them apart itself. Home Assistant must be reachable on this port in your local network.",
+        "description": "Home Assistant listens on the TCP port below and tells the collector at the address below to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. SmartESS collectors and the older EyeBond ones both work; the integration tells them apart itself. Home Assistant must be reachable on this port in your local network, without address translation (NAT) between them.\n\nThe address list holds the collectors that answered a search just now. The search pointed every collector in your network at Home Assistant for the moment: one you do not add keeps its cloud address and uses it again after its next restart at the latest.",
         "data": {
           "tcp_port": "Listener port",
-          "host": "Collector address (optional)"
+          "host": "Collector address"
         },
         "data_description": {
           "tcp_port": "The TCP port Home Assistant listens on; usually 8899. Several collectors need a port each.",
-          "host": "Only when the collector cannot hear the broadcast (another VLAN), or when there are several collectors: its IP address."
+          "host": "The collector's IPv4 address: pick one the search found, or type it. Reserve it in your router so that it does not change: the integration talks only to this address."
         },
         "sections": {
           "link": {
@@ -42,7 +42,7 @@
       }
     },
     "error": {
-      "cannot_connect_collector": "No collector dialled in to port {tcp_port}. Check that the collector is in the inverter and online in your network, that Home Assistant is reachable on this port (a container needs host networking), and, behind another VLAN, give the collector's address.",
+      "cannot_connect_collector": "The collector at {host} did not dial in to port {tcp_port}. Check that it is in the inverter and online at this address, that Home Assistant is reachable on this port (a container needs host networking) and that no router between them translates addresses (NAT).",
       "collector_port_busy": "Port {tcp_port} is in use on Home Assistant, or not allowed: choose another listener port.",
       "garbled_collector": "The collector's answers are garbled; it may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "no_answer_collector": "The collector dialled in, but the inverter behind it stopped answering. Check the address {device_id} and that the collector sits firmly in the inverter.",
