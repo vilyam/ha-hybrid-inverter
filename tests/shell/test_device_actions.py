@@ -9,7 +9,7 @@ import pytest
 from custom_components.hybrid_inverter.core.effects import Log, Persist, PlannedRequest, PortError, TxFailed, TxOk
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import ReadRegisters
 from custom_components.hybrid_inverter.core.state import LockKind, LockState
-from custom_components.hybrid_inverter.core.types import ActionKind, Actor, LinkError, LockReason
+from custom_components.hybrid_inverter.core.types import ABORTS, SILENT, ActionKind, Actor, LinkError, LockReason
 from tests.shell.fakes import BLOCK, LIVE, STATUS, FakeOps, bounded, harness, ready_state, settle
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
 from tests.support.scripted_port import Reply
@@ -117,8 +117,8 @@ async def test_unlock_and_reset_run_while_a_poll_holds_the_device_lock() -> None
 
 
 async def test_the_raw_dump_reads_every_identity_block_block_and_probe_block() -> None:
-    """One sequence under the device lock: each block's result, keyed by block, its words replayable as registers
-    (diagnostics renders them, core/diagnostics.dump_entry)."""
+    """Under the device lock, each block a sequence of its own: each block's result, keyed by block, its words
+    replayable as registers (diagnostics renders them, core/diagnostics.dump_entry)."""
     h = harness()
     dump = await bounded(h.shell.async_raw_dump())
     assert h.port.requests() == list(DUMP)
@@ -143,9 +143,28 @@ async def test_the_raw_dump_records_an_exception_reply_without_failing() -> None
     assert len(dump) == 7
 
 
-@pytest.mark.parametrize("error", [LinkError.TIMEOUT, LinkError.PORT_BUSY])
-async def test_the_raw_dump_fails_at_its_first_abort_class_failure(error: LinkError) -> None:
-    """R-SEQ: the dump stops, releases the lock and raises the failure's PortError (the diagnostics say why)."""
+@pytest.mark.parametrize("error", sorted(SILENT))
+async def test_the_raw_dump_records_a_silent_block_and_goes_on(error: LinkError) -> None:
+    """A block that got no frame back is recorded and ends only its own sequence: the next block goes out after the
+    quiet gap (R-SEQ), and opens a new link session when the failure ended the session (a bare collector's timeout
+    does, DEVELOPING §7.8)."""
+    h = harness()
+    h.port.script(ReadRegisters(100, 11), Reply(error=PortError(error), disconnect=True))
+    dumping = asyncio.ensure_future(h.shell.async_raw_dump())
+    await h.clock.run_for(h.ctx.quiet_s)
+    dump = await bounded(dumping)
+    live, after = dump["live"], h.port.calls[3]
+    assert isinstance(live, TxFailed) and live.error == error and h.port.requests() == list(DUMP)
+    assert [key for key, result in dump.items() if isinstance(result, TxOk)] == [
+        "id_serial", "id_info", "pv", "status", "config", "firmware"]
+    assert after.started is not None and after.started.mono == live.at.mono + h.ctx.quiet_s
+    assert after.reconnected and h.endpoint.epoch == 1 and h.locks_free()
+
+
+@pytest.mark.parametrize("error", sorted(ABORTS - SILENT))
+async def test_a_failure_of_the_port_itself_fails_the_raw_dump(error: LinkError) -> None:
+    """Any other failure stops the dump, releases the lock and raises the failure's PortError (the diagnostics say
+    why)."""
     h = harness()
     h.port.fail(ReadRegisters(100, 11), error)
     with pytest.raises(PortError) as caught:

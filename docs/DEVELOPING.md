@@ -342,10 +342,13 @@ has a docstring that says what it decides.
   `async_write` (raises only a cancelled caller's `CancelledError`), `async_action` (`refresh_settings`,
   `reprobe_identity`), `async_raw_dump`, `unlock`, `reset_energy` and `async_quiesce` (§7.5).
   - `async_raw_dump` reads every identity block, block and probe block under the device lock (waited for at most 10 s),
-    with R-SEQ and no canary, so a block of another layout is recorded. It returns each block's result
-    (`{block: TxResult}`, a refusal too), which the diagnostics render (`core.diagnostics.dump_entry`: a reply as it
-    came, the serial's block blanked whole, a refusal as `exception_NN`), and raises the first abort-class
-    `PortError`, `TIMEOUT` without the lock, `CLOSED` after the latch.
+    block by block: each block is a one-request sequence of its own (R-SEQ: the quiet gap and the session rule hold
+    for each) with no canary, so a block of another layout is recorded. It returns each block's result
+    (`{block: TxResult}`): a reply, a refusal, or a `SILENT` failure (no frame back), which ends only that block's
+    sequence, so a unit that ignores one query keeps the rest of its dump. The diagnostics render them (§13:
+    `core.diagnostics.dump_entry` shows a reply as it came, the serial's block blanked whole and a refusal as
+    `exception_NN`; the glue lists a silent block in `raw_failed`). It raises the `PortError` of any other failure
+    (the port itself), `TIMEOUT` without the lock, `CLOSED` after the latch.
   - After the latch, writes refuse with `shutting_down`, actions and unlock/reset return `not_loaded`, and polls
     return the last snapshot.
 - `shell/catalogue_files.py`: `read_profile_documents(root)`, blocking (run it in the executor).
@@ -974,9 +977,9 @@ The hazard: after a timeout or a cancellation, the next request of the same shap
 previous one, and tmodbus tracks only one timed-out request per unit (TM:transport/async_rtu.py L361, L455-466). The
 rules (INV12):
 
-1. Every sequence (a poll, the identity group, a settings refresh, a raw dump, a probe, each read-back of a write)
-   stops at its first abort-class failure (every `LinkError` but an exception reply). A reply that fails its block
-   canary is IMPLAUSIBLE and aborts too.
+1. Every sequence (a poll, the identity group, a settings refresh, each block of a raw dump, a probe, each read-back
+   of a write) stops at its first abort-class failure (every `LinkError` but an exception reply). A reply that fails
+   its block canary is IMPLAUSIBLE and aborts too.
 2. After every `QUIETS` failure the endpoint's `quiet_until_mono` moves to the failure time plus `quiet_s`, and no
    request of ours on the endpoint, of any entry, probe or later instance, starts before it. Every request takes the
    endpoint lock, waits the gap out inside it and releases it after its reply, because a request queued in the
@@ -1560,7 +1563,8 @@ a runtime the file carries the entry and the stored identity, with no I/O.
 | `grid`, `energy` | the machine states, skipped gaps, rejected samples |
 | `writes` | the write log, locks, budget, writes in 24 h |
 | `issues` | the desired issues |
-| `raw` | `DeviceShell.async_raw_dump()`: a fresh read of every identity block, block and probe block (§3.8); a `PortError` becomes `raw: null` and `read_error` |
+| `raw` | `DeviceShell.async_raw_dump()`: a fresh read of every identity block, block and probe block (§3.8), each reply as it came and each refusal as `exception_NN`; a `PortError` becomes `raw: null` and `read_error` |
+| `raw_failed` | only when a block got neither a reply nor a refusal (a `SILENT` failure: a timeout, garbled bytes): `{block: "<link error>"}`, the block left out of `raw`; the glue adds it, since `dump_entry` labels a refusal only |
 
 **One redaction policy** (`core.diagnostics.redact`, also used by `tools/scrub.py`): a serial anywhere shows `…`
 plus its last 4 characters, and the serial's block of a raw dump is blanked whole; `host` is `**REDACTED**`; `port` keeps

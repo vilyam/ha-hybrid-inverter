@@ -680,6 +680,18 @@ async def diagnostics_redact_and_show_the_endpoint(h: Harness) -> None:
     assert dumped["raw"][found.profile.identity.fields[SERIAL].block] == "**REDACTED**"     # the serial's block
 
 
+async def diagnostics_list_a_silent_block_beside_the_raw_dump(h: Harness) -> None:
+    """A block that times out is listed in `raw_failed` with its link error; the raw dump goes on past it."""
+    entry, found = await ready(h, "smg_m1")
+    profile = found.profile
+    silent = profile.probe_blocks[0]                              # its registers lie in no other block
+    h.unit(found.link).fail_read(silent.start, ModbusTimeoutError())
+    dumped = await run_until(h, diagnostics.async_get_config_entry_diagnostics(h.hass, entry))
+    assert dumped["raw_failed"] == {silent.key: "timeout"} and "read_error" not in dumped
+    every = {b.key for b in (*profile.identity.blocks, *profile.blocks, *profile.probe_blocks)}
+    assert set(dumped["raw"]) == every - {silent.key}
+
+
 # ================================================================ translations at runtime
 
 async def translations_render_at_runtime(h: Harness) -> None:
@@ -708,5 +720,5 @@ SCENARIOS: Mapping[str, Callable[[Harness], Awaitable[None]]] = {
         publish_after_the_latch_does_nothing, publish_never_moves_the_poll_timer,
         unload_with_a_poll_mid_request, unload_with_a_poll_queued_behind_a_write,
         flow_steps_reach_the_current_runtime, diagnostics_redact_and_show_the_endpoint,
-        translations_render_at_runtime)
+        diagnostics_list_a_silent_block_beside_the_raw_dump, translations_render_at_runtime)
 }
