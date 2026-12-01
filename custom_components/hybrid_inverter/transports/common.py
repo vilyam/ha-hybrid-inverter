@@ -26,10 +26,12 @@ BYTESIZE = facts("number", section=True, low=7, high=8, family="value")
 PARITY = facts("choice", section=True, options=PARITIES, family="value")
 STOPBITS = facts("number", section=True, low=1, high=2, family="value")
 
-# the port's problem by the errno behind a failure; the first match wins, so EBUSY beats the others
+# the port's problem by the errno behind a failure; the first match wins, so EBUSY beats the others. EPERM is the
+# refusal of a device the container may not open (a hidraw node that appeared after Home Assistant started)
 ERRNO_KINDS: tuple[tuple[int, LinkError], ...] = (
     (errno.EBUSY, LinkError.PORT_BUSY), (errno.EADDRINUSE, LinkError.PORT_BUSY),
-    (errno.ENOENT, LinkError.PORT_MISSING), (errno.EACCES, LinkError.PORT_ACCESS))
+    (errno.ENOENT, LinkError.PORT_MISSING), (errno.EACCES, LinkError.PORT_ACCESS),
+    (errno.EPERM, LinkError.PORT_ACCESS))
 
 
 def port_error(err: OSError) -> PortError:

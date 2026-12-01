@@ -139,7 +139,7 @@ No writable setting: **EXPERIMENTAL** (read-only, not verified on hardware).
 
 ## `pi30_v1`: Voltronic Power
 
-Probe order 30 · transports: collector, serial_stream · link defaults: `baudrate` 2400, `bytesize` 8, `parity` N, `stopbits` 1, `device_id` 1 · TCP ports: collector 8899.
+Probe order 30 · transports: collector, serial_stream, usb_hid · link defaults: `baudrate` 2400, `bytesize` 8, `parity` N, `stopbits` 1, `device_id` 1 · TCP ports: collector 8899.
 
 Identity fields: `model_code` QPI field 0 (its digits), `serial` QID field 0 (text), `rated_power_w` QPIRI field 6, `variant` the number of QPIRI fields.
 
@@ -169,7 +169,7 @@ Identity `model_code` 30 · `variant` 25, 27, 28 · support **FULL**.
 
 ## `pi18_v1`: Voltronic Power
 
-Probe order 40 · transports: collector, serial_stream · link defaults: `baudrate` 2400, `bytesize` 8, `parity` N, `stopbits` 1, `device_id` 1 · TCP ports: collector 8899.
+Probe order 40 · transports: collector, serial_stream, usb_hid · link defaults: `baudrate` 2400, `bytesize` 8, `parity` N, `stopbits` 1, `device_id` 1 · TCP ports: collector 8899.
 
 Identity fields: `model_code` PI field 0, `serial` ID field 0 (text after its length), `rated_power_w` PIRI field 6, `variant` the number of PIRI fields.
 

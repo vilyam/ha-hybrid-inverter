@@ -15,10 +15,11 @@ from .engines.voltronic import PI18, PI30
 from .transports.collector import Collector
 from .transports.ha_modbus import ModbusTcp, RtuOverTcp, Serial
 from .transports.serial_stream import SerialStream
+from .transports.usb_hid import UsbHid
 
 if TYPE_CHECKING:
     from .shell.connect import Connector
 
 EXTENSIONS: Extensions[Connector[Any]] = Extensions.of(
     engines=(MODBUS_BLOCKS, PI30, PI18),
-    transports=(Serial(), SerialStream(), RtuOverTcp(), ModbusTcp(), Collector()))
+    transports=(Serial(), SerialStream(), UsbHid(), RtuOverTcp(), ModbusTcp(), Collector()))

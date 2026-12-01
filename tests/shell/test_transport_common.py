@@ -51,7 +51,8 @@ async def test_discard_input_raises_at_the_end_of_the_stream_instead_of_looping(
 
 @pytest.mark.parametrize(("code", "kind"), [
     (errno.EBUSY, LinkError.PORT_BUSY), (errno.EADDRINUSE, LinkError.PORT_BUSY), (errno.ENOENT, LinkError.PORT_MISSING),
-    (errno.EACCES, LinkError.PORT_ACCESS), (errno.EIO, LinkError.CONNECTION), (None, LinkError.CONNECTION)])
+    (errno.EACCES, LinkError.PORT_ACCESS), (errno.EPERM, LinkError.PORT_ACCESS), (errno.EIO, LinkError.CONNECTION),
+    (None, LinkError.CONNECTION)])
 def test_port_error_names_the_port_problem_behind_an_errno(code: int | None, kind: LinkError) -> None:
     err = OSError(code, "x") if code is not None else OSError("x")
     assert port_error(err).kind is kind

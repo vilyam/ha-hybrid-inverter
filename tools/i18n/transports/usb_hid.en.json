@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "menu_options": {
+          "usb_hid": "USB cable to the inverter's own USB port (HID), text protocol (PI30/PI18; beta)"
+        },
+        "menu_option_descriptions": {
+          "usb_hid": "A USB cable straight from the inverter's own USB socket to the Home Assistant computer (Linux): Voltronic inverters such as Axpert or MPP Solar and their rebrands. Not yet tested on hardware."
+        }
+      },
+      "reconfigure": {
+        "menu_options": {
+          "usb_hid": "USB cable to the inverter's own USB port (HID), text protocol (PI30/PI18; beta)"
+        },
+        "menu_option_descriptions": {
+          "usb_hid": "A USB cable straight from the inverter's own USB socket to the Home Assistant computer (Linux): Voltronic inverters such as Axpert or MPP Solar and their rebrands. Not yet tested on hardware."
+        }
+      },
+      "usb_hid": {
+        "title": "USB cable, text protocol",
+        "description": "Choose the inverter's own USB port: a USB cable from the inverter's USB socket to this computer, not an RS232 adapter (that is the text cable entry). The list holds the devices of this kind found just now (USB ID 0665:5161); pick one, or type its path, such as {example_url}. In a container, pass the hidraw device through. The integration tries PI30 first, then PI18. This connection is beta: it has not met a real inverter in this project yet.",
+        "data": {
+          "port": "Device"
+        },
+        "data_description": {
+          "port": "A device the search found, or the path of one typed in (`/dev/hidrawN`)."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect_usb_hid": "The device could not be opened, or it went away: check the USB cable and that the inverter is on.",
+      "garbled_usb_hid": "The answer is garbled: another program may be using this device at the same time, or the device is not the inverter's USB port.",
+      "no_answer_usb_hid": "The device opened, but the inverter stopped answering. Check the USB cable and that the inverter is on.",
+      "no_reply_usb_hid": "The inverter sent no PI30 or PI18 answer at all through its USB port. Check that the cable goes to the inverter's own USB socket, that the device is the inverter's (USB ID 0665:5161) and that the inverter is on, and stop any other program that uses this device. The other way in is the RS232 monitoring port, on the text cable entry."
+    }
+  }
+}

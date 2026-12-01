@@ -42,9 +42,10 @@ protocol is a package that plugs in (§2.4), and the core never changes.
    allow-list, a pure guard before and again on a fresh read under the device lock, a read-back of the containing
    block, exactly one verdict, a lock after a failed or unconfirmed write, a daily budget, and a bounded drain at
    unload and stop.
-6. **Transports** are registered classes (Home Assistant's shared Modbus unit, the text cable's shared stream, the
-   collector's listener): one link timing per endpoint, one request of ours at a time per endpoint, and every
-   sequence stops at its first failure, after which the endpoint stays quiet (R-SEQ).
+6. **Transports** are registered classes (Home Assistant's shared Modbus unit, the shared stream of the text cable
+   and of the inverter's own USB port, the collector's listener): one link timing per endpoint, one request of ours
+   at a time per endpoint, and every sequence stops at its first failure, after which the endpoint stays quiet
+   (R-SEQ).
 7. **Energy** lives in the Store, with a gap rule, a spike guard, daily counters and a reset action.
 8. **Grid and events**: a gap-aware presence machine; the first poll after setup is the event baseline; nothing is
    queued.
@@ -150,6 +151,7 @@ custom_components/hybrid_inverter/
   transports/common.py        what two transports share: the serial line facts, the stable port, stream helpers
   transports/ha_modbus.py     serial, RTU over TCP, Modbus TCP over Home Assistant's Modbus connection
   transports/serial_stream.py the text cable: a serial port or a serialx URL as a byte stream
+  transports/usb_hid.py       the inverter's own USB port: a hidraw node as the text cable's stream (beta)
   transports/collector/       the vendor's Wi-Fi collector: frame.py link.py
 blueprints/automation/hybrid_inverter/  examples/  docs/  tests/  tools/  .github/
 ```
@@ -217,12 +219,14 @@ reply) and the arithmetic of raws (`scaled`, `scale_places`, `channel_value`).
   line settings).
 - `Connector[L]` (shell), the same class with its I/O: `open(link, engine, host, timing)` (`timing`, the endpoint's
   `LinkTiming`), an async context manager of a `Port` that raises `PortError`, `prepare` (check a link on this
-  host before a probe; `LinkRefused`) and `discover(host, defaults)` (the addresses of devices it finds on the
-  network, which a setup form offers on its address field; none by default; the collector's search, §7.8). It
-  reaches Home Assistant only through the injected `Host` (`holder`,
+  host before a probe; `LinkRefused`) and `discover(host, defaults)` (the addresses of devices it finds, on the
+  network or on this host; none by default). The class flag `searches` says that `discover` offers addresses: a
+  setup form then shows its address field as a list of what it found that also takes a typed address, empty when
+  nothing was found and in Reconfigure (§10.1); the collector's search (§7.8) and the USB HID nodes (§7.10) set it.
+  It reaches Home Assistant only through the injected `Host` (`holder`,
   `modbus_unit`, `source_address`, `shared`, `serial_present`, `serial_by_id`), which `ha_port.HaHost` implements:
   one host per holder, an entry or a probe. A transport may open a byte serial port itself with `serialx`, Home
-  Assistant's serial layer (INV1).
+  Assistant's serial layer, or a device node with `pathlib` (INV1).
 - On a byte link the port is `shell.carrier.CodecPort`: an engine's `Frames` over the transport's `Carrier`, so an
   engine and a byte link meet without knowing each other. `CodecPort` alone turns the engine's `Refused` and
   `Garbled` into the `PortError`s every link raises; a carrier raises its link's own failures.
@@ -236,7 +240,8 @@ The rules:
 - The classes hold no state: their methods are pure functions of their arguments, and a `Connector`'s I/O runs
   inside the context `open` returns, in `prepare`, or in `discover`, which only a setup's transport form calls (once
   per form; a Reconfigure never searches, so it cannot disturb the running entry). One instance of each serves every
-  profile or entry of its kind.
+  profile or entry of its kind. A connector that reads the host itself takes where and how in its constructor, so a
+  test hands in its own (`UsbHid`: the hidraw class and the node opener).
 - Dependencies are injected: the core takes `Extensions` (`build_catalogue`) or the value it needs (`parse_entry` the
   transports by kind, `make_ctx` the transport's `opening_s`, `probe_outcome` the transport); the transports take a
   `Host`; the shell
@@ -265,10 +270,11 @@ package under `engines/` with its `Engine`, its `Block` and `Location`, its requ
 families and models as data; its registration. The collector carries it as it is, its families giving
 `link.device_id`, the address behind the collector, as every family that offers it does; a text protocol behind it
 first meets the heartbeat by which the collector's protocol is told apart (§7.8). Its cable is `serial_stream`
-(§7.9), which opens the port as a byte stream with `serialx` and yields a `CodecPort` over a stream `Carrier`; the
-Modbus `serial` transport stays Modbus. Out of the contract by design: PI18's dated energy queries (the core
-integrates energy itself) and USB-HID units; the tools that are Modbus by nature (`dump_registers`, `scrub`,
-`new_profile`, `validate_profiles --research`) stay so.
+(§7.9), which opens the port as a byte stream with `serialx` and yields a `CodecPort` over a stream `Carrier`, and
+the inverter's own USB port is `usb_hid` (§7.10), the same stream behind another opener; the Modbus `serial`
+transport stays Modbus. Out of the contract by design: PI18's dated energy queries (the core integrates energy
+itself); the tools that are Modbus by nature (`dump_registers`, `scrub`, `new_profile`,
+`validate_profiles --research`) stay so.
 Adding a transport: a module under `transports/` with its link and its connector, its phrasebooks, one line in
 `extensions.py`.
 
@@ -565,15 +571,15 @@ nothing: flow error `identity_empty`, at runtime a glitch; (2) a model of the fa
 value gives its declared support, reason `exact`; (3) else the first `fallbacks` row whose `when` holds.
 
 **Probe** (setup and Reconfigure; `core.flow.probe_outcome` decides, the glue does the I/O): families are tried in
-`probe_order` among those that list the chosen transport. Each family's identity group is read once over a
-temporary unit, under R-SEQ on the endpoint record, reads only. The first valid reading wins. Without one, the error
-is the most specific: `identity_empty`, then `device_exception`, then the transport errors, and the transport's
-`silent` key (`no_modbus_*`, `no_reply_serial_stream`) when no family received any frame. On an endpoint one of our
-entries holds, every family uses the holders' timing (§7.3). An SMG-II unit answers zeros for rows its map does not
-list, so another family's identity read on it is EMPTY, never an identity. On the text cable only `pi30_v1` and
-`pi18_v1` are tried, PI30 first, as the common dialect: a PI18 unit refuses PI30's identity queries, answers them in
-its own form (garbage to PI30) or ignores them (a link timeout and the quiet gap each), and then reads as PI18. Behind
-the collector SMG-II goes first, then PI30 and PI18.
+`probe_order` among those that list the chosen transport. Each family's identity group is read once over a temporary
+unit, under R-SEQ on the endpoint record, reads only. The first valid reading wins. Without one, the error is the most
+specific: `identity_empty`, then `device_exception`, then the transport errors, and the transport's `silent` key
+(`no_modbus_*`, `no_reply_serial_stream`, `no_reply_usb_hid`) when no family received any frame. On an endpoint one of
+our entries holds, every family uses the holders' timing (§7.3). An SMG-II unit answers zeros for rows its map does not
+list, so another family's identity read on it is EMPTY, never an identity. On the text cable and the inverter's own USB
+port only `pi30_v1` and `pi18_v1` are tried, PI30 first, as the common dialect: a PI18 unit refuses PI30's identity
+queries, answers them in its own form (garbage to PI30) or ignores them (a link timeout and the quiet gap each), and
+then reads as PI18. Behind the collector SMG-II goes first, then PI30 and PI18.
 
 **Pinning.** `entry.data` holds `family_id` and `profile_id`. At every setup the pinned model gives its declared
 support, and a pinned family view runs the family's fallbacks again on the stored identity. A pinned id the release
@@ -1171,7 +1177,8 @@ stores nothing.
 ```text
 link_timeout_s = response_timeout_s + transport_allowance_s[transport]
 quiet_s        = quiet_after_failure_s or link_timeout_s
-open_s         = the transport's opening_s: 10 on Modbus TCP, the text cable and the collector, else 0
+open_s         = the transport's opening_s: 10 on Modbus TCP, the text cable and the collector, else 0 (a serial
+                 port, RTU over TCP, the inverter's own USB port)
 poll_budget_s  = open_s + link_timeout_s + healthy_cycle_s
 write_budget_s = open_s + (pre_reads + 1) × link_timeout_s + verify_deadline_s
 max_gap_s      = live_interval_s + poll_budget_s + write_budget_s + 1.5          (fixed per runtime)
@@ -1183,16 +1190,16 @@ max_gap_s      = live_interval_s + poll_budget_s + write_budget_s + 1.5         
 - `open_s` is the time the transport may take to open the link. Home Assistant's modbus connection opens a Modbus TCP
   socket within tmodbus's connect timeout (10 s), not within the request timeout; a serial port and RTU over TCP open
   within the request timeout. The text cable allows serialx's connect timeout of a network URL (10 s), on a tty too,
-  since the value is one per transport; the collector the wait for it to dial in and be told apart (10 s). A poll and
-  a write open the link only with their first request, because the session rule (§7.2) never lets a later one
-  reconnect.
+  since the value is one per transport; the collector the wait for it to dial in and be told apart (10 s); the
+  inverter's own USB port nothing, since a node opens at once. A poll and a write open the link only with their first
+  request, because the session rule (§7.2) never lets a later one reconnect.
 
-| Value | SMG-II serial | SMG-II RTU over TCP | SMG-II Modbus TCP | CVTE serial | CVTE RTU over TCP | CVTE Modbus TCP | PI30/PI18 text cable | PI30/PI18 collector |
-|---|---|---|---|---|---|---|---|---|
-| link timeout | 1.5 s | 2.5 s | 2.5 s | 2.0 s | 3.0 s | 3.0 s | 2.0 s | 4.0 s |
-| poll budget | 4.0 s | 5.0 s | 15.0 s | 5.0 s | 6.0 s | 16.0 s | 16.0 s | 18.0 s |
-| write budget | 9.5 s | 12.5 s | 22.5 s | 10.0 s | 12.0 s | 22.0 s | 24.0 s | 30.0 s |
-| `max_gap_s` at a 5 s live interval | 20.0 s | 24.0 s | 44.0 s | 21.5 s | 24.5 s | 44.5 s | 46.5 s | 54.5 s |
+| Value | SMG-II serial | SMG-II RTU over TCP | SMG-II Modbus TCP | CVTE serial | CVTE RTU over TCP | CVTE Modbus TCP | PI30/PI18 text cable | PI30/PI18 USB HID | PI30/PI18 collector |
+|---|---|---|---|---|---|---|---|---|---|
+| link timeout | 1.5 s | 2.5 s | 2.5 s | 2.0 s | 3.0 s | 3.0 s | 2.0 s | 2.0 s | 4.0 s |
+| poll budget | 4.0 s | 5.0 s | 15.0 s | 5.0 s | 6.0 s | 16.0 s | 16.0 s | 6.0 s | 18.0 s |
+| write budget | 9.5 s | 12.5 s | 22.5 s | 10.0 s | 12.0 s | 22.0 s | 24.0 s | 14.0 s | 30.0 s |
+| `max_gap_s` at a 5 s live interval | 20.0 s | 24.0 s | 44.0 s | 21.5 s | 24.5 s | 44.5 s | 46.5 s | 26.5 s | 54.5 s |
 
 The integration assumes its profile owns the link timing: another integration on the same endpoint with a longer
 timeout makes our budgets understate it.
@@ -1246,7 +1253,8 @@ the probe uses the holders' timing, takes the endpoint lock and honours the quie
 same device is its own link and makes the port busy. A text cable's port is held by one `SharedStream` for the
 process (§7.9): its entry and probes share the one open port, another holder with other line settings is refused
 (CONFLICT, the probe's `link_settings_conflict`), and our Modbus entry or a `modbus:` hub on the same tty makes it
-busy, and the reverse. Neither text protocol addresses a unit, so one port carries one text inverter.
+busy, and the reverse. Neither text protocol addresses a unit, so one port carries one text inverter. The inverter's
+own USB port is held alike (§7.10), but Linux refuses no second opener of a hidraw node, so nothing makes it busy.
 
 ### 7.7 Shell interpreter
 
@@ -1382,7 +1390,9 @@ proxy that serialx reaches by URL (`socket://` and `tcp://`, `rfc2217://`, `esph
   first exchange, with the holders' link (`open_serial`, which imports serialx, so the tools and the profile
   validation load without it); the last holder's `async_leave` closes it and waits until it is closed, so its lock is
   gone before anyone opens it again. serialx raises DTR and RTS when it opens a port. The stream takes its opener
-  injected (`Opener`), and its writer is any `ByteWriter` (`write`, `drain`, `close`, `wait_closed`, `is_closing`).
+  injected (`Opener`), and its writer is any `ByteWriter` (`write`, `drain`, `close`, `wait_closed`, `is_closing`):
+  `stream_port` holds a link's stream for one holder and yields its `CodecPort`, with `open_serial` here and
+  `open_hid` for the inverter's own USB port (§7.10).
 - **An exchange** runs under the caller's endpoint lock: open the port if it is closed; wait the spacing after the
   last exchange; drop what the reader holds (`common.discard_input`: a late reply, a stray LF); then, within the link
   timeout, write, drain and read until the engine's `size` knows the frame's end (`common.read_frame`). For this
@@ -1407,6 +1417,54 @@ proxy that serialx reaches by URL (`socket://` and `tcp://`, `rfc2217://`, `esph
   `SerialPortSelector` (which lists ESPHome serial proxies too) and the collapsed «Link settings» section; scheme names
   without a host pass the generator's URL rule (§12.1), and a full URL comes only as the `{example_url}` placeholder.
 - Logs name the transport and the holder, never the port path.
+
+### 7.10 USB HID links
+
+The inverter's own USB port (beta), `transports/usb_hid.py`, kind `usb_hid`: a Voltronic unit's USB socket is a HID
+device, USB ID 0665:5161, with 8-byte reports. It is no tty, so serialx cannot open it and Home Assistant's port lists
+do not show it; Linux shows it as a hidraw node, `/dev/hidrawN`.
+
+- **Link.** `HidLink`: `port` alone (a `serial_port` field: the node). No line settings, since the device's own HID
+  bridge drives the inverter's serial line, and no unit, since neither text protocol addresses one. Its endpoint is
+  the stored node.
+- **Connector.** `UsbHid` `carries` any engine with `frames`; `opening_s` is 0 (a node opens at once); its own
+  `diagnoses` and `silent` key (`no_reply_usb_hid`), and the Modbus cable's `port_missing`, `port_access` and
+  `port_busy` texts. `prepare` wants the node present (`Host.serial_present`); a node has no by-id alias. It
+  `searches` (§2.4): `discover` lists the inverter nodes, the entries of `/sys/class/hidraw` whose `device/uevent`
+  holds `HID_ID=0003:00000665:00005161`, sorted, read in a worker thread; the setup form offers them (§10.1). It takes
+  the hidraw class and the node opener in its constructor, so a test hands in a tree and a socket pair.
+- **The same stream.** `open` is `stream_port` with `open_hid` as the opener (key `usb_hid:<endpoint>`): one
+  `SharedStream` and one `StreamCarrier` serve both stream links (§7.9), with the late open, the spacing, the
+  discard, the failure table and an entry's port shared with its probes.
+- **Opening** (`open_hid`, in one worker thread): the stored node while it is an inverter node, else the only
+  inverter node there is (a reboot renumbered it), else PortError PORT_MISSING, so a node that now names another
+  device is never opened. It opens with `Path.open("r+b", buffering=0)`: one read is one report. The event loop then
+  reads the node (`add_reader`), one read of up to 64 bytes per readable event into the stream's reader. A read that
+  fails (EIO after an unplug, while poll keeps reporting the node) or ends removes the reader first and then ends the
+  stream's reader, so the loop does not spin and the request fails CONNECTION, which closes the port; the next
+  request opens the node again.
+- **Writing** (`HidWriter`, a `ByteWriter`). A write to a node is a USB transfer the kernel waits on for up to 5 s per
+  report, whatever the file's mode, so `write` only keeps the frame and `drain` sends it in a worker thread: 8 bytes
+  per report, the last padded with 0x00, each behind the report number 0, which hidraw takes for a device without
+  numbered reports and strips. The stream's timeout bounds the wait, not the transfer: a send the timeout cut runs on
+  in its thread, and the request it carries may still be answered. So a drain that finds a send running waits for it
+  and fails as a timeout without sending (the quiet gap and the next discard then drop the late reply), and
+  `wait_closed` lets it end before it removes the reader and closes the node; `close` only marks the writer closing.
+  `is_closing` is also true once the stream's reader has ended.
+- **Replies.** The device pads a reply's last report with 0x00 after the CR. The frame ends at the CR (`size`), and
+  the next exchange's discard drops the padding: no byte of a reply is lost, and none leads the next one.
+- **Errors.** An `OSError` of the open goes by its errno (`common.ERRNO_KINDS`): EACCES, and EPERM, which a container
+  answers for a device node it may not open, are PORT_ACCESS; ENOENT is PORT_MISSING. On Home Assistant OS the
+  Supervisor allows the container the host's hidraw major as it finds it when it creates the container, so a node
+  that appears later may be refused until a restart, which the `port_access` text says.
+- **No exclusive open.** Linux opens a hidraw node for every program that asks and gives each opener every report, so
+  another program that sends on the node mixes its replies with ours; the README says to run none. Nothing makes the
+  node busy.
+- **Layering.** The transport touches the node with `pathlib` and `asyncio` only, as its ring allows (INV1): no `os`
+  and no library of its own.
+- The facts: the USB IDs and the 8-byte reports are those of gch1p/inverter-tools (BSD-3-Clause), the 8-byte chunks
+  padded with 0x00 those of jblance/mpp-solar's hidraw I/O (MIT), and the leading report number and EIO after an
+  unplug those of the Linux kernel's hidraw driver and its documentation; no code of them is used.
 
 ## 8. The write path
 
@@ -1634,9 +1692,14 @@ blueprint links are placeholders built from `const.REPOSITORY`.
   parity as `none`/`even`/`odd`, stop bits). `serial_stream`: `SerialPortSelector` (a typed path or serialx URL
   too) and a collapsed `link` section (speed, data bits, parity, stop bits); its description says to use the RJ45
   monitoring port with an RS232 cable, that PI30 is tried before PI18, and that a `socket://` converter must run 2400
-  8N1 itself (§7.9). `rtu_over_tcp`: host, TCP port, unit id 1–247. `modbus_tcp`: host, TCP port, unit id 1–255 (0
-  refused). `collector`: the listener port, the collector's IPv4 address, unit id 1–247. Each link states its
-  limits once, in its fields' facts (`transports/ha_modbus.py`, `transports/serial_stream.py`,
+  8N1 itself (§7.9). `usb_hid`: the node alone, no section; its description says to use the inverter's own USB
+  socket, not an RS232 adapter, and to pass the hidraw device through in a container (§7.10). `rtu_over_tcp`: host,
+  TCP port, unit id 1–247. `modbus_tcp`: host, TCP port, unit id 1–255 (0 refused). `collector`: the listener port,
+  the collector's IPv4 address, unit id 1–247. A transport that `searches` (the collector, `usb_hid`) shows its
+  address field as a `SelectSelector` with `custom_value`: the addresses its search found, a single one prefilled,
+  and a typed one taken too; an empty list when the search found nothing, and in Reconfigure, which never searches
+  (`flow_forms._rendered`). Every other field keeps its kind's selector. Each link states its limits once, in its
+  fields' facts (`transports/ha_modbus.py`, `transports/serial_stream.py`, `transports/usb_hid.py`,
   `transports/collector/`): its form, its entry parser (`Link.parse`) and the V1 rule (`Transport.accepts`) read
   them. The defaults are the families' `link` blocks
   (`Transport.defaults`): each field on which every family offering the transport agrees, so today 9600 8N1 and unit 1
@@ -1644,9 +1707,10 @@ blueprint links are placeholders built from `const.REPOSITORY`.
   and 502 for Modbus TCP; a field the families differ on has no default, and the owner types it from the support
   matrix.
 - Probe (`flow_forms.async_probe`): first the transport's `prepare` (the serial one checks a local path with
-  `usb.async_is_serial_port_present`, and makes `/dev/ttyUSB*` / `/dev/ttyACM*` their `/dev/serial/by-id/` alias); a
-  `socket://` typed into the Modbus cable is RTU over TCP, while the text cable lets any URL pass; then §4.6, family by
-  family, each over a port its transport opens for the family's engine, with progress after each.
+  `usb.async_is_serial_port_present`, and makes `/dev/ttyUSB*` / `/dev/ttyACM*` their `/dev/serial/by-id/` alias; the
+  USB HID one only checks that the node is present); a `socket://` typed into the Modbus cable is RTU over TCP, while
+  the text cable lets any URL pass; then §4.6, family by family, each over a port its transport opens for the family's
+  engine, with progress after each.
 - Results: a serial already configured aborts; UNSUPPORTED goes to the `unsupported` menu; otherwise `confirm_<support>`
   with `has_pv`, ticked by default (an owner without panels unticks it). The created entry's options are
   `options.defaults(profile, facts)`, every option stored (INV21).
@@ -1656,8 +1720,9 @@ identity (any answer that is no known identity: zeros, an empty serial, another 
 (check the link, then report the model); a refusal `device_exception` (`{code}`; 4–6 of a Modbus device: not served
 just then, try again); a failure of the link the transport's own text: its `silent` key when no frame came back from
 any family (every failure a timeout, garbled or implausible: `no_modbus_serial`, `no_modbus_tcp`,
-`no_modbus_collector`, `no_reply_serial_stream`), else its `diagnoses` key for the error (each transport's module lists
-them: `transports/ha_modbus.py`, `transports/serial_stream.py`, `transports/collector/`), else the shared
+`no_modbus_collector`, `no_reply_serial_stream`, `no_reply_usb_hid`), else its `diagnoses` key for the error (each
+transport's module lists them: `transports/ha_modbus.py`, `transports/serial_stream.py`, `transports/usb_hid.py`,
+`transports/collector/`), else the shared
 `link_settings_conflict` or `unknown`. An
 unusable typed address (a host, or a `socket://` typed into the serial port) is `invalid_address` on the
 transport's address field.
@@ -1675,7 +1740,8 @@ issue form all ask for the same.
 ### 10.2 Reconfigure
 
 The same forms and probe as setup, prefilled from `entry.data` through `Link.form_values` (the nested `link`
-section and the parity slugs). The entry stays loaded during the probe; another serial aborts with
+section and the parity slugs); a searching transport's address field is the list without options, showing the
+stored value, since Reconfigure never searches. The entry stays loaded during the probe; another serial aborts with
 `different_inverter`; success is `async_update_reload_and_abort(entry, data_updates=…)`, which merges into
 `entry.data` and reloads.
 
@@ -1704,7 +1770,8 @@ holds numbers and codes only (`writes_today`, `daily_limit`, `locks`, `age_s`, `
 
 **`entry.data`** (`unique_id` = the serial): `transport`; the link's fields by their attribute names (serial and the
 text cable: `port`, `baudrate`, `bytesize` 7 or 8, `parity` N/E/O, `stopbits`; TCP kinds: `host`, `tcp_port`; the
-collector: `tcp_port`, `host`; every kind but the text cable: `device_id`); `family_id`,
+collector: `tcp_port`, `host`; USB HID: `port`; every kind but the text cable and USB HID: `device_id`);
+`family_id`,
 `profile_id` (null for an entry added for diagnostics); `identity` (the identity fields read at creation); `has_pv`.
 
 **`entry.options`** (every key stored at creation; `options.effective` clamps out-of-range values without
@@ -1811,10 +1878,10 @@ a runtime the file carries the entry and the stored identity, with no I/O.
 | `raw` | `DeviceShell.async_raw_dump()`: a fresh read of every identity block, block and probe block (§3.8), each reply as it came (a register block's words, a text block's fields) and each refusal as `exception_NN`; a `PortError` becomes `raw: null` and `read_error` |
 | `raw_failed` | only when a block got neither a reply nor a refusal (a `SILENT` failure: a timeout, garbled bytes): `{block: "<link error>"}`, the block left out of `raw`; the glue adds it, since `dump_entry` labels a refusal only |
 
-**One redaction policy** (`core.diagnostics.redact`, also used by `tools/scrub.py`): a serial anywhere shows `…`
-plus its last 4 characters, and the serial's block of a raw dump is blanked whole; `host` is `**REDACTED**`; `port` keeps
-a `/dev/ttyXXn` name, keeps the first 12 and last 6 characters of a `/dev/serial/` link, and hides a URL after its
-scheme; `user_id` is dropped. Redacting twice changes nothing.
+**One redaction policy** (`core.diagnostics.redact`, also used by `tools/scrub.py`): a serial anywhere shows `…` plus
+its last 4 characters, and the serial's block of a raw dump is blanked whole; `host` is `**REDACTED**`; `port` keeps a
+`/dev/ttyXXn` name, keeps the first 12 and last 6 characters of a `/dev/serial/` link, hides a URL after its scheme, and
+hides anything else whole (a `/dev/hidrawN` node too); `user_id` is dropped. Redacting twice changes nothing.
 
 ## 14. Packaging and CI
 
@@ -1848,9 +1915,9 @@ scheme; `user_id` is dropped. Redacting twice changes nothing.
 | `tests/contracts` | the contract modules, the checker and its mutants, the machine tables | Python ≥ 3.13 |
 | `tests/static` | §2.3 | the same; `test_ha_api.py` needs `HA_SRC_ROOT` |
 | `tests/core` | every pure module: walks, witnesses, the schedule simulation, translations, profiles, and the Voltronic frames and values (`test_voltronic_frames.py`: the CRC and its escape, the exact request and setter bytes, framing and decoding; `test_voltronic_values.py`: the block, every location kind and its grammar, the setters, the engines' rules, real units' replies) | the same |
-| `tests/shell` | the shell over `MockModbusUnit`, a scripted port and a fake clock; the text cable over an in-memory line (`test_serial_stream.py`, serialx's open patched) and the transports' shared pieces (`test_transport_common.py`) | modbus-connection, serialx |
+| `tests/shell` | the shell over `MockModbusUnit`, a scripted port and a fake clock; the text cable over an in-memory line (`test_serial_stream.py`, serialx's open patched), the inverter's own USB port over a socket pair whose messages are reports and a stand-in hidraw class (`test_usb_hid.py`: the exact reports, the padding, a failing node, a late send, the search and the renumbering rule) and the transports' shared pieces (`test_transport_common.py`) | modbus-connection, serialx |
 | `tests/wire` | byte links on the loopback: Modbus RTU frames over TCP to the simulator built from a fixture and its oracle; the collector against a fake collector that passes requests to a Modbus or a text inverter (`test_collector.py`, the text tunnels among them); the text cable through serialx itself, over a TCP converter and, on Linux where a pty can be locked, a pty pair (`test_serial_stream.py`: the probe in probe order and a write read back on the shipped models; the two pty tests skip elsewhere); and an in-order slave on a virtual clock: the sequencing measurements, named K05 in their files (`test_k05_sequence.py`, `k05_slave.py`, `RESULTS.md`), which give the same outcome on an idle and on a loaded machine (`python -m tests.wire.test_k05_sequence --k05-report` reproduces `tests/wire/RESULTS.md`) | pymodbus, modbus-connection, serialx |
-| `tests/glue` | the glue on the local Home Assistant stand-in (below): the runtime and flow scenario tables (on the text cable: a PI30 unit, a PI18 unit after the PI30 family, a Modbus unit on the text entry, a Reconfigure next to a text entry), and the stand-in's own kernel tests | probatio |
+| `tests/glue` | the glue on the local Home Assistant stand-in (below): the runtime and flow scenario tables (on the text cable: a PI30 unit, a PI18 unit after the PI30 family, a Modbus unit on the text entry, a Reconfigure next to a text entry; on the inverter's own USB port: a PI30 unit, the list with what the search found and with nothing, a Reconfigure without a search), and the stand-in's own kernel tests | probatio |
 | `tests/integration`, `tests/conformance` | end to end, and the conformance kit over every shipped profile | the same |
 | `tests/tools` | the release tools | the same |
 | `tests/ha` | the same scenario tables on real Home Assistant | Python ≥ 3.14.2, pytest-homeassistant (CI) |
@@ -1904,8 +1971,10 @@ run with the key (`PRIVATE_STRINGS_KEY`, as hex) or the list (`PRIVATE_STRINGS_F
 that does not match the digests, so a wrong CI secret cannot pass blind. Its two self-tests need the list.
 Without either, its four tests skip, and with the one of `test_ha_api.py` these are the five skips a contributor
 sees. Where a pty cannot be locked (on another system than Linux, or under a security profile that refuses `flock`
-on a device, as some containers do), the two pty tests of `tests/wire/test_serial_stream.py` skip as well. If a pytest
-plugin installed in your environment breaks collection, disable it with `PYTEST_ADDOPTS="-p no:<plugin>"`.
+on a device, as some containers do), the two pty tests of `tests/wire/test_serial_stream.py` skip as well, and
+where socket pairs cannot keep message bounds (AF_UNIX SOCK_SEQPACKET, which Linux has), so do the tests of
+`tests/shell/test_usb_hid.py`, whose stand-in hidraw node is such a pair. If a pytest plugin installed in your
+environment breaks collection, disable it with `PYTEST_ADDOPTS="-p no:<plugin>"`.
 
 ### 15.3 Tools
 

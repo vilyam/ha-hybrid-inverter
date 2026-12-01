@@ -59,5 +59,16 @@ Voltronic PI30 and PI18 (engines/voltronic/, profiles/families/pi30_v1.json, pi1
   No code or text of these projects is included apart from the test responses named above; the CRC is Python's
   binascii.crc_hqx plus the escape the protocol documents give.
 
+The inverter's own USB port (transports/usb_hid.py)
+  - jblance/mpp-solar, https://github.com/jblance/mpp-solar, licensed under the MIT License: facts only (how its
+    hidraw I/O sends a frame to the inverter's USB HID port, in 8-byte chunks padded with 0x00, and reads the reply up
+    to its CR).
+  - gch1p/inverter-tools, https://github.com/gch1p/inverter-tools, licensed under the BSD 3-Clause License: facts
+    only (the USB IDs 0665:5161 of the port and its 8-byte HID reports).
+  - The hidraw driver of the Linux kernel and its documentation (Documentation/hid/hidraw.rst), licensed under the
+    GNU General Public License v2: facts only (the report number 0 that a device without numbered reports takes and
+    hidraw strips, and the read that fails with EIO after an unplug).
+  No code or text of these sources is included.
+
 The brand icons are drawn by tools/gen_brand_icons.py; they contain no vendor logo. Product and brand names are
 used only to identify the inverters a profile describes; this project is not affiliated with any manufacturer.

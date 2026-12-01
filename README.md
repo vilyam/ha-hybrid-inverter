@@ -92,6 +92,7 @@ CVTE 3KU and your inverter is another make, do not trust its values, and report 
 |---|---|---|
 | Cable, Modbus (COM or USB port) | SMG-II and CVTE 3KU: a USB-RS232, RS485 or 3.3 V TTL adapter, a built-in serial port, or an ESPHome serial proxy that Home Assistant lists | port; collapsed «Link settings»: speed, Modbus address (1–247), data bits, parity, stop bits |
 | Cable, PI30 or PI18 text protocol | Voltronic: a USB-RS232 adapter or a built-in serial port on the inverter's RS232 port, an ESPHome serial proxy, or a network converter by URL | port, or a URL (`socket://host:port`, `rfc2217://host:port`, `esphome://…`); collapsed «Link settings»: speed, data bits, parity, stop bits (2400 8N1) |
+| USB cable to the inverter's own USB port (HID), text protocol (PI30/PI18; beta) | Voltronic: a plain USB cable from the inverter's own USB socket, a USB HID device (ID 0665:5161), to the Linux computer that runs Home Assistant | the device, `/dev/hidrawN` (the setup lists the ones it finds); no link settings |
 | Network converter (transparent mode) | Modbus RTU over a TCP socket | host (a name such as `converter.local` survives a router restart), TCP port (8899); address (1–247) |
 | Modbus TCP gateway | Modbus TCP to RTU | host, TCP port (502); address (1–255; 0, the broadcast address, is refused) |
 | Vendor Wi-Fi collector (SmartESS, EyeBond; beta) | a SmartESS / EyeBond collector in the inverter, which dials Home Assistant: SMG-II, and PI30 and PI18 as a beta | listener port (8899), the collector's IPv4 address (a setup search offers it); address (1–247) |
@@ -107,7 +108,9 @@ CVTE 3KU and your inverter is another make, do not trust its values, and report 
 - The Modbus cable's port is Home Assistant's shared Modbus connection, so this integration cannot share it with a
   `modbus:` hub in `configuration.yaml` or another program that opens the same device: the setup then says the port
   is busy. The text cable opens its port itself when the first request goes out, so an inverter that is off never
-  fails the setup; an entry and its Reconfigure share the open port, and any other program on it makes it busy.
+  fails the setup; an entry and its Reconfigure share the open port, and any other program on it makes it busy. The
+  inverter's own USB port opens the same way, but Linux refuses no other program that opens it: see
+  [Hardware](#hardware).
 
 ## Safety notice
 
@@ -175,7 +178,7 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
   at 9600 baud then echoes what you type.
 - RS232 at 9600 baud is comfortable up to about 15 m.
 
-### Voltronic PI30 and PI18 (RJ45 monitoring port; not yet verified on hardware by this project)
+### Voltronic PI30 and PI18 (RJ45 monitoring port or USB port; not yet verified on hardware by this project)
 
 These inverters talk RS232 on an RJ45 monitoring port at 2400 baud, 8N1, the defaults of the text cable's form. The
 published pinout, which this project has not checked on a unit:
@@ -189,8 +192,29 @@ published pinout, which this project has not checked on a unit:
 
 - The three-wire cable of the SMG-II part fits these pins: it leaves pins 4 and 7 unconnected.
 - Swapped TX and RX are the most common first failure; the setup then finds no PI30 or PI18 answer.
-- The inverter's own USB socket is a USB HID device (ID 0665:5161), not a serial port, and the text cable cannot open
-  it: use the RJ45 port with an RS232 adapter.
+
+#### The inverter's own USB port (beta)
+
+Many of these inverters also have a USB socket. It is a USB HID device (ID 0665:5161), not a serial port, so the text
+cable cannot open it: connect it with a plain USB cable to the computer that runs Home Assistant and choose «USB cable
+to the inverter's own USB port (HID), text protocol (PI30/PI18; beta)». It needs no adapter and no link settings: the
+device itself drives the inverter's serial line.
+
+- **Beta:** this way in is not yet verified on hardware by this project; how the device carries the protocol comes
+  from other projects that read it (mpp-solar, inverter-tools).
+- **Linux only.** The device is `/dev/hidrawN`; Home Assistant's port list does not show it, so the setup lists the
+  devices of this kind it finds, and takes a path typed in too.
+- **Home Assistant OS** lets Home Assistant open the device without any setup when the inverter was plugged in before
+  Home Assistant started. A device plugged in later may be refused («No access to the port») until Home Assistant
+  restarts.
+- **In a container**, pass the device through under its own name (for example `--device /dev/hidraw0`).
+- **Renumbering.** The number can change at a reboot or a replug. While only one such device is attached, the
+  integration follows it. With several, it keeps the number: if two inverters swapped numbers, the repair says that
+  another inverter is on this connection, and if the number went to another device, that the port is gone; choose
+  «Reconfigure» and pick the device again.
+- **No exclusive open.** Linux opens the device for every program that asks and gives each one every answer, so the
+  integration cannot keep others out: run no other program on it (mpp-solar, a vendor tool), or its requests and ours
+  mix up the replies.
 
 ### CVTE 3KU family (experimental)
 
@@ -269,12 +293,14 @@ time. Install «Hybrid Inverter (Local)»; updates later appear as update entiti
 
 1. Settings → Devices & services → Add integration → **Hybrid Inverter (Local)** (or the setup button above).
 2. Choose how the inverter is connected, then the port or the host: «Cable, Modbus» for SMG-II and CVTE 3KU,
-   «Cable, PI30 or PI18 text protocol» for a Voltronic inverter. Change the link settings only if your inverter is
-   set up differently from the defaults: 9600 8N1 and address 1 on Modbus, 2400 8N1 on the text cable.
+   «Cable, PI30 or PI18 text protocol» for a Voltronic inverter, or «USB cable to the inverter's own USB port (HID)…»
+   for a Voltronic inverter's USB socket (beta; the list holds the devices found). Change the link settings only if
+   your inverter is set up differently from the defaults: 9600 8N1 and address 1 on Modbus, 2400 8N1 on the text
+   cable.
 3. The integration looks for the inverter and **only reads**: on Modbus (function 03) the identity registers of each
-   known register map in turn (SMG-II first, then CVTE 3KU), on the text cable the identity queries of PI30, then of
-   PI18, and behind the collector SMG-II first, then PI30 and PI18, until one answers with a valid identity. If
-   nothing answers, the message says what to check ([Troubleshooting](#troubleshooting)).
+   known register map in turn (SMG-II first, then CVTE 3KU), on the text cable and the inverter's USB port the
+   identity queries of PI30, then of PI18, and behind the collector SMG-II first, then PI30 and PI18, until one answers
+   with a valid identity. If nothing answers, the message says what to check ([Troubleshooting](#troubleshooting)).
 4. The confirmation shows the model, its model code, map variant, serial number (masked), rated power, profile and
    connection, and the support level. «Solar panels connected» is ticked; untick it if no panels are connected:
    the PV sensors then start disabled and the weak-sun warning muted.
@@ -287,10 +313,11 @@ An inverter that was found but is not supported can be added for diagnostics onl
 supported yet» → «Add for diagnostics only»). That entry has just the link sensor; its purpose is the diagnostics
 download for the developers.
 
-**Reconfigure** (⋮ on the entry) changes the transport, port, host or address with the same forms and the same
-search. The entry keeps working until the new connection is confirmed. A different inverter on the new connection
-is refused: add it as a new entry. The line settings of a port in use cannot be changed this way (see
-[Known limitations](#known-limitations)).
+**Reconfigure** (⋮ on the entry) changes the transport, port, host or address with the same forms. It never searches,
+which would disturb the running entry, so the lists of the collector's address and of the inverter's USB device offer
+nothing there: they show the stored one, and take another typed in. The entry keeps working until the new connection is
+confirmed. A different inverter on the new connection is refused: add it as a new entry. The line settings of a port in
+use cannot be changed this way (see [Known limitations](#known-limitations)).
 
 ## Options, actions and consent
 
@@ -515,13 +542,14 @@ lacks.
 |---|---|
 | The inverter sent no Modbus frame at all | Check the cable against [Hardware](#hardware) (pin 4 never), the speed and the address; some inverters answer only with DTR/RTS asserted. If everything is right, the inverter probably speaks a text protocol such as PI30 or PI18: choose «Cable, PI30 or PI18 text protocol» (for a transparent converter, its `socket://` URL there). If that finds nothing either, [send us the details](#is-your-inverter-not-supported-yet). |
 | The inverter sent no PI30 or PI18 answer at all | Check the RS232 cable to the monitoring port (TX and RX swapped is the usual fault) and the speed (2400 8N1); for a `socket://` converter, the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. A Modbus inverter belongs on «Cable, Modbus». |
-| There is no such port | Choose a port from the list, or check that the USB adapter is plugged in. |
+| The inverter sent no PI30 or PI18 answer at all through its USB port | Check that the cable goes to the inverter's own USB socket and that the device is the inverter's (ID 0665:5161); stop any other program that uses the device. The RS232 monitoring port, on «Cable, PI30 or PI18 text protocol», is the other way in. |
+| There is no such port | Choose a port from the list, or check that the USB adapter, or the inverter's own USB cable, is plugged in. |
 | The port is busy | Another integration, an app, or a `modbus:` entry in `configuration.yaml` holds the port; free it. |
-| No access to the port | The operating system refuses the device; check its permissions. |
+| No access to the port | The operating system refuses the device; check its permissions. A device plugged in after Home Assistant started (the inverter's own USB port on Home Assistant OS) may need a restart of Home Assistant. |
 | The port is already in use with other link settings | Another entry uses this port with another speed or frame format; use the same, or delete the entries on that port first. |
 | The port could not be opened / could not connect to host:port | Check the adapter, or the converter's power, network address and port; a converter URL on the text cable must accept a connection (most serve one client at a time). |
 | The port opened, but the inverter stopped answering | Check the cable, the speed and, on Modbus, the address; for a converter, its transparent mode. |
-| The answer is garbled | Another speed, RS232 and RS485 mixed up, the wrong converter mode (Modbus TCP versus transparent), or on the text cable a cable that sends back what it receives. |
+| The answer is garbled | Another speed, RS232 and RS485 mixed up, the wrong converter mode (Modbus TCP versus transparent), on the text cable a cable that sends back what it receives, or on the inverter's own USB port another program that uses the device. |
 | The device answered with Modbus error N | Codes 4–6: the inverter could not serve the request just then (a failure, a long operation or busy); try again in a minute. Another code: probably a model this version does not support, or the wrong address. |
 | The inverter answered, but not with an identity this version knows | Check the link first. If it is fine, the model is probably not supported yet ([send us the details](#is-your-inverter-not-supported-yet)), or the inverter has no serial number programmed. |
 | The address could not be read | Type a converter address as `socket://name:port`. |
@@ -573,6 +601,11 @@ raw read shows the block that holds the serial number as `**REDACTED**`. Debug l
   inverter is untested, the collector protocol's own bytes reach the inverter ahead of its first query, which a unit
   that keeps bytes until a line end may refuse or ignore, and PI18 replies that come 8–11 s late through a collector
   time out.
+- **The inverter's own USB port is a beta within the beta:** not yet verified on hardware; Linux only; on Home
+  Assistant OS a device plugged in after Home Assistant started may need a restart; in a container the device must
+  be passed through; a renumbered device is followed only while one such device is attached; and Linux gives the
+  integration no hold of its own on the device, so another program on it mixes up the replies
+  ([Hardware](#hardware)).
 - **UPS-window brownouts** read as «absent» ([Grid and outages](#grid-and-outages)).
 - **The vendor's Wi-Fi collector is beta:** the SmartESS app gets no data while Home Assistant holds the collector,
   and neither of its protocols is yet verified on hardware by this project.
@@ -681,7 +714,7 @@ want from it.
   collector (`MultiMote/esphome-anenji-4200`), is the do-it-yourself way.
 - **Voltronic PI30 and PI18.** `astraliens/home-assistant-inverter-xpert-king`, a HACS integration, reads and writes
   PI30 units of the Axpert King family through an RS232-to-TCP gateway; `ArnyminerZ/ha-axpert-inverter` reads PI30
-  and sets the AC input range through the inverter's own USB port, which this integration does not open yet;
+  and sets the AC input range through the inverter's own USB port;
   **mpp-solar** (`jblance/mpp-solar`), the library with the largest command table for these protocols, runs beside
   Home Assistant and publishes through MQTT; ESPHome's own `pipsolar` component and **esphome-pipsolar**
   (`syssi/esphome-pipsolar`, PI30 and PI18) run on an ESP board at the inverter.
@@ -690,13 +723,14 @@ want from it.
   plugins for many vendors and a large community. It adds vendors as Python plugins; this integration adds them as
   data.
 
-**Pick this integration** when you want Home Assistant itself to talk to the inverter, with no extra board, MQTT
-broker or cloud in between: a cable to the computer that runs Home Assistant, a network converter, an ESPHome serial
-proxy, or the stock collector (beta). It writes only behind consent, reads each write back, and locks a setting after
-a failed write; it is made for blackouts (grid events, energy counters that cope with gaps) and speaks English and
-Ukrainian. On Modbus it has no Modbus library of its own: it uses Home Assistant's shared Modbus connection, so other
-integrations built on that connection can share a port or a gateway with it. RS232 itself is not the point: Modbus
-RTU over RS232 or RS485, through a built-in port or a USB adapter, is the same protocol to the software.
+**Pick this integration** when you want Home Assistant itself to talk to the inverter, with no extra board, MQTT broker
+or cloud in between: a cable to the computer that runs Home Assistant (to a Voltronic inverter's own USB port too,
+beta), a network converter, an ESPHome serial proxy, or the stock collector (beta). It writes only behind consent, reads
+each write back, and locks a setting after a failed write; it is made for blackouts (grid events, energy counters that
+cope with gaps) and speaks English and Ukrainian. On Modbus it has no Modbus library of its own: it uses Home
+Assistant's shared Modbus connection, so other integrations built on that connection can share a port or a gateway with
+it. RS232 itself is not the point: Modbus RTU over RS232 or RS485, through a built-in port or a USB adapter, is the same
+protocol to the software.
 
 ## Licence and attributions
 

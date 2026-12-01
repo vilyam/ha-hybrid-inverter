@@ -6,6 +6,6 @@ from custom_components.hybrid_inverter.core.diagnostics import private_fields
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 
 ENGINES, TRANSPORTS = EXTENSIONS.engines, EXTENSIONS.transports
-SERIAL, SERIAL_STREAM, RTU_OVER_TCP, MODBUS_TCP, COLLECTOR = (
-    TRANSPORTS[kind] for kind in ("serial", "serial_stream", "rtu_over_tcp", "modbus_tcp", "collector"))
+SERIAL, SERIAL_STREAM, USB_HID, RTU_OVER_TCP, MODBUS_TCP, COLLECTOR = (
+    TRANSPORTS[kind] for kind in ("serial", "serial_stream", "usb_hid", "rtu_over_tcp", "modbus_tcp", "collector"))
 PRIVATE = private_fields(TRANSPORTS.values())

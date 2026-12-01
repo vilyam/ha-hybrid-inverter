@@ -10,12 +10,14 @@
       "cannot_connect_serial": "The port could not be opened.",
       "cannot_connect_serial_stream": "The port could not be opened. For a URL, check the converter's address and that it accepts a connection.",
       "cannot_connect_tcp": "Could not connect to {host}:{tcp_port}.",
+      "cannot_connect_usb_hid": "The device could not be opened, or it went away: check the USB cable and that the inverter is on.",
       "collector_port_busy": "Port {tcp_port} is in use on Home Assistant, or not allowed: choose another listener port.",
       "device_exception": "The device refused the request with error code {code}. On a Modbus device, codes 4–6 mean the inverter could not serve it just then (a failure, a long operation or busy): try again in a minute. Otherwise this model is probably not supported, or the address is wrong.",
       "garbled_collector": "The collector's answers are garbled; it may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
       "garbled_serial_stream": "The answer is garbled: another speed than {baudrate}, or the cable sends back what it receives.",
       "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
+      "garbled_usb_hid": "The answer is garbled: another program may be using this device at the same time, or the device is not the inverter's USB port.",
       "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another data format. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
       "invalid_address": "The address could not be read. Example: {example_url}.",
       "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
@@ -23,11 +25,13 @@
       "no_answer_serial": "The port opened, but the inverter stopped answering. Check the cable, the speed {baudrate} and the address {device_id}.",
       "no_answer_serial_stream": "The port opened, but the inverter stopped answering. Check the cable and the speed {baudrate}.",
       "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
+      "no_answer_usb_hid": "The device opened, but the inverter stopped answering. Check the USB cable and that the inverter is on.",
       "no_modbus_collector": "The collector dialled in, but the inverter behind it never answered. Check the address {device_id} and that the collector sits firmly in the inverter; if it still fails, the collector may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30 or PI18: choose “Cable, PI30 or PI18 text protocol” in the menu instead. If that finds no inverter either, send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30 or PI18: for a transparent converter, choose “Cable, PI30 or PI18 text protocol” in the menu and enter the converter as a `socket://` URL. If that finds no inverter either, send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "no_reply_serial_stream": "The inverter sent no PI30 or PI18 answer at all. Check the RS232 cable to the monitoring port and the speed {baudrate} (both protocols use 2400 8N1); for a `socket://` converter, check the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. An inverter that speaks Modbus belongs on the Modbus cable entry instead.",
-      "port_access": "No access to the port.",
+      "no_reply_usb_hid": "The inverter sent no PI30 or PI18 answer at all through its USB port. Check that the cable goes to the inverter's own USB socket, that the device is the inverter's (USB ID 0665:5161) and that the inverter is on, and stop any other program that uses this device. The other way in is the RS232 monitoring port, on the text cable entry.",
+      "port_access": "No access to the port. A device plugged in after Home Assistant started may need a restart of Home Assistant.",
       "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
       "port_missing": "There is no such port. Choose a port from the list or check the USB adapter.",
       "unknown": "Unknown error; details are in the log."
@@ -125,14 +129,16 @@
           "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
           "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
           "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
-          "serial_stream": "An RS232 cable to the inverter's monitoring port, through a USB adapter or a network converter: Voltronic inverters such as Axpert or MPP Solar and their rebrands."
+          "serial_stream": "An RS232 cable to the inverter's monitoring port, through a USB adapter or a network converter: Voltronic inverters such as Axpert or MPP Solar and their rebrands.",
+          "usb_hid": "A USB cable straight from the inverter's own USB socket to the Home Assistant computer (Linux): Voltronic inverters such as Axpert or MPP Solar and their rebrands. Not yet tested on hardware."
         },
         "menu_options": {
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)",
           "modbus_tcp": "Modbus TCP gateway",
           "rtu_over_tcp": "Network converter (transparent mode)",
           "serial": "Cable, Modbus (COM or USB port)",
-          "serial_stream": "Cable, PI30 or PI18 text protocol"
+          "serial_stream": "Cable, PI30 or PI18 text protocol",
+          "usb_hid": "USB cable to the inverter's own USB port (HID), text protocol (PI30/PI18; beta)"
         },
         "title": "Change the connection"
       },
@@ -225,6 +231,16 @@
         },
         "title": "This model is not supported yet"
       },
+      "usb_hid": {
+        "data": {
+          "port": "Device"
+        },
+        "data_description": {
+          "port": "A device the search found, or the path of one typed in (`/dev/hidrawN`)."
+        },
+        "description": "Choose the inverter's own USB port: a USB cable from the inverter's USB socket to this computer, not an RS232 adapter (that is the text cable entry). The list holds the devices of this kind found just now (USB ID 0665:5161); pick one, or type its path, such as {example_url}. In a container, pass the hidraw device through. The integration tries PI30 first, then PI18. This connection is beta: it has not met a real inverter in this project yet.",
+        "title": "USB cable, text protocol"
+      },
       "user": {
         "description": "This integration talks to the inverter directly, without a cloud. Choose how Home Assistant reaches it.",
         "menu_option_descriptions": {
@@ -232,14 +248,16 @@
           "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
           "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
           "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
-          "serial_stream": "An RS232 cable to the inverter's monitoring port, through a USB adapter or a network converter: Voltronic inverters such as Axpert or MPP Solar and their rebrands."
+          "serial_stream": "An RS232 cable to the inverter's monitoring port, through a USB adapter or a network converter: Voltronic inverters such as Axpert or MPP Solar and their rebrands.",
+          "usb_hid": "A USB cable straight from the inverter's own USB socket to the Home Assistant computer (Linux): Voltronic inverters such as Axpert or MPP Solar and their rebrands. Not yet tested on hardware."
         },
         "menu_options": {
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)",
           "modbus_tcp": "Modbus TCP gateway",
           "rtu_over_tcp": "Network converter (transparent mode)",
           "serial": "Cable, Modbus (COM or USB port)",
-          "serial_stream": "Cable, PI30 or PI18 text protocol"
+          "serial_stream": "Cable, PI30 or PI18 text protocol",
+          "usb_hid": "USB cable to the inverter's own USB port (HID), text protocol (PI30/PI18; beta)"
         },
         "title": "How is the inverter connected?"
       }

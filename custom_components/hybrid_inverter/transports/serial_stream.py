@@ -10,14 +10,15 @@ not in `open`, so an inverter that is off or a port that is busy never fails a s
 keeps the spacing and drops what the line holds, so a late reply never answers the next request. A timeout keeps the
 port; any other failure of the port closes it, and the next request opens a new link session. For this transport
 the carrier holds the link timeout (INV13). serialx is imported where a port is opened, so the transport's pure side
-loads without it, as the tools and the profile validation need.
+loads without it, as the tools and the profile validation need. The stream takes its opener injected, so the
+inverter's own USB port (`usb_hid.py`) is the same stream behind another opener (`stream_port`).
 """
 from __future__ import annotations
 
 import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from types import MappingProxyType
@@ -186,6 +187,22 @@ class StreamCarrier(Carrier):
         await self._stream.close()
 
 
+@asynccontextmanager
+async def stream_port[L: Link](kind: str, opener: Opener[L], link: L, engine: Engine, host: Host,
+                               timing: LinkTiming) -> AsyncGenerator[Port]:
+    """The port of the link's stream, held for the context and shared with every other holder of it: one stream per
+    transport kind and endpoint for the process, opened by `opener` at the first exchange. PortError CONFLICT when
+    another holder has another link (other line settings)."""
+    frames = engine.frames
+    assert frames is not None                    # V1: a family lists only transports that carry its engine
+    stream = host.shared(f"{kind}:{link.endpoint}", partial(SharedStream, opener))
+    stream.join(host.holder, link)
+    try:
+        yield CodecPort(StreamCarrier(stream, timing), frames, 0)      # neither text protocol has an address
+    finally:
+        await stream.async_leave(host.holder)
+
+
 class SerialStream(Connector[StreamLink]):
     """A cable to a COM or USB port of this host, or a converter or proxy that serialx reaches by URL, for an
     inverter that speaks a text protocol."""
@@ -214,15 +231,8 @@ class SerialStream(Connector[StreamLink]):
         port = await stable_port(link.port, host, self.address_field, self.diagnoses[LinkError.PORT_MISSING])
         return replace(link, port=port)
 
-    @asynccontextmanager
-    async def open(self, link: StreamLink, engine: Engine, host: Host, timing: LinkTiming) -> AsyncGenerator[Port]:
+    def open(self, link: StreamLink, engine: Engine, host: Host,
+             timing: LinkTiming) -> AbstractAsyncContextManager[Port]:
         """The port's stream, held for the context and shared with every other holder of it; it opens at the first
         exchange. PortError CONFLICT when another holder has other line settings."""
-        frames = engine.frames
-        assert frames is not None                    # V1: a family lists only transports that carry its engine
-        stream = host.shared(f"{self.kind}:{link.endpoint}", partial(SharedStream, open_serial))
-        stream.join(host.holder, link)
-        try:
-            yield CodecPort(StreamCarrier(stream, timing), frames, 0)      # neither text protocol has an address
-        finally:
-            await stream.async_leave(host.holder)
+        return stream_port(self.kind, open_serial, link, engine, host, timing)

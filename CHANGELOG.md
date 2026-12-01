@@ -4,11 +4,11 @@ All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a 
 
 ## [0.7.0] - 2026-12-01
 
-A beta update for Voltronic Power inverters: units that speak the PI30 or PI18 text protocol (Axpert, MPP Solar,
-EASUN and other rebrands) connect over a cable or a network converter, and behind the vendor's Wi-Fi collector. Both
-protocols are new and have not met a real inverter in this project yet: the setup only reads, every entry starts at
-«Monitor only», and every write is unverified and needs the expert level. Owners of such inverters are the testers
-this release needs: see the README, section
+A beta update for Voltronic Power inverters: units that speak the PI30 or PI18 text protocol (Axpert, MPP Solar, EASUN
+and other rebrands) connect over a cable, a network converter or their own USB port, and behind the vendor's Wi-Fi
+collector. Both protocols are new and have not met a real inverter in this project yet: the setup only reads, every
+entry starts at «Monitor only», and every write is unverified and needs the expert level. Owners of such inverters are
+the testers this release needs: see the README, section
 [Feedback wanted](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#feedback-wanted).
 
 ### Features
@@ -30,6 +30,12 @@ this release needs: see the README, section
   `esphome://`), 2400 8N1 by default. The setup tries PI30, then PI18. The port opens when the first request goes
   out, so an inverter that is off never fails the setup, and an entry and its Reconfigure share it; a Modbus entry
   or another program on the same port makes it busy.
+- **«USB cable to the inverter's own USB port (HID)» (beta).** A new connection in the setup menu, after the text
+  cable: a plain USB cable from a Voltronic inverter's own USB socket, a USB HID device (ID 0665:5161), to the Linux
+  computer that runs Home Assistant, with no adapter and no link settings. The setup lists the devices of this kind
+  it finds and tries PI30, then PI18; a device number that a reboot changes is followed while only one such device
+  is attached. Untested on hardware; on Home Assistant OS a device plugged in after Home Assistant started may need a
+  restart, and no other program may use the device at the same time.
 - **The vendor's Wi-Fi collector carries PI30 and PI18 (beta).** The tunnels other projects saw carrying the text
   protocols (device codes 258 and 2452) join the ones the integration tries, after the Modbus ones, and on an AT
   collector the first request drops what the line already holds. Untested: an AT collector («Wi-Fi Plug Pro») with
@@ -47,6 +53,10 @@ this release needs: see the README, section
   repairs, the locked-setting repair, the link's last error «Refused by the inverter» (was «Modbus error»), and the
   rejected-value message, which also says that the inverter may not offer the setting at all.
 - **The probe's progress** says that looking through the vendor's collector can take a few minutes.
+- **An address that a search fills** (the collector's address, the inverter's USB device) is a list that also takes
+  a typed one; it offers nothing when the search found nothing, and in Reconfigure, which never searches (the
+  collector's address was a text box then). «No access to the port» adds that a device plugged in after Home
+  Assistant started may need a restart.
 - **README:** who it is for, the supported inverters and how they connect come first; a Voltronic part under
   Hardware; the comparison with other projects moved down as «Other ways into Home Assistant», with the Voltronic
   projects and without the claim that no integration existed.
@@ -69,14 +79,16 @@ this release needs: see the README, section
   reports tells such a unit apart), the re-charge and re-discharge voltages (they depend on the battery class), PI30
   grid charge current (its digits differ by firmware) and a few more; their sensors still read.
 - The known limitations of the new protocols (REVO units, PI18 units that want requests without a CRC, the
-  collector) are in the README:
+  collector, the inverter's own USB port) are in the README:
   [Known limitations](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#known-limitations).
 
 ### Architecture
 
-- The engines `pi30` and `pi18` (`engines/voltronic/`) and the transport `serial_stream`
-  (`transports/serial_stream.py`) are new packages registered in `extensions.py`; their families and models are
-  data, and the core is unchanged. The shell's raw dump reads each block as a sequence of its own.
+- The engines `pi30` and `pi18` (`engines/voltronic/`) and the transports `serial_stream`
+  (`transports/serial_stream.py`) and `usb_hid` (`transports/usb_hid.py`, the same shared stream behind an opener of
+  its own) are new packages registered in `extensions.py`; their families and models are data, and the core is
+  unchanged. The shell's raw dump reads each block as a sequence of its own. A connector's `searches` flag makes the
+  setup form offer what its `discover` finds.
 
 ## [0.6.1] - 2026-11-30
 

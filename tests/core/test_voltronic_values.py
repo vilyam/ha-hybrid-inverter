@@ -1,5 +1,6 @@
 """The Voltronic values (DEVELOPING §4.3): the query block, the location kinds and their grammar, the setters, the
-engines' own rules, and what real units' replies read through locations the tests build.
+engines' own rules, and what real units' replies read through locations the tests build (PI18's PV power through the
+shipped family's own as well).
 
 The real replies are test responses of jblance/mpp-solar (https://github.com/jblance/mpp-solar, MIT License), each
 with the CRC it carries, or with the CRC computed here where the published copy has none or a damaged one. The mini
@@ -31,6 +32,7 @@ from custom_components.hybrid_inverter.engines.voltronic.locations import (NAK, 
                                                                            Field, Flag, Flags, Num, Query, QueryBlock,
                                                                            Setter, Sized, Sum, Text)
 from custom_components.hybrid_inverter.transports.collector import Collector
+from tests.support.fixtures import shipped_catalogue
 from tests.support.mini_profile import MINI_DOCUMENTS, MINI_PROFILE, MINI_REGISTERS, MINI_SERIAL
 from tests.support.schedule_sim import image_device
 
@@ -245,11 +247,16 @@ def test_a_text_reads_what_is_there_and_a_count_counts_any_reply() -> None:
 
 
 def test_the_pv_power_of_a_pi18_unit_is_its_two_trackers_in_one_reply() -> None:
-    """Fields 15-18 hold four distinct values, so only PV1 + PV2 (16 and 17) gives 830; a reply without a readable
+    """Fields 15-18 hold four distinct values, so only PV1 + PV2 (16 and 17) gives 830, through a location built here
+    and through the shipped family's own, whose PV channels each read their own field; a reply without a readable
     PV2 field gives none."""
     at, fields = _at(PI18, {"sum": ["GS", [16, 17]]}), ["0"] * 28
     fields[15:19] = ["011", "0520", "0310", "1941"]
     assert at.read(tuple(fields), 1.0) == 830
+    channels = shipped_catalogue().families["pi18_v1"].channels
+    assert {key: channels[key].at.read(tuple(fields), channels[key].scale)
+            for key in ("pv_power", "pv1_power", "pv2_power", "pv_voltage")} == {
+        "pv_power": 830, "pv1_power": 520, "pv2_power": 310, "pv_voltage": 1941}
     assert at.read(tuple(fields[:17]), 1.0) is None
     fields[17] = "-"
     assert at.read(tuple(fields), 1.0) is None

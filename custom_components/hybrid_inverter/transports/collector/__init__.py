@@ -61,6 +61,7 @@ class Collector(Connector[CollectorLink]):
         LinkError.PROTOCOL: "garbled_collector", LinkError.IMPLAUSIBLE: "garbled_collector"})
     silent = "no_modbus_collector"
     opening_s = CONNECT_WAIT_S                       # a request waits for the collector to dial in and be told apart
+    searches = True
     example = "192.168.1.50"
 
     def carries(self, engine: Engine) -> bool:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from ..core.transport import Link, Transport
 
@@ -57,6 +57,10 @@ class LinkRefused(Exception):
 class Connector[L: Link](Transport[L]):
     """A transport with its I/O side (DEVELOPING §2.4): every shipped transport subclasses it."""
 
+    # `discover` offers addresses, so a setup form shows its address field as a list of what it found that also takes
+    # a typed address, an empty one when it found nothing and in Reconfigure, which never searches (DEVELOPING §10.1)
+    searches: ClassVar[bool] = False
+
     @abstractmethod
     def open(self, link: L, engine: Engine, host: Host, timing: LinkTiming) -> AbstractAsyncContextManager[Port]:
         """The port to the device at `link` for `engine`'s requests, on the endpoint's link timing, held for the
@@ -67,6 +71,6 @@ class Connector[L: Link](Transport[L]):
         return link
 
     async def discover(self, host: Host, defaults: Mapping[str, Any]) -> tuple[str, ...]:
-        """The addresses of devices it finds on the network, offered on its setup form's address field; `defaults`,
-        the form's defaults, say where to look. None by default."""
+        """The addresses of devices it finds, on the network or on this host, offered on its setup form's address
+        field when it `searches`; `defaults`, the form's defaults, say where to look. None by default."""
         return ()

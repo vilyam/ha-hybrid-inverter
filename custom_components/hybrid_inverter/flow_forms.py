@@ -49,6 +49,7 @@ from .core.transport import SECTION, Field, Link, Transport
 from .core.types import Instant, LinkError, Platform, Risk
 from .extensions import EXTENSIONS
 from .shell.clock import SystemClock
+from .shell.connect import Connector
 from .shell.port import EndpointRecord, run_sequence
 
 _CATEGORIES = ("config", "entity", "exceptions", "issues", "options", "selector")
@@ -78,15 +79,16 @@ def _optional(name: str, suggested: Mapping[str, Any]) -> probatio.Optional:
 
 
 def _rendered(name: str, field: Field, values: Mapping[str, Any], defaults: Mapping[str, Any],
-              hints: Sequence[str] = ()) -> dict[Any, Any]:
-    """One field of a transport's form as a selector (DEVELOPING §10.1); a host field with `hints` (addresses found on
-    the network) offers them and still takes a typed one."""
+              hints: Sequence[str] | None = None) -> dict[Any, Any]:
+    """One field of a transport's form as a selector (DEVELOPING §10.1); the address field of a transport that
+    searches gets `hints`, the addresses its search found (none in Reconfigure, which never searches), as a list
+    that still takes a typed one."""
     key = _optional(name, values) if field.optional else _required(name, values, defaults.get(name))
-    if field.kind == "serial_port":
-        return {key: SerialPortSelector()}
-    if field.kind == "host" and hints:
+    if hints is not None:
         return {key: SelectSelector(SelectSelectorConfig(options=list(hints), custom_value=True,
                                                          mode=SelectSelectorMode.DROPDOWN))}
+    if field.kind == "serial_port":
+        return {key: SerialPortSelector()}
     if field.kind == "host":
         return {key: TextSelector()}
     if field.kind == "choice":
@@ -95,11 +97,12 @@ def _rendered(name: str, field: Field, values: Mapping[str, Any], defaults: Mapp
     return {key: _integer(field.low, field.high)}
 
 
-def transport_schema(transport: Transport[Any], suggested: Mapping[str, Any] | None,
+def transport_schema(transport: Connector[Any], suggested: Mapping[str, Any] | None,
                      defaults: Mapping[str, Any], hints: Sequence[str] = ()) -> probatio.Schema:
     """The form of one transport, prefilled with `suggested` (form values), else with `defaults` (the fields its
     families agree on, `Transport.defaults`); its section fields in a collapsed `link` section. `hints`, the addresses
-    a search found, are offered on its address field, and a single one is that field's default."""
+    a search found, are offered on the address field of a transport that searches, and a single one is that field's
+    default."""
     values = dict(suggested or {})
     inside = values.get(SECTION) or {}
     address = transport.address_field
@@ -111,7 +114,8 @@ def transport_schema(transport: Transport[Any], suggested: Mapping[str, Any] | N
         if field.section:
             section_fields.update(_rendered(name, field, inside, defaults))
         else:
-            shown.update(_rendered(name, field, values, defaults, hints if name == address else ()))
+            offered = hints if transport.searches and name == address else None
+            shown.update(_rendered(name, field, values, defaults, offered))
     if section_fields:
         shown[probatio.Required(SECTION)] = section(probatio.Schema(section_fields), {"collapsed": True})
     return probatio.Schema(shown)

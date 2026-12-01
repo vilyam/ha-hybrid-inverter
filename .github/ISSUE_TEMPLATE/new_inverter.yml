@@ -37,6 +37,7 @@ body:
       options:
         - Cable, Modbus (COM or USB port)
         - Cable, PI30 or PI18 text protocol
+        - USB cable to the inverter's own USB port (HID), text protocol (PI30/PI18; beta)
         - Network converter (transparent mode)
         - Modbus TCP gateway
         - Vendor Wi-Fi collector (SmartESS, EyeBond; beta)

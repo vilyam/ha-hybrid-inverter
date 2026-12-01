@@ -40,8 +40,9 @@ python -m venv .venv && .venv/bin/pip install -r tests/requirements-core.txt
 Five skips are expected: one test of `tests/static/test_ha_api.py` needs a Home Assistant source tree (DEVELOPING
 §15.2 shows how to fetch one and set `HA_SRC_ROOT`), and the four tests of the private-string scan need the
 maintainers' private list (two of them also run with its key, in their CI). Where a pty cannot be locked (not Linux,
-or a container that refuses it), the two pty tests of `tests/wire/test_serial_stream.py` skip too. `tests/ha` runs on
-real Home Assistant in CI.
+or a container that refuses it), the two pty tests of `tests/wire/test_serial_stream.py` skip too, and where socket
+pairs cannot keep message bounds (some systems other than Linux), so do the tests of `tests/shell/test_usb_hid.py`.
+`tests/ha` runs on real Home Assistant in CI.
 
 ### Rules the checks enforce
 

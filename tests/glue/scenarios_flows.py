@@ -6,10 +6,11 @@ must start where the flow is and land on its edge's target; `SCENARIOS` names th
 tests check that the table covers every edge. The inverter is a register fixture behind an in-memory shared Modbus
 connection (`FakeModbus`, patched into `ha_port` by dotted path), whose request log shows what the probe read and
 that it wrote nothing; or a text fixture's unit behind serialx's open, patched with an in-memory line on the host's
-ports, so the text cable runs its real shared stream and the line's log shows every request. The probe's clock does
-not wait out quiet gaps (the gap is still set, and R-SEQ itself is the shell's tested rule), and a text unit that
-leaves a request unanswered times out at once, so a failing probe takes no real seconds. A bench gives what differs
-between the kernel and Home Assistant: the instance, entries with a seeded Store, and the repairs manager.
+ports, so the text cable runs its real shared stream and the line's log shows every request (the inverter's own USB
+port opens the same line in place of its hidraw node, and its search finds the host's `hid` nodes). The probe's
+clock does not wait out quiet gaps (the gap is still set, and R-SEQ itself is the shell's tested rule), and a text
+unit that leaves a request unanswered times out at once, so a failing probe takes no real seconds. A bench gives what
+differs between the kernel and Home Assistant: the instance, entries with a seeded Store, and the repairs manager.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusE
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
 from custom_components.hybrid_inverter.core.transport import Link
-from tests.support.transports import COLLECTOR, ENGINES, MODBUS_TCP, RTU_OVER_TCP, SERIAL, SERIAL_STREAM
+from tests.support.transports import COLLECTOR, ENGINES, MODBUS_TCP, RTU_OVER_TCP, SERIAL, SERIAL_STREAM, USB_HID
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter import config_flow, flow_forms, ha_port
 from custom_components.hybrid_inverter.const import DOMAIN
@@ -70,12 +71,14 @@ from custom_components.hybrid_inverter.shell.catalogue_files import read_profile
 from custom_components.hybrid_inverter.shell.clock import SystemClock
 from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.transports.collector import Collector, CollectorLink
+from custom_components.hybrid_inverter.transports import usb_hid
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
+from custom_components.hybrid_inverter.transports.usb_hid import UsbHid
 from tests.support.builders import fixture_replies, make_state
 from tests.support.fixtures import identity_of
 from tests.support.links import (COLLECTOR_HOST, collector_link, modbus_tcp_link, rtu_over_tcp_link,
-                                 serial_link, serial_stream_link)
-from tests.support.text_inverter import Serialx, TextInverter
+                                 serial_link, serial_stream_link, usb_hid_link)
+from tests.support.text_inverter import Line, Serialx, TextInverter
 from custom_components.hybrid_inverter.core.types import LinkTiming
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,13 +88,14 @@ PORT = "/dev/ttyUSB3"                                   # present on the bench, 
 BY_ID = "/dev/serial/by-id/usb-Example_USB_Serial_0003-if00-port0"
 OTHER_PORT = "/dev/ttyUSB4"                             # present, without an alias
 MISSING_PORT = "/dev/ttyUSB9"
+HIDRAW, OTHER_HIDRAW = "/dev/hidraw0", "/dev/hidraw1"   # inverters' own USB ports, present on the bench
 GATEWAY = "converter.local"
 LOCKED = "output_source_priority"                       # Model 2: a verified setting with LCD program 01
 CLOSED = "closed"                                       # what a walk observes once the dialog is closed
 FLOW_MACHINES: tuple[Machine, ...] = (tables.CONFIG_FLOW, tables.RECONFIGURE_FLOW, tables.OPTIONS_FLOW,
                                       tables.REPAIR_FLOW)
 SMG, CVTE = "smg_classic_v1", "cvte_3ku_v1"
-MENU = ["serial", "serial_stream", "rtu_over_tcp", "modbus_tcp", "collector"]   # the transport menu, in its order
+MENU = ["serial", "serial_stream", "usb_hid", "rtu_over_tcp", "modbus_tcp", "collector"]   # the menu, in its order
 _SMG_FIRST_BLOCK = 171                                  # the SMG identity block a "late" failure lets answer
 PACKAGE_LOGGER = "custom_components.hybrid_inverter"
 MISSING_LABEL = "—"                                     # what the flow texts show for a path our files lack
@@ -208,12 +212,15 @@ def _no_text() -> Serialx:
 @dataclass
 class Ports:
     """The host's serial ports: which local paths exist, their by-id aliases, every presence check, and the text unit
-    serialx's patched open reaches on them, with each line it opened."""
+    serialx's patched open reaches on them, with each line it opened; the inverter nodes a USB HID search finds
+    (`hid`), and each search."""
 
     present: set[str]
     aliases: dict[str, str]
     checked: list[str]
     serialx: Serialx = field(default_factory=_no_text)
+    hid: tuple[str, ...] = ()
+    hid_searches: int = 0
 
     async def present_now(self, hass: Any, path: str) -> bool:
         """`ha_port.async_port_present`."""
@@ -223,6 +230,15 @@ class Ports:
     async def canonical(self, hass: Any, path: str) -> str:
         """`ha_port.async_canonical_port`."""
         return self.aliases.get(path, path)
+
+    async def hid_discover(self, host: Any, defaults: Mapping[str, Any]) -> tuple[str, ...]:
+        """`UsbHid.discover`: the scenario's nodes, without a hidraw class."""
+        self.hid_searches += 1
+        return self.hid
+
+    async def open_hid(self, link: Any, **_: Any) -> tuple[asyncio.StreamReader, Line]:
+        """`usb_hid.open_hid`: the node as the in-memory line to the text unit, which serialx's patched open gives."""
+        return await self.serialx.open_serial_connection(link.port)
 
 
 class NoWaitClock(SystemClock):
@@ -236,19 +252,20 @@ class NoWaitClock(SystemClock):
 @contextmanager
 def patched(modbus: FakeModbus, ports: Ports) -> Iterator[None]:
     """Put the in-memory connections and ports behind `ha_port` by dotted path (DEVELOPING §3.9), the text lines
-    behind serialx's open, and the clock."""
+    behind serialx's open and the USB HID opener, the USB HID search, and the clock."""
     with patch.multiple(ha_port, async_get_unit=modbus.get_unit, async_get_temporary_unit=modbus.temporary_unit,
                         async_port_present=ports.present_now, async_canonical_port=ports.canonical), \
             patch.object(Collector, "open", modbus.collector_open), \
             patch.object(Collector, "discover", modbus.collector_discover), \
             patch.object(serialx, "open_serial_connection", ports.serialx.open_serial_connection), \
+            patch.object(UsbHid, "discover", ports.hid_discover), patch.object(usb_hid, "open_hid", ports.open_hid), \
             patch.object(flow_forms, "SystemClock", NoWaitClock):
         yield
 
 
 def new_host() -> tuple[FakeModbus, Ports]:
-    """A host with two USB serial ports, the first one with a by-id alias."""
-    return FakeModbus(), Ports({PORT, BY_ID, OTHER_PORT}, {PORT: BY_ID}, [])
+    """A host with two USB serial ports, the first one with a by-id alias, and two inverters' own USB ports."""
+    return FakeModbus(), Ports({PORT, BY_ID, OTHER_PORT, HIDRAW, OTHER_HIDRAW}, {PORT: BY_ID}, [])
 
 
 # ================================================================ entries
@@ -324,7 +341,7 @@ async def add(bench: Bench, fixture: str = "smg_m2", *, store: Mapping[str, Any]
               **kwargs: Any) -> tuple[ConfigEntry, Plan]:
     """Load the fixture into its device, a Modbus unit or the text unit on the host's ports, and add its entry."""
     found = plan(fixture, **kwargs)
-    if found.link.transport == SERIAL_STREAM.kind:
+    if found.link.transport in (SERIAL_STREAM.kind, USB_HID.kind):
         bench.ports.serialx.inverter = text_unit(fixture)
     else:
         bench.modbus.unit(found.link).load_raw(registers(fixture))
@@ -557,15 +574,16 @@ def collector_form(tcp_port: int, device_id: int = 1, host: str = COLLECTOR_HOST
     return {"tcp_port": tcp_port, "host": host, "link": {"device_id": device_id}}
 
 
-def address_options(result: Mapping[str, Any]) -> list[str] | None:
-    """The addresses a form offers on its host field (it also takes a typed one); None for a plain text box."""
+def address_options(result: Mapping[str, Any], name: str = "host") -> list[str] | None:
+    """The addresses a form offers on its address field `name` (it also takes a typed one); None for a field of its
+    kind's own selector (a text box, a port list)."""
     for marker, selector in result["data_schema"].schema.items():
-        if marker.schema == "host":
+        if marker.schema == name:
             if not isinstance(selector, SelectSelector):
                 return None
             assert selector.config["custom_value"]
             return list(selector.config["options"])
-    raise AssertionError("the form has no host field")
+    raise AssertionError(f"the form has no {name} field")
 
 
 def shown(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -869,12 +887,12 @@ async def config_a_collector_the_search_found(bench: Bench) -> None:
 
 @scenario("F1", "F2", "F2", "F2", "F2", "F2", "F2", "F15")
 async def config_a_collector_address_of_no_single_device(bench: Bench) -> None:
-    """With nothing found the address is a text box with nothing in it, and it takes only an IPv4 address of one
-    device: a name, an IPv6 literal, a broadcast, multicast, loopback or unspecified address stays on the form (F2)
-    with an IPv4 address for example."""
+    """With nothing found the address is an empty list with nothing in it, which takes a typed address, and only an
+    IPv4 address of one device: a name, an IPv6 literal, a broadcast, multicast, loopback or unspecified address
+    stays on the form (F2) with an IPv4 address for example."""
     walk = await config(bench)
     result = await walk.pick("F1", "collector")
-    assert "host" not in shown(result) and address_options(result) is None
+    assert "host" not in shown(result) and address_options(result) == []
     for host in ("collector.local", "fe80::1", "255.255.255.255", "224.0.0.1", "127.0.0.1", "0.0.0.0"):
         result = await walk.submit("F2", collector_form(8899, host=host))
         assert result["errors"] == {"host": flow_error_key(FlowError.INVALID_ADDRESS)}, host
@@ -1010,6 +1028,42 @@ async def config_a_modbus_unit_on_the_text_cable(bench: Bench) -> None:
     await walk.close("F15")
 
 
+@scenario("F1", "F4", "F5", "F10", "F11")
+async def config_a_pi30_unit_on_its_own_usb_port(bench: Bench) -> None:
+    """The search found the inverter's node, which the list offers and prefills; the probe opens it, reads the PI30
+    identity group only and stops there; the full model's confirm; the entry stores the node and no unit address."""
+    bench.ports.serialx.inverter = text_unit("pi30_base")
+    bench.ports.hid = (HIDRAW,)
+    walk = await config(bench)
+    result = await walk.pick("F1", USB_HID.kind)
+    assert address_options(result, "port") == [HIDRAW] and shown(result) == {"port": HIDRAW}
+    assert bench.ports.hid_searches == 1
+    result = await probe_to_result(walk, {"port": HIDRAW}, edges=("F4", "F5", "F10"))
+    assert result["step_id"] == "confirm_full" and walk.placeholders["profile"] == "pi30_generic"
+    assert bench.ports.serialx.calls == [((HIDRAW,), {})] and text_sent(bench) == identity_frames("pi30_v1")
+    result = await walk.submit("F11", {"has_pv": True})
+    entry: ConfigEntry = result["result"]
+    assert dict(entry.data) == entry_data(usb_hid_link(port=HIDRAW), identify("pi30_base")[1], "pi30_v1",
+                                          "pi30_generic", InstallFacts(has_pv=True))
+    await settle(bench)
+    assert entry.state is ConfigEntryState.LOADED
+
+
+@scenario("F1", "F15", "F1", "F15")
+async def config_the_usb_port_list_offers_what_the_search_found(bench: Bench) -> None:
+    """Two inverters' nodes: both offered, neither prefilled; none found: an empty list, which takes a typed path."""
+    bench.ports.hid = (HIDRAW, OTHER_HIDRAW)
+    walk = await config(bench)
+    result = await walk.pick("F1", USB_HID.kind)
+    assert address_options(result, "port") == [HIDRAW, OTHER_HIDRAW] and "port" not in shown(result)
+    await walk.close("F15")
+    bench.ports.hid = ()
+    walk = await config(bench)
+    result = await walk.pick("F1", USB_HID.kind)
+    assert address_options(result, "port") == [] and "port" not in shown(result)
+    await walk.close("F15")
+
+
 # every config error a probe can end with (F6): the device's failure, the transport and the error key
 PROBE_ERRORS: tuple[tuple[Any, str, str], ...] = (
     (OSError(errno.EBUSY, "busy"), SERIAL.kind, "port_busy"),
@@ -1107,14 +1161,14 @@ async def reconfigure_a_gateway_entry(bench: Bench) -> None:
 
 @scenario("R1", "R3", "R4", "R8")
 async def reconfigure_a_collector_entry_without_a_search(bench: Bench) -> None:
-    """A collector entry's form shows its address in a text box and searches nothing, which would disturb the running
-    entry; a typed new address merges into the entry."""
+    """A collector entry's form shows its address in an empty list and searches nothing, which would disturb the
+    running entry; a typed new address merges into the entry."""
     entry, _ = await add(bench, "smg_m2", link=collector_link(1))
     bench.modbus.hints = ("192.0.2.12",)
     walk = await reconfigure(bench, entry)
     result = await walk.pick("R1", "collector")
     assert shown(result) == {"tcp_port": 8899, "host": COLLECTOR_HOST, "device_id": 1}
-    assert address_options(result) is None and not bench.modbus.searches
+    assert address_options(result) == [] and not bench.modbus.searches
     await probe_to_result(walk, collector_form(8899, host="192.0.2.12"), edges=("R3", "R4", "R8"))
     await settle(bench)
     assert entry.data["host"] == "192.0.2.12" and entry.state is ConfigEntryState.LOADED
@@ -1130,6 +1184,27 @@ async def reconfigure_a_text_cable_entry_probes_on_the_port_it_holds(bench: Benc
     result = await walk.pick("R1", SERIAL_STREAM.kind)
     assert shown(result) == {"port": BY_ID, "baudrate": 2400, "bytesize": 8, "parity": "none", "stopbits": 1}
     await walk.submit("R3", stream_form(BY_ID))
+    assert entry.state is ConfigEntryState.LOADED and rt(entry) is runtime     # the probe runs next to it
+    await walk.finished("R4")
+    assert len(lines) == 1 and not lines[0].closed                 # the probe read the unit on the entry's open
+    await walk.dispatched("R8")
+    await settle(bench)
+    assert entry.state is ConfigEntryState.LOADED and rt(entry) is not runtime
+    assert len(lines) == 2 and lines[0].closed
+
+
+@scenario("R1", "R3", "R4", "R8")
+async def reconfigure_a_usb_port_entry_without_a_search(bench: Bench) -> None:
+    """An entry on the inverter's own USB port shows its node in an empty list and searches nothing; its probe shares
+    the node the loaded entry holds; success reloads the entry."""
+    entry, _ = await add(bench, "pi30_base", link=usb_hid_link(port=HIDRAW))
+    runtime, lines = rt(entry), bench.ports.serialx.lines
+    bench.ports.hid = (OTHER_HIDRAW,)
+    walk = await reconfigure(bench, entry)
+    result = await walk.pick("R1", USB_HID.kind)
+    assert shown(result) == {"port": HIDRAW} and address_options(result, "port") == []
+    assert bench.ports.hid_searches == 0
+    await walk.submit("R3", {"port": HIDRAW})
     assert entry.state is ConfigEntryState.LOADED and rt(entry) is runtime     # the probe runs next to it
     await walk.finished("R4")
     assert len(lines) == 1 and not lines[0].closed                 # the probe read the unit on the entry's open
