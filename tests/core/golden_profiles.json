@@ -68,5 +68,40 @@
    "soc_order": {"expr": "soc_cutoff < soc_back_to_grid", "basis": "manual programs 43/45"}
   },
   "mode_rules": {"standby_only": {"settings": ["rated_output_voltage", "rated_output_frequency"], "require": "mode == 'standby'"}}
+ },
+ "pi30_generic": {
+  "control": ["max_charge_current", "output_source_priority"],
+  "advanced": ["ac_input_range", "buzzer_mode", "lcd_auto_return", "lcd_backlight", "over_temperature_restart", "overload_restart"],
+  "verified": [],
+  "settings": {
+   "ac_input_range": {"tier": "advanced", "range": null, "values": ["apl", "ups"], "risk": "output", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "buzzer_mode": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "none", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "lcd_auto_return": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "none", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "lcd_backlight": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "none", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "max_charge_current": {"tier": "control", "range": [10, 90, 10], "values": null, "risk": "battery_charging", "cap": "charge_current", "lcd_program": null, "verified": null, "notes": []},
+   "output_source_priority": {"tier": "control", "range": null, "values": ["uti", "sol", "sbu"], "risk": "output", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "over_temperature_restart": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "protection", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "overload_restart": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "protection", "cap": null, "lcd_program": null, "verified": null, "notes": []}
+  },
+  "rules": {},
+  "mode_rules": {}
+ },
+ "pi18_generic": {
+  "control": ["charger_source_priority", "max_ac_charge_current", "max_charge_current", "output_source_priority"],
+  "advanced": ["ac_input_range", "lcd_auto_return", "lcd_backlight", "over_temperature_restart", "overload_restart"],
+  "verified": [],
+  "settings": {
+   "ac_input_range": {"tier": "advanced", "range": null, "values": ["apl", "ups"], "risk": "output", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "charger_source_priority": {"tier": "control", "range": null, "values": ["cso", "snu", "oso"], "risk": "battery_charging", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "lcd_auto_return": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "none", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "lcd_backlight": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "none", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "max_ac_charge_current": {"tier": "control", "range": [10, 120, 10], "values": null, "risk": "battery_charging", "cap": "charge_current", "lcd_program": null, "verified": null, "notes": []},
+   "max_charge_current": {"tier": "control", "range": [10, 120, 10], "values": null, "risk": "battery_charging", "cap": "charge_current", "lcd_program": null, "verified": null, "notes": []},
+   "output_source_priority": {"tier": "control", "range": null, "values": ["sub", "sbu"], "risk": "output", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "over_temperature_restart": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "protection", "cap": null, "lcd_program": null, "verified": null, "notes": []},
+   "overload_restart": {"tier": "advanced", "range": null, "values": ["off", "on"], "risk": "protection", "cap": null, "lcd_program": null, "verified": null, "notes": []}
+  },
+  "rules": {},
+  "mode_rules": {}
  }
 }

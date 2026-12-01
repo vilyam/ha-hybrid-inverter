@@ -1,0 +1,82 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Увімкнення",
+      "standby": "Очікування",
+      "bypass": "Байпас від мережі",
+      "off_grid": "Від батареї",
+      "fault": "Несправність",
+      "mains": "Від мережі"
+    },
+    "output_source_priority": {
+      "sub": "Сонце → мережа → батарея (SUB)",
+      "sbu": "Сонце → батарея → мережа (SBU)"
+    },
+    "charger_source_priority": {
+      "cso": "Спершу сонце (CSO)",
+      "snu": "Сонце й мережа (SNU)",
+      "oso": "Лише сонце (OSO)"
+    },
+    "ac_input_range": {
+      "apl": "Побутові прилади (APL)",
+      "ups": "UPS"
+    },
+    "battery_type": {
+      "agm": "AGM",
+      "fld": "Заливна (FLD)",
+      "user": "Власні налаштування (USE)"
+    },
+    "parallel_mode": {
+      "single": "Один інвертор",
+      "parallel": "Паралельно",
+      "three_phase_p1": "Три фази: фаза 1",
+      "three_phase_p2": "Три фази: фаза 2",
+      "three_phase_p3": "Три фази: фаза 3"
+    },
+    "bool": {"off": "Вимкнено", "on": "Увімкнено"}
+  },
+  "bits": {
+    "fault": {
+      "output_short_circuit": "Коротке замикання на виході",
+      "battery_over_voltage": "Завелика напруга батареї",
+      "battery_under_voltage": "Занизька напруга батареї",
+      "inverter_over_current": "Завеликий струм інвертора",
+      "bus_over_voltage": "Завелика напруга шини",
+      "bus_soft_start_failed": "Збій плавного пуску шини",
+      "inverter_over_voltage": "Завелика напруга інвертора",
+      "inverter_under_voltage": "Замала напруга інвертора",
+      "inverter_dc_offset": "Постійна складова на виході інвертора",
+      "inverter_soft_start_failed": "Збій плавного пуску інвертора",
+      "inverter_self_test_failed": "Збій самоперевірки інвертора",
+      "battery_open": "Батарею від'єднано",
+      "current_sensor_failed": "Несправний датчик струму",
+      "main_relay_failed": "Несправне головне реле",
+      "over_temperature": "Перегрів",
+      "fan_blocked": "Вентилятор зупинився",
+      "overload_timeout": "Задовге перевантаження",
+      "negative_power": "Від'ємна потужність інвертора"
+    },
+    "warning": {
+      "output_short_circuit": "Коротке замикання на виході",
+      "over_temperature": "Перегрів",
+      "fan_blocked": "Вентилятор зупинився",
+      "overload": "Перевантаження",
+      "battery_over_voltage": "Завелика напруга батареї",
+      "battery_under_shutdown": "Батарея розряджена: вихід вимкнено",
+      "battery_low_voltage": "Низька напруга батареї",
+      "eeprom_fault": "Збій пам'яті налаштувань",
+      "power_limit": "Потужність обмежено",
+      "pv_over_voltage": "Завелика напруга панелей",
+      "pv2_over_voltage": "Завелика напруга панелей PV2",
+      "mppt_overload": "Перевантаження сонячного зарядного модуля",
+      "mppt2_overload": "Перевантаження сонячного зарядного модуля 2",
+      "battery_too_low_to_charge": "Батарея надто розряджена для заряду",
+      "battery_too_low_to_charge_2": "Батарея надто розряджена для заряду від PV2",
+      "grid_absent": "Немає мережі"
+    }
+  },
+  "special": {"full": "Батарея заряджена (FUL)"},
+  "mode_rules": {
+    "fault_mode": "Інвертор у режимі несправності: налаштування можна змінити лише після того, як несправність зникне."
+  }
+}

@@ -8,21 +8,25 @@
     "error": {
       "cannot_connect_collector": "The collector at {host} did not dial in to port {tcp_port}. Check that it is in the inverter and online at this address, that Home Assistant is reachable on this port (a container needs host networking) and that no router between them translates addresses (NAT).",
       "cannot_connect_serial": "The port could not be opened.",
+      "cannot_connect_serial_stream": "The port could not be opened. For a URL, check the converter's address and that it accepts a connection.",
       "cannot_connect_tcp": "Could not connect to {host}:{tcp_port}.",
       "collector_port_busy": "Port {tcp_port} is in use on Home Assistant, or not allowed: choose another listener port.",
       "device_exception": "The device refused the request with error code {code}. On a Modbus device, codes 4–6 mean the inverter could not serve it just then (a failure, a long operation or busy): try again in a minute. Otherwise this model is probably not supported, or the address is wrong.",
       "garbled_collector": "The collector's answers are garbled; it may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
+      "garbled_serial_stream": "The answer is garbled: another speed than {baudrate}, or the cable sends back what it receives.",
       "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
       "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
       "invalid_address": "The address could not be read. Example: {example_url}.",
       "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
       "no_answer_collector": "The collector dialled in, but the inverter behind it stopped answering. Check the address {device_id} and that the collector sits firmly in the inverter.",
       "no_answer_serial": "The port opened, but the inverter stopped answering. Check the cable, the speed {baudrate} and the address {device_id}.",
+      "no_answer_serial_stream": "The port opened, but the inverter stopped answering. Check the cable and the speed {baudrate}.",
       "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
       "no_modbus_collector": "The collector dialled in, but the inverter behind it never answered. Check the address {device_id} and that the collector sits firmly in the inverter; if it still fails, the collector may speak a protocol we do not know yet: send the developers its model and the app you use.",
       "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "no_reply_serial_stream": "The inverter sent no PI30 or PI18 answer at all. Check the RS232 cable to the monitoring port and the speed {baudrate} (both protocols use 2400 8N1); for a `socket://` converter, check the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. An inverter that speaks Modbus belongs on the Modbus cable entry instead.",
       "port_access": "No access to the port.",
       "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
       "port_missing": "There is no such port. Choose a port from the list or check the USB adapter.",
@@ -120,13 +124,15 @@
           "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud. Home Assistant first searches your network for collectors.",
           "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
           "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
-          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README."
+          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
+          "serial_stream": "An RS232 cable to the inverter's monitoring port, through a USB adapter or a network converter: Voltronic inverters such as Axpert or MPP Solar and their rebrands."
         },
         "menu_options": {
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)",
           "modbus_tcp": "Modbus TCP gateway",
           "rtu_over_tcp": "Network converter (transparent mode)",
-          "serial": "Cable to a COM or USB port"
+          "serial": "Cable to a COM or USB port",
+          "serial_stream": "Cable, PI30 or PI18 text protocol"
         },
         "title": "Change the connection"
       },
@@ -183,6 +189,34 @@
         },
         "title": "Serial port"
       },
+      "serial_stream": {
+        "data": {
+          "port": "Port"
+        },
+        "data_description": {
+          "port": "A port from the list, a port path typed in, or a converter's URL."
+        },
+        "description": "Choose the port the inverter cable is connected to. Use the inverter's RJ45 monitoring port with an RS232 cable, never its battery (BMS) port, and unplug the vendor's Wi-Fi dongle. The integration tries PI30 first, then PI18. A network converter is a URL such as {example_url}: with `socket://` set the converter itself to 2400 8N1; with `rfc2217://` the integration sets it.",
+        "sections": {
+          "link": {
+            "data": {
+              "baudrate": "Speed",
+              "bytesize": "Data bits",
+              "parity": "Parity",
+              "stopbits": "Stop bits"
+            },
+            "data_description": {
+              "baudrate": "Baud rate; usually 2400.",
+              "bytesize": "Usually 8.",
+              "parity": "Usually none.",
+              "stopbits": "Usually 1."
+            },
+            "description": "PI30 and PI18 use 2400 8N1.",
+            "name": "Link settings"
+          }
+        },
+        "title": "Cable, text protocol"
+      },
       "unsupported": {
         "description": "The inverter answered, but this version does not know its register map. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
         "menu_options": {
@@ -197,13 +231,15 @@
           "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud. Home Assistant first searches your network for collectors.",
           "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
           "rtu_over_tcp": "A Wi-Fi or Ethernet converter that passes the serial bytes through as a TCP server.",
-          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README."
+          "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README.",
+          "serial_stream": "An RS232 cable to the inverter's monitoring port, through a USB adapter or a network converter: Voltronic inverters such as Axpert or MPP Solar and their rebrands."
         },
         "menu_options": {
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)",
           "modbus_tcp": "Modbus TCP gateway",
           "rtu_over_tcp": "Network converter (transparent mode)",
-          "serial": "Cable to a COM or USB port"
+          "serial": "Cable to a COM or USB port",
+          "serial_stream": "Cable, PI30 or PI18 text protocol"
         },
         "title": "How is the inverter connected?"
       }
@@ -281,21 +317,27 @@
             "name": "Code",
             "state": {
               "battery_current_offset": "Battery current offset too high",
+              "battery_open": "Battery disconnected",
               "battery_over_current": "Battery current too high",
               "battery_over_voltage": "Battery voltage too high",
+              "battery_short_circuit": "Battery short circuit",
               "battery_soft_start_failed": "Battery soft start failed",
               "battery_type_incompatible": "Incompatible battery type",
+              "battery_under_voltage": "Battery voltage too low",
               "bms_fault": "BMS fault",
               "bus_over_voltage": "Bus voltage too high",
               "bus_short_circuit": "Bus short circuit",
               "bus_soft_start_failed": "Bus soft start failed",
               "bus_under_voltage": "Bus voltage too low",
+              "current_sensor_failed": "Current sensor failed",
               "dcdc_over_temperature": "DC-DC module overheated",
+              "fan_blocked": "Fan stopped",
               "firmware_programming": "Firmware being written",
               "grid_soft_start_failed": "Grid soft start failed",
               "hardware_mismatch": "Model does not match the hardware",
               "inverter_current_offset": "Inverter current offset too high",
               "inverter_dc_offset": "DC component on the inverter output",
+              "inverter_fault": "Inverter fault",
               "inverter_load_abnormal": "Abnormal inverter load",
               "inverter_over_current": "Inverter current too high",
               "inverter_over_temperature": "Inverter module overheated",
@@ -304,6 +346,7 @@
               "inverter_short_circuit": "Inverter short circuit",
               "inverter_soft_start_failed": "Inverter soft start failed",
               "inverter_under_voltage": "Inverter voltage too low",
+              "main_relay_failed": "Main relay failed",
               "mcu_fault": "Controller fault",
               "negative_power": "Negative inverter power",
               "no_bootloader": "No bootloader",
@@ -313,6 +356,7 @@
               "output_short_circuit": "Output short circuit",
               "over_temperature": "Overheating",
               "overload": "Overload",
+              "overload_timeout": "Overload for too long",
               "parallel_battery_voltage_difference": "Parallel battery voltages differ",
               "parallel_communication_lost": "Parallel link lost",
               "parallel_grid_frequency_difference": "Parallel grid frequencies differ",
@@ -472,8 +516,12 @@
               "battery_equalizing": "Battery equalising",
               "battery_low_voltage": "Battery voltage low",
               "battery_not_connected": "Battery not connected",
+              "battery_over_voltage": "Battery voltage too high",
               "battery_overcharged": "Battery overcharged",
               "battery_short_circuit": "Battery short circuit",
+              "battery_too_low_to_charge": "Battery too low to charge",
+              "battery_too_low_to_charge_2": "Battery too low to charge from PV2",
+              "battery_under_shutdown": "Battery too low: output off",
               "battery_under_voltage": "Battery voltage too low",
               "bms_lost": "BMS link lost",
               "charger_short_circuit": "Charger short circuit",
@@ -494,8 +542,12 @@
               "lithium_communication_abnormal": "Lithium battery BMS link lost",
               "low_soc": "Low battery SOC",
               "low_soc_shutdown": "Shutdown at low SOC",
+              "mppt2_overload": "PV charger 2 overloaded",
+              "mppt_overload": "PV charger overloaded",
+              "mppt_overload_fault": "PV charger overload fault",
               "other": "Other warning",
               "output_derating": "Output power derated",
+              "output_short_circuit": "Output short circuit",
               "over_temperature": "Overheating",
               "overload": "Overload",
               "parallel_ac_mismatch": "Parallel voltage or frequency differs",
@@ -506,8 +558,12 @@
               "parallel_phase_loss": "Parallel phase lost",
               "parallel_sync_lost": "Parallel sync signal lost",
               "parallel_version_incompatible": "Parallel units have incompatible versions",
+              "power_limit": "Power limited",
+              "pv2_over_voltage": "PV2 voltage too high",
               "pv_energy_low": "Too little PV energy",
+              "pv_loss": "No PV input",
               "pv_low_voltage": "Weak sun (low PV voltage)",
+              "pv_over_voltage": "PV voltage too high",
               "pv_weak": "Weak sun"
             }
           },
@@ -1000,6 +1056,7 @@
         "name": "Battery type",
         "state": {
           "agm": "AGM",
+          "bak": "BAK lithium",
           "custom": "Custom",
           "fld": "Flooded (FLD)",
           "flooded": "Flooded",
@@ -1009,9 +1066,15 @@
           "li3": "Lithium 3",
           "li4": "Lithium, protocol 4 (LI4)",
           "lib": "Lithium without BMS link (LIb)",
+          "lib_protocol": "Lithium with the LIb protocol",
           "lifepo4": "Lithium iron phosphate",
           "nmc": "Lithium NMC",
-          "user": "User-defined (USE)"
+          "pylontech": "Pylontech lithium",
+          "shinheung": "Shinheung lithium",
+          "soltaro": "Soltaro lithium",
+          "third_party_lithium": "Third-party lithium",
+          "user": "User-defined (USE)",
+          "weco": "WECO lithium"
         },
         "state_attributes": {
           "raw": {
@@ -1071,7 +1134,8 @@
           "oso": "Solar only (OSO)",
           "png": "PV and grid (PNG)",
           "pvf": "PV first (PVF)",
-          "snu": "Solar and utility (SNU)"
+          "snu": "Solar and utility (SNU)",
+          "uti": "Utility first"
         },
         "state_attributes": {
           "raw": {
@@ -1101,21 +1165,27 @@
         "name": "Faults",
         "state": {
           "battery_current_offset": "Battery current offset too high",
+          "battery_open": "Battery disconnected",
           "battery_over_current": "Battery current too high",
           "battery_over_voltage": "Battery voltage too high",
+          "battery_short_circuit": "Battery short circuit",
           "battery_soft_start_failed": "Battery soft start failed",
           "battery_type_incompatible": "Incompatible battery type",
+          "battery_under_voltage": "Battery voltage too low",
           "bms_fault": "BMS fault",
           "bus_over_voltage": "Bus voltage too high",
           "bus_short_circuit": "Bus short circuit",
           "bus_soft_start_failed": "Bus soft start failed",
           "bus_under_voltage": "Bus voltage too low",
+          "current_sensor_failed": "Current sensor failed",
           "dcdc_over_temperature": "DC-DC module overheated",
+          "fan_blocked": "Fan stopped",
           "firmware_programming": "Firmware being written",
           "grid_soft_start_failed": "Grid soft start failed",
           "hardware_mismatch": "Model does not match the hardware",
           "inverter_current_offset": "Inverter current offset too high",
           "inverter_dc_offset": "DC component on the inverter output",
+          "inverter_fault": "Inverter fault",
           "inverter_load_abnormal": "Abnormal inverter load",
           "inverter_over_current": "Inverter current too high",
           "inverter_over_temperature": "Inverter module overheated",
@@ -1124,6 +1194,7 @@
           "inverter_short_circuit": "Inverter short circuit",
           "inverter_soft_start_failed": "Inverter soft start failed",
           "inverter_under_voltage": "Inverter voltage too low",
+          "main_relay_failed": "Main relay failed",
           "mcu_fault": "Controller fault",
           "negative_power": "Negative inverter power",
           "no_bootloader": "No bootloader",
@@ -1134,6 +1205,7 @@
           "output_short_circuit": "Output short circuit",
           "over_temperature": "Overheating",
           "overload": "Overload",
+          "overload_timeout": "Overload for too long",
           "parallel_battery_voltage_difference": "Parallel battery voltages differ",
           "parallel_communication_lost": "Parallel link lost",
           "parallel_grid_frequency_difference": "Parallel grid frequencies differ",
@@ -1280,6 +1352,8 @@
           "off_grid": "Off-grid",
           "power_off": "Off",
           "power_on": "Powering on",
+          "power_saving": "Power saving",
+          "shutdown": "Shutting down",
           "solar": "Solar",
           "standby": "Standby",
           "upgrade": "Firmware update"
@@ -1475,8 +1549,12 @@
           "battery_equalizing": "Battery equalising",
           "battery_low_voltage": "Battery voltage low",
           "battery_not_connected": "Battery not connected",
+          "battery_over_voltage": "Battery voltage too high",
           "battery_overcharged": "Battery overcharged",
           "battery_short_circuit": "Battery short circuit",
+          "battery_too_low_to_charge": "Battery too low to charge",
+          "battery_too_low_to_charge_2": "Battery too low to charge from PV2",
+          "battery_under_shutdown": "Battery too low: output off",
           "battery_under_voltage": "Battery voltage too low",
           "bms_lost": "BMS link lost",
           "charger_short_circuit": "Charger short circuit",
@@ -1497,9 +1575,13 @@
           "lithium_communication_abnormal": "Lithium battery BMS link lost",
           "low_soc": "Low battery SOC",
           "low_soc_shutdown": "Shutdown at low SOC",
+          "mppt2_overload": "PV charger 2 overloaded",
+          "mppt_overload": "PV charger overloaded",
+          "mppt_overload_fault": "PV charger overload fault",
           "ok": "None",
           "other": "Other warning",
           "output_derating": "Output power derated",
+          "output_short_circuit": "Output short circuit",
           "over_temperature": "Overheating",
           "overload": "Overload",
           "parallel_ac_mismatch": "Parallel voltage or frequency differs",
@@ -1510,8 +1592,12 @@
           "parallel_phase_loss": "Parallel phase lost",
           "parallel_sync_lost": "Parallel sync signal lost",
           "parallel_version_incompatible": "Parallel units have incompatible versions",
+          "power_limit": "Power limited",
+          "pv2_over_voltage": "PV2 voltage too high",
           "pv_energy_low": "Too little PV energy",
+          "pv_loss": "No PV input",
           "pv_low_voltage": "Weak sun (low PV voltage)",
+          "pv_over_voltage": "PV voltage too high",
           "pv_weak": "Weak sun"
         },
         "state_attributes": {
@@ -1528,6 +1614,32 @@
       }
     },
     "switch": {
+      "buzzer_mode": {
+        "name": "Buzzer (set)",
+        "state_attributes": {
+          "lcd_program": {
+            "name": "Display program"
+          },
+          "lock_reason": {
+            "name": "Lock reason",
+            "state": {
+              "mismatch": "Value did not match",
+              "none": "None",
+              "rejected": "Inverter rejected the write",
+              "unconfirmed": "Write not confirmed"
+            }
+          },
+          "locked": {
+            "name": "Locked"
+          },
+          "raw": {
+            "name": "Raw value"
+          },
+          "verified": {
+            "name": "Verified on this model"
+          }
+        }
+      },
       "lcd_auto_return": {
         "name": "Display auto return (set)",
         "state_attributes": {
@@ -2232,8 +2344,12 @@
         "battery_equalizing": "Battery equalising",
         "battery_low_voltage": "Battery voltage low",
         "battery_not_connected": "Battery not connected",
+        "battery_over_voltage": "Battery voltage too high",
         "battery_overcharged": "Battery overcharged",
         "battery_short_circuit": "Battery short circuit",
+        "battery_too_low_to_charge": "Battery too low to charge",
+        "battery_too_low_to_charge_2": "Battery too low to charge from PV2",
+        "battery_under_shutdown": "Battery too low: output off",
         "battery_under_voltage": "Battery voltage too low",
         "bms_lost": "BMS link lost",
         "charger_short_circuit": "Charger short circuit",
@@ -2254,7 +2370,11 @@
         "lithium_communication_abnormal": "Lithium battery BMS link lost",
         "low_soc": "Low battery SOC",
         "low_soc_shutdown": "Shutdown at low SOC",
+        "mppt2_overload": "PV charger 2 overloaded",
+        "mppt_overload": "PV charger overloaded",
+        "mppt_overload_fault": "PV charger overload fault",
         "output_derating": "Output power derated",
+        "output_short_circuit": "Output short circuit",
         "over_temperature": "Overheating",
         "overload": "Overload",
         "parallel_ac_mismatch": "Parallel voltage or frequency differs",
@@ -2265,8 +2385,12 @@
         "parallel_phase_loss": "Parallel phase lost",
         "parallel_sync_lost": "Parallel sync signal lost",
         "parallel_version_incompatible": "Parallel units have incompatible versions",
+        "power_limit": "Power limited",
+        "pv2_over_voltage": "PV2 voltage too high",
         "pv_energy_low": "Too little PV energy",
+        "pv_loss": "No PV input",
         "pv_low_voltage": "Weak sun (low PV voltage)",
+        "pv_over_voltage": "PV voltage too high",
         "pv_weak": "Weak sun"
       }
     },

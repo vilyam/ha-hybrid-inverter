@@ -1,0 +1,18 @@
+{
+  "about": {
+    "unit": "a PI30 unit of the base layout: QPIRI with 25 fields, QPIGS with 21",
+    "captured": "QPI, QID, QPIRI and QFLAG are test responses of jblance/mpp-solar (https://github.com/jblance/mpp-solar, its PI30 protocol modules in mppsolar/protocols, MIT License); the QID serial is replaced by a synthetic one",
+    "documented_shape": "QPIGS, QMOD and QPIWS have no captured reply of a base unit here: each is written in the shape the vendor's PI30 documents give, for a unit on mains at night"
+  },
+  "replies": {
+    "QPI": ["PI30"],
+    "QID": ["0000000000001"],
+    "QPIRI": ["230.0", "21.7", "230.0", "50.0", "21.7", "5000", "4000", "48.0", "46.0", "42.0", "56.4", "54.0", "0", "10", "010", "1", "0", "0",
+              "6", "01", "0", "0", "54.0", "0", "1"],
+    "QPIGS": ["230.0", "50.0", "230.0", "50.0", "0161", "0119", "003", "400", "54.00", "002", "100", "0035", "0000", "000.0", "00.00",
+              "00000", "00010101", "00", "00", "00000", "010"],
+    "QMOD": ["L"],
+    "QPIWS": ["00000000000000000000000000000000"],
+    "QFLAG": ["EakxyDbjuvz"]
+  }
+}

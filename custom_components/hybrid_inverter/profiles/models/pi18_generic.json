@@ -1,0 +1,14 @@
+{
+  "schema": 1, "kind": "model", "id": "pi18_generic", "version": 1, "extends": "pi18_v1", "support": "full",
+  "match": {"model_code": [18], "variant": [25, 26]},
+  "settings": [
+    {"key": "output_source_priority", "write": {"tier": "control", "values": ["sub", "sbu"], "risk": "output", "verified": null}},
+    {"key": "charger_source_priority", "write": {"tier": "control", "values": ["cso", "snu", "oso"], "risk": "battery_charging", "verified": null}},
+    {"key": "max_charge_current", "write": {"tier": "control", "range": {"min": 10, "max": 120, "step": 10}, "risk": "battery_charging", "cap": "charge_current", "verified": null}},
+    {"key": "max_ac_charge_current", "write": {"tier": "control", "range": {"min": 10, "max": 120, "step": 10}, "risk": "battery_charging", "cap": "charge_current", "verified": null}},
+    {"key": "ac_input_range", "write": {"tier": "advanced", "values": ["apl", "ups"], "risk": "output", "verified": null}},
+    {"key": "lcd_auto_return", "write": {"tier": "advanced", "values": ["off", "on"], "verified": null}},
+    {"key": "lcd_backlight", "write": {"tier": "advanced", "values": ["off", "on"], "verified": null}},
+    {"key": "overload_restart", "write": {"tier": "advanced", "values": ["off", "on"], "risk": "protection", "verified": null}},
+    {"key": "over_temperature_restart", "write": {"tier": "advanced", "values": ["off", "on"], "risk": "protection", "verified": null}}]
+}

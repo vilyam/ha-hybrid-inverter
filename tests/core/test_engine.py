@@ -1,5 +1,5 @@
-"""The Modbus block engine, read through the core's functions: whole-block plans, codecs, scales and enums,
-canaries, the register location and block, and one-word FC16 writes."""
+"""The engines the integration registers, and the Modbus block engine read through the core's functions: whole-block
+plans, codecs, scales and enums, canaries, the register location and block, and one-word FC16 writes."""
 from __future__ import annotations
 
 import dataclasses
@@ -15,6 +15,7 @@ from custom_components.hybrid_inverter.engines.modbus_blocks import MODBUS_BLOCK
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import (Codec, ReadRegisters, Reg, RegisterBlock,
                                                                                WriteRegisters, ascii_text, ascii_words,
                                                                                never_write)
+from custom_components.hybrid_inverter.engines.voltronic import PI18, PI30
 from tests.support.transports import ENGINES
 from tests.support.builders import fixture_regs
 from tests.support.mini_profile import MINI_PROFILE, MINI_REGISTERS
@@ -31,8 +32,8 @@ def read(profile: Profile, registers: dict[int, int], keys: tuple[str, ...] | No
     return {planned.key: device(planned) for planned in plan(profile, keys or every_block(profile))}
 
 
-def test_the_registry_holds_the_one_engine() -> None:
-    assert dict(ENGINES) == {"modbus_blocks": MODBUS_BLOCKS}
+def test_the_registry_holds_the_three_engines() -> None:
+    assert dict(ENGINES) == {"modbus_blocks": MODBUS_BLOCKS, "pi30": PI30, "pi18": PI18}
     assert MODBUS_BLOCKS.kind == "modbus_blocks"
 
 

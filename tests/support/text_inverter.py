@@ -1,11 +1,12 @@
 """A text inverter for the suites: a Voltronic unit that answers PI30 or PI18 queries from a text fixture's replies
-(`{command: [field, …]}`) with correct CRCs, and the lines it answers on: a TCP converter on the loopback and the
-master side of a pty.
+(`{command: [field, …]}`) with correct CRCs and takes the setters it is given, and the lines it answers on: a TCP
+converter on the loopback, the master side of a pty, and an in-memory line behind serialx's open.
 
-`TextInverter.reply` is the unit: what a whole request gets back, the reply to a query it knows or its refusal of
-anything else (silence, by option); a cable that echoes puts the request ahead of it, and `trailing` follows it.
-`serve` answers the requests of one line, one at a time, each up to its CR, which no escaped CRC holds; a late reply
-and a reply in two writes are faults of the next reply only.
+`TextInverter.reply` is the unit: what a whole request gets back, the reply to a query it knows, the acknowledgement
+of a setter it takes (which changes the field the setter sets), or its refusal of anything else (silence, by
+option); a cable that echoes puts the request ahead of it, and `trailing` follows it. `serve` answers the requests of
+one line, one at a time, each up to its CR, which no escaped CRC holds; a late reply and a reply in two writes are
+faults of the next reply only.
 """
 from __future__ import annotations
 
@@ -13,21 +14,25 @@ import asyncio
 import contextlib
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Self
 
 from custom_components.hybrid_inverter.engines.voltronic.crc import checksum, valid
 
 LOOPBACK = "127.0.0.1"
 SPLIT_S = 0.05                     # between the two writes of a split reply: two TCP segments, two reads of a pty
+_HEADS = {"pi30": (b"", b""), "pi18": (b"^P", b"^S")}            # what a query's and a setter's text follow
+_ANSWERS = {"pi30": (b"(ACK", b"(NAK"), "pi18": (b"^1", b"^0")}   # a setter taken, anything refused
 
 
 @dataclass(slots=True)
 class TextInverter:
-    """A unit of the dialect `dialect` ("pi30" or "pi18") whose queries answer `replies`."""
+    """A unit of the dialect `dialect` ("pi30" or "pi18") whose queries answer `replies` and which takes the
+    `setters`: each setter's text and the field it sets, as (command, index, the field's new text)."""
 
     replies: dict[str, list[str]]
     dialect: str = "pi30"
+    setters: dict[str, tuple[str, int, str]] = field(default_factory=dict)
     silent: bool = False               # a request it does not know gets silence, not a refusal
     echo: bool = False                 # the cable wires TX to RX: each request comes back ahead of its reply
     trailing: bytes = b""              # after each reply: b"\n" for a unit that ends its replies with CR LF
@@ -36,30 +41,39 @@ class TextInverter:
 
     def reply(self, request: bytes) -> bytes | None:
         """The bytes a whole request gets back; None for silence."""
-        fields = self.replies.get(self._command(request) or "")
-        if fields is None and self.silent:
+        body = self._answer(request)
+        if body is None and self.silent:
             return None
-        return (request if self.echo else b"") + self._frame(fields) + self.trailing
+        body = body or _ANSWERS[self.dialect][1]
+        return (request if self.echo else b"") + body + checksum(body) + b"\r" + self.trailing
 
-    def _command(self, request: bytes) -> str | None:
-        """The text of a query in the unit's dialect whose CRC is valid, else None."""
+    def _answer(self, request: bytes) -> bytes | None:
+        """The body that answers a query it knows or a setter it takes, in its dialect; None for anything else."""
+        query, setter = _HEADS[self.dialect]
         body = request[:-3]
         if request[-1:] != b"\r" or not valid(body, request[-3:-1]):
             return None
-        if self.dialect == "pi18":                  # «^P», the length of the rest in three digits, the text
-            if body[:2] != b"^P" or body[2:5] != f"{len(request) - 5:03d}".encode("ascii"):
+        if self.dialect == "pi18":                  # «^P» or «^S», the length of the rest in three digits, the text
+            if body[2:5] != f"{len(request) - 5:03d}".encode("ascii"):
                 return None
-            body = body[5:]
-        return body.decode("ascii", "replace")
-
-    def _frame(self, fields: list[str] | None) -> bytes:
-        """The reply carrying `fields`, or the refusal for None, in the unit's dialect."""
-        if self.dialect == "pi18":
-            data = None if fields is None else ",".join(fields).encode("ascii")
-            body = b"^0" if data is None else b"^D" + f"{len(data) + 3:03d}".encode("ascii") + data
+            head, body = body[:2], body[5:]
         else:
-            body = b"(NAK" if fields is None else b"(" + " ".join(fields).encode("ascii")
-        return body + checksum(body) + b"\r"
+            head = b""
+        text = body.decode("ascii", "replace")
+        if head == setter and text in self.setters:
+            command, index, value = self.setters[text]
+            self.replies[command][index] = value
+            return _ANSWERS[self.dialect][0]
+        if head == query and text in self.replies:
+            return self._data(self.replies[text])
+        return None
+
+    def _data(self, fields: list[str]) -> bytes:
+        """The body of a reply carrying `fields`, in the unit's dialect."""
+        if self.dialect == "pi18":
+            data = ",".join(fields).encode("ascii")
+            return b"^D" + f"{len(data) + 3:03d}".encode("ascii") + data
+        return b"(" + " ".join(fields).encode("ascii")
 
 
 async def serve(inverter: TextInverter, reader: asyncio.StreamReader,
@@ -163,3 +177,64 @@ class PtyPort:
 
     async def _send(self, data: bytes) -> None:
         os.write(self._fds[0], data)
+
+
+class Line:
+    """One open of a port behind serialx's patched open: the inverter answers a request when it is drained, as a
+    port's driver hands it on. Without `waits`, a request the inverter leaves unanswered times out at once, for a
+    bench that sits out no link timeout."""
+
+    def __init__(self, inverter: TextInverter, *, waits: bool = True) -> None:
+        self.reader, self.inverter, self.waits = asyncio.StreamReader(), inverter, waits
+        self.sent: list[tuple[float, bytes]] = []       # when each request went out, and its bytes
+        self.closed = self.hung_up = False
+        self.failure: OSError | None = None              # the next drain fails with it: the port breaks in flight
+        self.lost: OSError | None = None                 # what `wait_closed` raises: the port was lost with it
+        self.cut = False                                 # the next reply stops halfway, and the far end closes
+
+    def write(self, data: bytes) -> None:
+        self.sent.append((asyncio.get_running_loop().time(), bytes(data)))
+
+    async def drain(self) -> None:
+        if self.failure is not None:
+            self.lost, self.failure = self.failure, None
+            raise self.lost
+        reply = self.inverter.reply(self.sent[-1][1])
+        if reply is None and not self.waits:
+            raise TimeoutError("the inverter left the request unanswered")
+        if reply is not None:
+            self.reader.feed_data(reply[:len(reply) // 2] if self.cut else reply)
+        if self.cut:
+            self.hang_up()
+
+    def close(self) -> None:
+        self.closed = True
+
+    async def wait_closed(self) -> None:
+        if self.lost is not None:
+            raise self.lost
+
+    def is_closing(self) -> bool:
+        return self.closed or self.hung_up
+
+    def hang_up(self) -> None:
+        """The far end closes the line: what it holds stays readable, then the reader ends."""
+        self.hung_up = True
+        self.reader.feed_eof()
+
+
+class Serialx:
+    """serialx's open, patched: each open a new line to `inverter`, or the error `refusal`; its arguments kept."""
+
+    def __init__(self, inverter: TextInverter, *, waits: bool = True) -> None:
+        self.inverter, self.waits = inverter, waits
+        self.lines: list[Line] = []
+        self.calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        self.refusal: BaseException | None = None
+
+    async def open_serial_connection(self, *args: Any, **kwargs: Any) -> tuple[asyncio.StreamReader, Line]:
+        self.calls.append((args, kwargs))
+        if self.refusal is not None:
+            raise self.refusal
+        self.lines.append(line := Line(self.inverter, waits=self.waits))
+        return line.reader, line

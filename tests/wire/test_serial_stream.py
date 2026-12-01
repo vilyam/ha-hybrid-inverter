@@ -1,5 +1,6 @@
 """The text cable over real byte links (DEVELOPING §7.9): `SerialStream`, opened as an entry opens it, to a text
-inverter behind a TCP converter on the loopback (`socket://`) and, on Linux, on a pty, through serialx itself."""
+inverter behind a TCP converter on the loopback (`socket://`) and, on Linux, on a pty, through serialx itself; and the
+shipped PI30 and PI18 models over it: the probe in probe order, and a write read back."""
 from __future__ import annotations
 
 import asyncio
@@ -8,20 +9,30 @@ import os
 import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import timezone
+from functools import partial
 from typing import Any
 
 import pytest
 import serialx
 
-from custom_components.hybrid_inverter.core.effects import Port, PortError
+from custom_components.hybrid_inverter.core.blocks import plan, plausible
+from custom_components.hybrid_inverter.core.effects import Port, PortError, TxOk
 from custom_components.hybrid_inverter.core.engine import Engine
+from custom_components.hybrid_inverter.core.flow import ProbeOutcome, probe_outcome
+from custom_components.hybrid_inverter.core.identity import classify
+from custom_components.hybrid_inverter.core.state import ReadingKind
 from custom_components.hybrid_inverter.core.types import LinkError, LinkTiming
 from custom_components.hybrid_inverter.engines.voltronic import PI18, PI30
 from custom_components.hybrid_inverter.engines.voltronic.locations import Query
+from custom_components.hybrid_inverter.shell.clock import SystemClock
+from custom_components.hybrid_inverter.shell.port import EndpointRecord, run_sequence
 from custom_components.hybrid_inverter.transports.serial_stream import SerialStream
-from tests.support.builders import make_host
+from tests.support.builders import fixture_replies, make_host
+from tests.support.fixtures import shipped_catalogue, shipped_profile
 from tests.support.links import serial_stream_link
 from tests.support.text_inverter import Converter, PtyPort, TextInverter
+from tests.support.transports import ENGINES
 
 pytestmark = pytest.mark.wire
 T = 0.5                                      # the link timeout on the loopback, seconds
@@ -98,6 +109,60 @@ async def test_a_converter_that_hangs_up_costs_one_connection_failure_and_the_ne
         assert raised.value.kind == LinkError.CONNECTION and not port.connected
         assert await port.transact(Query("QPI")) == ("PI30",)
         assert port.connected and line.clients == 2
+
+
+# ---------------------------------------------------------------- the shipped models over a converter
+
+async def _probe(url: str) -> ProbeOutcome:
+    """The config flow's probe on the text cable without Home Assistant: the identity group of each family that lists
+    the cable, in probe order, reads only, until one reads VALID, each family's port opened as a probe opens it."""
+    catalogue, link, endpoint, clock = shipped_catalogue(), serial_stream_link(port=url), EndpointRecord(), \
+        SystemClock(timezone.utc)
+    shared: dict[str, Any] = {}
+    found = []
+    for family in sorted((family for family in catalogue.families.values() if TRANSPORT.kind in family.transports),
+                         key=lambda family: family.probe_order):
+        planned = plan(family, tuple(block.key for block in family.identity.blocks))
+        async with TRANSPORT.open(link, ENGINES[family.engine], make_host(f"probe-{family.probe_order}", shared),
+                                  LinkTiming(T, 0.0)) as port:
+            results = await run_sequence(port, planned, clock, quiet_s=family.timing.quiet(T), endpoint=endpoint,
+                                         plausible=partial(plausible, family))
+        replies = {result.key: result.response for result in results if isinstance(result, TxOk)}
+        reading = classify(replies, family) if len(replies) == len(planned) else None
+        found.append((family.id, results, reading))
+        if reading is not None and reading.kind == ReadingKind.VALID:
+            break
+    return probe_outcome(found, catalogue, TRANSPORT, frozenset())
+
+
+async def test_a_probe_reads_a_pi30_unit_and_resolves_its_model() -> None:
+    async with Converter(_inverter(fixture_replies("pi30_base"))) as line:
+        found = await _probe(line.url)
+    assert (found.kind, found.family_id) == ("ok", "pi30_v1") and found.identity is not None
+    assert found.resolution is not None and found.resolution.profile_id == "pi30_generic"
+    assert (found.identity.serial, found.identity.fields["rated_power_w"]) == ("0000000000001", 4000)
+
+
+async def test_a_pi18_unit_silent_to_the_pi30_query_is_found_by_the_next_family() -> None:
+    """PI30 goes first: its query times out, the quiet gap passes, and the PI18 family reads the unit."""
+    async with Converter(_inverter(fixture_replies("pi18_base"), dialect="pi18", silent=True)) as line:
+        found = await _probe(line.url)
+    assert (found.kind, found.family_id) == ("ok", "pi18_v1") and found.resolution is not None
+    assert found.resolution.profile_id == "pi18_generic"
+
+
+async def test_a_write_goes_out_as_the_model_s_setter_and_reads_back() -> None:
+    """The setting's own location makes POP02 (its CRC escaped on the wire), the unit acknowledges it, and the
+    setting's block reads the new raw back."""
+    model = shipped_profile("pi30_generic")
+    spec = model.settings["output_source_priority"]
+    block, raw = model.block(spec.block), model.enums["output_source_priority"].raw("sbu")
+    inverter = _inverter(fixture_replies("pi30_base"), setters={"POP02": ("QPIRI", 16, "2")})
+    async with Converter(inverter) as line, _port(line.url) as port:
+        before = await port.transact(block.request())
+        assert block.raw(before, spec.at, spec.scale) == 0 and raw == 2
+        assert await port.transact(spec.at.write(raw, spec.scale, before)) is None
+        assert block.raw(await port.transact(block.request()), spec.at, spec.scale) == raw
 
 
 # ---------------------------------------------------------------- a tty (a pty pair)

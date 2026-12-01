@@ -146,6 +146,9 @@
       }
     },
     "switch": {
+      "buzzer_mode": {
+        "default": "mdi:volume-high"
+      },
       "lcd_auto_return": {
         "default": "mdi:monitor-arrow-down"
       },

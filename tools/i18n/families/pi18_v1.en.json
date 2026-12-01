@@ -1,0 +1,82 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Powering on",
+      "standby": "Standby",
+      "bypass": "Bypass",
+      "off_grid": "Off-grid",
+      "fault": "Fault",
+      "mains": "Mains"
+    },
+    "output_source_priority": {
+      "sub": "Solar, utility, battery (SUB)",
+      "sbu": "Solar, battery, utility (SBU)"
+    },
+    "charger_source_priority": {
+      "cso": "Solar first (CSO)",
+      "snu": "Solar and utility (SNU)",
+      "oso": "Solar only (OSO)"
+    },
+    "ac_input_range": {
+      "apl": "Appliances (APL)",
+      "ups": "UPS"
+    },
+    "battery_type": {
+      "agm": "AGM",
+      "fld": "Flooded (FLD)",
+      "user": "User-defined (USE)"
+    },
+    "parallel_mode": {
+      "single": "Single",
+      "parallel": "Parallel",
+      "three_phase_p1": "Three-phase: phase 1",
+      "three_phase_p2": "Three-phase: phase 2",
+      "three_phase_p3": "Three-phase: phase 3"
+    },
+    "bool": {"off": "Off", "on": "On"}
+  },
+  "bits": {
+    "fault": {
+      "output_short_circuit": "Output short circuit",
+      "battery_over_voltage": "Battery voltage too high",
+      "battery_under_voltage": "Battery voltage too low",
+      "inverter_over_current": "Inverter current too high",
+      "bus_over_voltage": "Bus voltage too high",
+      "bus_soft_start_failed": "Bus soft start failed",
+      "inverter_over_voltage": "Inverter voltage too high",
+      "inverter_under_voltage": "Inverter voltage too low",
+      "inverter_dc_offset": "DC component on the inverter output",
+      "inverter_soft_start_failed": "Inverter soft start failed",
+      "inverter_self_test_failed": "Inverter self-test failed",
+      "battery_open": "Battery disconnected",
+      "current_sensor_failed": "Current sensor failed",
+      "main_relay_failed": "Main relay failed",
+      "over_temperature": "Overheating",
+      "fan_blocked": "Fan stopped",
+      "overload_timeout": "Overload for too long",
+      "negative_power": "Negative inverter power"
+    },
+    "warning": {
+      "output_short_circuit": "Output short circuit",
+      "over_temperature": "Overheating",
+      "fan_blocked": "Fan stopped",
+      "overload": "Overload",
+      "battery_over_voltage": "Battery voltage too high",
+      "battery_under_shutdown": "Battery too low: output off",
+      "battery_low_voltage": "Battery voltage low",
+      "eeprom_fault": "Settings memory fault",
+      "power_limit": "Power limited",
+      "pv_over_voltage": "PV voltage too high",
+      "pv2_over_voltage": "PV2 voltage too high",
+      "mppt_overload": "PV charger overloaded",
+      "mppt2_overload": "PV charger 2 overloaded",
+      "battery_too_low_to_charge": "Battery too low to charge",
+      "battery_too_low_to_charge_2": "Battery too low to charge from PV2",
+      "grid_absent": "No grid"
+    }
+  },
+  "special": {"full": "Battery full (FUL)"},
+  "mode_rules": {
+    "fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared."
+  }
+}

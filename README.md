@@ -107,6 +107,10 @@ with its range, display program and verification source.
 | Other SMG-II inverters | `smg_classic_v1` | any other identity | **UNSUPPORTED** (diagnostics only) | — | — |
 | CVTE 3KU · 6.5 kW · 48 V | `cvte_3ku_6k5` | `model_code` 0 · `variant` 0 | **EXPERIMENTAL** (read-only, not verified on hardware) | — | — |
 | Other CVTE inverters | `cvte_3ku_v1` | any other identity | **EXPERIMENTAL** (read-only, not verified on hardware) | — | — |
+| Voltronic Power PI30 · {rated_power_w} W | `pi30_generic` | `model_code` 30 · `variant` 25, 27, 28 | **FULL** | 2 control + 6 advanced; 0 at the owner level | none yet |
+| Other Voltronic Power inverters | `pi30_v1` | any other identity | **MONITOR** (read-only) | — | — |
+| Voltronic Power PI18 · {rated_power_w} W | `pi18_generic` | `model_code` 18 · `variant` 25, 26 | **FULL** | 4 control + 5 advanced; 0 at the owner level | none yet |
+| Other Voltronic Power inverters | `pi18_v1` | any other identity | **MONITOR** (read-only) | — | — |
 <!-- support-matrix:end -->
 
 The CVTE 3KU map is used by inverters sold under several brands, reportedly including MAXHUB PV9000-48 S6.5, Anern

@@ -22,68 +22,11 @@ from custom_components.hybrid_inverter.transports.ha_modbus import SerialLink
 from custom_components.hybrid_inverter.transports.serial_stream import SerialStream, StreamLink
 from tests.support.builders import make_host
 from tests.support.links import serial_link, serial_stream_link
-from tests.support.text_inverter import TextInverter
+from tests.support.text_inverter import Serialx, TextInverter
 
 TRANSPORT = SerialStream()
 TIMING = LinkTiming(0.2, 0.0)                # the link timeout and the spacing on the in-memory line
 REPLIES = {"QPI": ["PI30"], "QMOD": ["L"]}
-
-
-class Line:
-    """One open of the port: the inverter answers a request when it is drained, as a port's driver hands it on."""
-
-    def __init__(self, inverter: TextInverter) -> None:
-        self.reader, self.inverter = asyncio.StreamReader(), inverter
-        self.sent: list[tuple[float, bytes]] = []       # when each request went out, and its bytes
-        self.closed = self.hung_up = False
-        self.failure: OSError | None = None              # the next drain fails with it: the port breaks in flight
-        self.lost: OSError | None = None                 # what `wait_closed` raises: the port was lost with it
-        self.cut = False                                 # the next reply stops halfway, and the far end closes
-
-    def write(self, data: bytes) -> None:
-        self.sent.append((asyncio.get_running_loop().time(), bytes(data)))
-
-    async def drain(self) -> None:
-        if self.failure is not None:
-            self.lost, self.failure = self.failure, None
-            raise self.lost
-        reply = self.inverter.reply(self.sent[-1][1])
-        if reply is not None:
-            self.reader.feed_data(reply[:len(reply) // 2] if self.cut else reply)
-        if self.cut:
-            self.hang_up()
-
-    def close(self) -> None:
-        self.closed = True
-
-    async def wait_closed(self) -> None:
-        if self.lost is not None:
-            raise self.lost
-
-    def is_closing(self) -> bool:
-        return self.closed or self.hung_up
-
-    def hang_up(self) -> None:
-        """The far end closes the line: what it holds stays readable, then the reader ends."""
-        self.hung_up = True
-        self.reader.feed_eof()
-
-
-class Serialx:
-    """serialx's open, patched: each one a new line to the inverter, or the error `refusal`; its arguments kept."""
-
-    def __init__(self, inverter: TextInverter) -> None:
-        self.inverter = inverter
-        self.lines: list[Line] = []
-        self.calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-        self.refusal: BaseException | None = None
-
-    async def open_serial_connection(self, *args: Any, **kwargs: Any) -> tuple[asyncio.StreamReader, Line]:
-        self.calls.append((args, kwargs))
-        if self.refusal is not None:
-            raise self.refusal
-        self.lines.append(line := Line(self.inverter))
-        return line.reader, line
 
 
 @pytest.fixture

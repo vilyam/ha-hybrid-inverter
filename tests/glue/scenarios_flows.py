@@ -5,9 +5,11 @@ Home Assistant's own flow managers. A `Walk` reads each result back as a state o
 must start where the flow is and land on its edge's target; `SCENARIOS` names the edges each scenario takes, and the
 tests check that the table covers every edge. The inverter is a register fixture behind an in-memory shared Modbus
 connection (`FakeModbus`, patched into `ha_port` by dotted path), whose request log shows what the probe read and
-that it wrote nothing. The probe's clock does not wait out quiet gaps (the gap is still set, and R-SEQ itself is the
-shell's tested rule), so a failing probe takes no real seconds. A bench gives what differs between the kernel and
-Home Assistant: the instance, entries with a seeded Store, and the repairs manager.
+that it wrote nothing; or a text fixture's unit behind serialx's open, patched with an in-memory line on the host's
+ports, so the text cable runs its real shared stream and the line's log shows every request. The probe's clock does
+not wait out quiet gaps (the gap is still set, and R-SEQ itself is the shell's tested rule), and a text unit that
+leaves a request unanswered times out at once, so a failing probe takes no real seconds. A bench gives what differs
+between the kernel and Home Assistant: the instance, entries with a seeded Store, and the repairs manager.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ import string
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
@@ -28,6 +30,7 @@ from typing import Any, Protocol
 from unittest.mock import patch
 
 import pytest
+import serialx
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.data_entry_flow import InvalidData, UnknownFlow, section
 from homeassistant.exceptions import HomeAssistantError
@@ -38,7 +41,7 @@ from modbus_connection import (ClientClosedError, ModbusConnectionError, ModbusE
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEvent
 
 from custom_components.hybrid_inverter.core.transport import Link
-from tests.support.transports import COLLECTOR, MODBUS_TCP, RTU_OVER_TCP, SERIAL
+from tests.support.transports import COLLECTOR, ENGINES, MODBUS_TCP, RTU_OVER_TCP, SERIAL, SERIAL_STREAM
 from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from custom_components.hybrid_inverter import config_flow, flow_forms, ha_port
 from custom_components.hybrid_inverter.const import DOMAIN
@@ -47,7 +50,7 @@ from custom_components.hybrid_inverter.core.catalogue import build_catalogue, pr
 from custom_components.hybrid_inverter.core.entry import entry_data
 from custom_components.hybrid_inverter.core.fsm import Machine
 from custom_components.hybrid_inverter.core.i18n import consent_variant, flow_error_key
-from custom_components.hybrid_inverter.core.identity import classify, resolve
+from custom_components.hybrid_inverter.core.identity import resolve
 from custom_components.hybrid_inverter.core.keys import (OPT_ALLOW_AUTOMATIONS, OPT_BATTERY_POWER_SOURCE,
                                                          OPT_CONTROL_LEVEL, OPT_GRID_WINDOW, OPT_GRID_WINDOW_MAX_V,
                                                          OPT_GRID_WINDOW_MIN_V, OPT_IGNORED_WARNINGS,
@@ -57,7 +60,7 @@ from custom_components.hybrid_inverter.core.options import MENUS, defaults, page
 from custom_components.hybrid_inverter.core.persist import to_json
 from custom_components.hybrid_inverter.core.profile import Catalogue, CatalogueError, Profile
 from custom_components.hybrid_inverter.core.state import (Budget, Identity, InstallFacts, LockKind, LockState,
-                                                          ReadingKind, WriteRecord)
+                                                          WriteRecord)
 from custom_components.hybrid_inverter.core.types import (Actor, ControlLevel, FlowError, Instant, LinkError,
                                                           LockReason, SupportLevel, Verdict)
 from custom_components.hybrid_inverter.core.effects import PortError, Request, Response
@@ -68,9 +71,11 @@ from custom_components.hybrid_inverter.shell.clock import SystemClock
 from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.transports.collector import Collector, CollectorLink
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
-from tests.support.builders import make_state
+from tests.support.builders import fixture_replies, make_state
+from tests.support.fixtures import identity_of
 from tests.support.links import (COLLECTOR_HOST, collector_link, modbus_tcp_link, rtu_over_tcp_link,
-                                 serial_link)
+                                 serial_link, serial_stream_link)
+from tests.support.text_inverter import Serialx, TextInverter
 from custom_components.hybrid_inverter.core.types import LinkTiming
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -86,6 +91,7 @@ CLOSED = "closed"                                       # what a walk observes o
 FLOW_MACHINES: tuple[Machine, ...] = (tables.CONFIG_FLOW, tables.RECONFIGURE_FLOW, tables.OPTIONS_FLOW,
                                       tables.REPAIR_FLOW)
 SMG, CVTE = "smg_classic_v1", "cvte_3ku_v1"
+MENU = ["serial", "serial_stream", "rtu_over_tcp", "modbus_tcp", "collector"]   # the transport menu, in its order
 _SMG_FIRST_BLOCK = 171                                  # the SMG identity block a "late" failure lets answer
 PACKAGE_LOGGER = "custom_components.hybrid_inverter"
 MISSING_LABEL = "—"                                     # what the flow texts show for a path our files lack
@@ -193,13 +199,21 @@ def _params(link: Link) -> Any:
     return TRANSPORTS[link.transport].params(link)
 
 
+def _no_text() -> Serialx:
+    """What a text cable reaches before a scenario puts a text unit there: silence, as from a Modbus inverter, which
+    ignores text; an unanswered request times out at once."""
+    return Serialx(TextInverter({}, silent=True), waits=False)
+
+
 @dataclass
 class Ports:
-    """The host's serial ports: which local paths exist, their by-id aliases, and every presence check."""
+    """The host's serial ports: which local paths exist, their by-id aliases, every presence check, and the text unit
+    serialx's patched open reaches on them, with each line it opened."""
 
     present: set[str]
     aliases: dict[str, str]
     checked: list[str]
+    serialx: Serialx = field(default_factory=_no_text)
 
     async def present_now(self, hass: Any, path: str) -> bool:
         """`ha_port.async_port_present`."""
@@ -221,11 +235,13 @@ class NoWaitClock(SystemClock):
 
 @contextmanager
 def patched(modbus: FakeModbus, ports: Ports) -> Iterator[None]:
-    """Put the in-memory connections and ports behind `ha_port` by dotted path (DEVELOPING §3.9), and the clock."""
+    """Put the in-memory connections and ports behind `ha_port` by dotted path (DEVELOPING §3.9), the text lines
+    behind serialx's open, and the clock."""
     with patch.multiple(ha_port, async_get_unit=modbus.get_unit, async_get_temporary_unit=modbus.temporary_unit,
                         async_port_present=ports.present_now, async_canonical_port=ports.canonical), \
             patch.object(Collector, "open", modbus.collector_open), \
             patch.object(Collector, "discover", modbus.collector_discover), \
+            patch.object(serialx, "open_serial_connection", ports.serialx.open_serial_connection), \
             patch.object(flow_forms, "SystemClock", NoWaitClock):
         yield
 
@@ -266,15 +282,17 @@ def registers(fixture: str, **changes: int) -> dict[str, dict[str, int]]:
     return raw  # type: ignore[no-any-return]
 
 
+def text_unit(fixture: str) -> TextInverter:
+    """A text fixture's unit, answering in the dialect of the family that reads it."""
+    family_id, _ = identify(fixture)
+    return TextInverter(fixture_replies(fixture), dialect=catalogue().families[family_id].engine)
+
+
 def identify(fixture: str) -> tuple[str, Identity]:
     """The fixture's family and identity, as the probe reads them."""
-    regs = {int(a): v for a, v in registers(fixture)["holding"].items()}
-    for family in sorted(catalogue().families.values(), key=lambda p: p.probe_order):
-        reading = classify({b.key: tuple(regs.get(b.start + i, 0) for i in range(b.count))
-                            for b in family.identity.blocks}, family)
-        if reading.kind == ReadingKind.VALID and reading.identity is not None:
-            return family.id, reading.identity
-    raise AssertionError(f"{fixture} has no valid identity")
+    found = identity_of(fixture)
+    assert found is not None, f"{fixture} has no valid identity"
+    return found
 
 
 @dataclass(frozen=True)
@@ -299,14 +317,17 @@ def plan(fixture: str, *, link: Link | None = None, for_diagnostics: bool = Fals
     facts = InstallFacts(has_pv=True)
     return Plan(entry_data(link, identity, family_id, profile_id, facts),
                 {**defaults(profile, facts), **options},
-                identity.serial, profile.naming.model, link, profile)
+                identity.serial, profile.naming.filled(identity.flat()).model, link, profile)
 
 
 async def add(bench: Bench, fixture: str = "smg_m2", *, store: Mapping[str, Any] | None = None,
               **kwargs: Any) -> tuple[ConfigEntry, Plan]:
-    """Load the fixture into its device and add its entry."""
+    """Load the fixture into its device, a Modbus unit or the text unit on the host's ports, and add its entry."""
     found = plan(fixture, **kwargs)
-    bench.modbus.unit(found.link).load_raw(registers(fixture))
+    if found.link.transport == SERIAL_STREAM.kind:
+        bench.ports.serialx.inverter = text_unit(fixture)
+    else:
+        bench.modbus.unit(found.link).load_raw(registers(fixture))
     return await bench.async_add(found, store=store), found
 
 
@@ -521,6 +542,11 @@ def serial_form(port: str = PORT, **line: Any) -> dict[str, Any]:
                                    "stopbits": 1, **line}}
 
 
+def stream_form(port: str = PORT, **line: Any) -> dict[str, Any]:
+    """The text cable form's values: the port and the `link` section (defaults: 2400 8N1)."""
+    return {"port": port, "link": {"baudrate": 2400, "bytesize": 8, "parity": "none", "stopbits": 1, **line}}
+
+
 def tcp_form(tcp_port: int, device_id: int = 1, host: str = GATEWAY) -> dict[str, Any]:
     """A gateway form's values."""
     return {"host": host, "tcp_port": tcp_port, "link": {"device_id": device_id}}
@@ -566,6 +592,19 @@ def read_starts(unit: MockModbusUnit) -> list[int]:
 def identity_starts(family_id: str) -> list[int]:
     """The start addresses of a family's identity group, in plan order."""
     return [block.start for block in catalogue().families[family_id].identity.blocks]
+
+
+def identity_frames(family_id: str) -> list[bytes]:
+    """The requests of a text family's identity group as they go out, in plan order."""
+    family = catalogue().families[family_id]
+    frames = ENGINES[family.engine].frames
+    assert frames is not None
+    return [frames.encode(block.request(), 0) for block in family.identity.blocks]
+
+
+def text_sent(bench: Bench) -> list[bytes]:
+    """Every request the text unit got, in order, over every line serialx opened."""
+    return [data for line in bench.ports.serialx.lines for _, data in line.sent]
 
 
 def error_of(result: Mapping[str, Any]) -> str:
@@ -648,7 +687,7 @@ async def config_full_model_on_a_usb_port(bench: Bench) -> None:
     unit = bench.modbus.unit(link)
     unit.load_raw(registers("smg_m2"))
     walk = await config(bench)
-    assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp", "collector"]
+    assert walk.result["menu_options"] == MENU
     await walk.pick("F1", "serial")
     result = await probe_to_result(walk, serial_form(), edges=("F4", "F5", "F10"))
     assert result["step_id"] == "confirm_full" and shown(result) == {"has_pv": True}
@@ -921,6 +960,56 @@ async def config_line_settings_of_a_shared_port(bench: Bench) -> None:
     assert result["step_id"] == "confirm_full" and walk.placeholders["serial"] == "…0002"
 
 
+@scenario("F1", "F4", "F5", "F10", "F11")
+async def config_a_pi30_unit_on_the_text_cable(bench: Bench) -> None:
+    """A PI30 unit on the text cable: the form offers 2400 8N1; the probe opens the port's alias with them, reads the
+    PI30 identity group only and stops there; the full model's confirm; the entry names no unit address."""
+    bench.ports.serialx.inverter = text_unit("pi30_base")
+    walk = await config(bench)
+    result = await walk.pick("F1", SERIAL_STREAM.kind)
+    assert shown(result) == {"baudrate": 2400, "bytesize": 8, "parity": "none", "stopbits": 1}
+    result = await probe_to_result(walk, stream_form(), edges=("F4", "F5", "F10"))
+    assert result["step_id"] == "confirm_full" and walk.placeholders["profile"] == "pi30_generic"
+    assert walk.placeholders["serial"] == "…0001" and walk.placeholders["rated_power"] == "4000 W"
+    assert bench.ports.serialx.calls == [((BY_ID,), {"baudrate": 2400, "byte_size": 8, "parity": "N", "stopbits": 1})]
+    assert text_sent(bench) == identity_frames("pi30_v1")
+    result = await walk.submit("F11", {"has_pv": True})
+    entry: ConfigEntry = result["result"]
+    facts = InstallFacts(has_pv=True)
+    assert dict(entry.data) == entry_data(serial_stream_link(port=BY_ID), identify("pi30_base")[1], "pi30_v1",
+                                          "pi30_generic", facts)
+    assert "device_id" not in entry.data and entry.title == "PI30 · 4000 W"
+    await settle(bench)
+    assert entry.state is ConfigEntryState.LOADED
+
+
+@scenario("F1", "F4", "F5", "F10", "F18")
+async def config_a_pi18_unit_after_the_pi30_family(bench: Bench) -> None:
+    """A PI18 unit refuses PI30's first query in its own dialect, which PI30 reads as garbage: the PI30 family stops
+    there, and the PI18 family, tried next, reads the unit; closing adds nothing."""
+    bench.ports.serialx.inverter = text_unit("pi18_base")
+    walk = await config(bench)
+    await walk.pick("F1", SERIAL_STREAM.kind)
+    result = await probe_to_result(walk, stream_form(), edges=("F4", "F5", "F10"))
+    assert result["step_id"] == "confirm_full" and walk.placeholders["profile"] == "pi18_generic"
+    assert text_sent(bench) == identity_frames("pi30_v1")[:1] + identity_frames("pi18_v1")
+    await walk.close("F18")
+    assert not bench.hass.config_entries.async_entries(DOMAIN)
+
+
+@scenario("F1", "F4", "F5", "F6", "F15")
+async def config_a_modbus_unit_on_the_text_cable(bench: Bench) -> None:
+    """A Modbus inverter ignores text: each family's first query goes unanswered, so the probe says no PI30 or PI18
+    answer came, with the line's speed; the form keeps the port; close."""
+    walk = await config(bench)
+    await walk.pick("F1", SERIAL_STREAM.kind)
+    result = await probe_to_result(walk, stream_form(), edges=("F4", "F5", "F6"))
+    assert error_of(result) == flow_error_key("no_reply_serial_stream") and walk.placeholders["baudrate"] == "2400"
+    assert shown(result)["port"] == PORT
+    assert text_sent(bench) == identity_frames("pi30_v1")[:1] + identity_frames("pi18_v1")[:1]
+    await walk.close("F15")
+
+
 # every config error a probe can end with (F6): the device's failure, the transport and the error key
 PROBE_ERRORS: tuple[tuple[Any, str, str], ...] = (
     (OSError(errno.EBUSY, "busy"), SERIAL.kind, "port_busy"),
@@ -1031,6 +1120,25 @@ async def reconfigure_a_collector_entry_without_a_search(bench: Bench) -> None:
     assert entry.data["host"] == "192.0.2.12" and entry.state is ConfigEntryState.LOADED
 
 
+@scenario("R1", "R3", "R4", "R8")
+async def reconfigure_a_text_cable_entry_probes_on_the_port_it_holds(bench: Bench) -> None:
+    """A text cable entry's form shows its port and line settings; its probe shares the one open port of the loaded
+    entry, as serialx locks a port for one opener; success reloads the entry, which opens the port again."""
+    entry, _ = await add(bench, "pi30_base", link=serial_stream_link(port=BY_ID))
+    runtime, lines = rt(entry), bench.ports.serialx.lines
+    walk = await reconfigure(bench, entry)
+    result = await walk.pick("R1", SERIAL_STREAM.kind)
+    assert shown(result) == {"port": BY_ID, "baudrate": 2400, "bytesize": 8, "parity": "none", "stopbits": 1}
+    await walk.submit("R3", stream_form(BY_ID))
+    assert entry.state is ConfigEntryState.LOADED and rt(entry) is runtime     # the probe runs next to it
+    await walk.finished("R4")
+    assert len(lines) == 1 and not lines[0].closed                 # the probe read the unit on the entry's open
+    await walk.dispatched("R8")
+    await settle(bench)
+    assert entry.state is ConfigEntryState.LOADED and rt(entry) is not runtime
+    assert len(lines) == 2 and lines[0].closed
+
+
 @scenario("O2", "O17", "O25", "R1", "R3", "R4", "R8")
 async def a_damaged_entry_says_why_and_reconfigure_mends_it(bench: Bench) -> None:
     """Unreadable entry data: the hub offers the status, which says what to do; Reconfigure writes a whole link."""
@@ -1059,7 +1167,7 @@ async def reconfigure_to_another_port(bench: Bench) -> None:
     runtime = rt(entry)
     bench.modbus.unit(serial_link(1, port=OTHER_PORT)).load_raw(registers("smg_m2"))
     walk = await reconfigure(bench, entry)
-    assert walk.result["menu_options"] == ["serial", "rtu_over_tcp", "modbus_tcp", "collector"]
+    assert walk.result["menu_options"] == MENU
     result = await walk.pick("R1", "serial")
     assert shown(result) == {"port": BY_ID, "baudrate": 9600, "device_id": 1, "bytesize": 8, "parity": "none",
                              "stopbits": 1}

@@ -1,0 +1,86 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Powering on",
+      "standby": "Standby",
+      "mains": "Mains",
+      "off_grid": "Off-grid",
+      "fault": "Fault",
+      "power_saving": "Power saving",
+      "shutdown": "Shutting down"
+    },
+    "output_source_priority": {
+      "uti": "Utility first (UTI)",
+      "sol": "Solar first (SOL)",
+      "sbu": "Solar, battery, utility (SBU)"
+    },
+    "charger_source_priority": {
+      "uti": "Utility first",
+      "cso": "Solar first (CSO)",
+      "snu": "Solar and utility (SNU)",
+      "oso": "Solar only (OSO)"
+    },
+    "ac_input_range": {
+      "apl": "Appliances (APL)",
+      "ups": "UPS"
+    },
+    "battery_type": {
+      "agm": "AGM",
+      "fld": "Flooded (FLD)",
+      "user": "User-defined (USE)",
+      "pylontech": "Pylontech lithium",
+      "shinheung": "Shinheung lithium",
+      "weco": "WECO lithium",
+      "soltaro": "Soltaro lithium",
+      "bak": "BAK lithium",
+      "lib_protocol": "Lithium with the LIb protocol",
+      "third_party_lithium": "Third-party lithium"
+    },
+    "parallel_mode": {
+      "single": "Single",
+      "parallel": "Parallel",
+      "three_phase_p1": "Three-phase: phase 1",
+      "three_phase_p2": "Three-phase: phase 2",
+      "three_phase_p3": "Three-phase: phase 3"
+    },
+    "bool": {"off": "Off", "on": "On"}
+  },
+  "bits": {
+    "fault": {
+      "output_short_circuit": "Output short circuit",
+      "battery_short_circuit": "Battery short circuit",
+      "battery_open": "Battery disconnected",
+      "inverter_over_current": "Inverter current too high",
+      "bus_over_voltage": "Bus voltage too high",
+      "bus_under_voltage": "Bus voltage too low",
+      "bus_soft_start_failed": "Bus soft start failed",
+      "inverter_over_voltage": "Inverter voltage too high",
+      "inverter_under_voltage": "Inverter voltage too low",
+      "inverter_dc_offset": "DC component on the inverter output",
+      "inverter_soft_start_failed": "Inverter soft start failed",
+      "inverter_self_test_failed": "Inverter self-test failed",
+      "current_sensor_failed": "Current sensor failed",
+      "inverter_fault": "Inverter fault"
+    },
+    "warning": {
+      "over_temperature": "Overheating",
+      "fan_blocked": "Fan stopped",
+      "overload": "Overload",
+      "battery_over_voltage": "Battery voltage too high",
+      "battery_under_shutdown": "Battery too low: output off",
+      "battery_low_voltage": "Battery voltage low",
+      "eeprom_fault": "Settings memory fault",
+      "power_limit": "Power limited",
+      "pv_over_voltage": "PV voltage too high",
+      "mppt_overload_fault": "PV charger overload fault",
+      "mppt_overload": "PV charger overloaded",
+      "battery_too_low_to_charge": "Battery too low to charge",
+      "grid_absent": "No grid",
+      "pv_loss": "No PV input"
+    }
+  },
+  "special": {"full": "Battery full (FUL)"},
+  "mode_rules": {
+    "fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared."
+  }
+}

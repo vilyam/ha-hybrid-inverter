@@ -1,4 +1,5 @@
-"""The five shipped profiles: they build, Models 1 and 2 equal the golden write data, and the CVTE plan is safe."""
+"""The nine shipped profiles: they build, the models that write equal the golden write data, and the CVTE plan is
+safe."""
 from __future__ import annotations
 
 import json
@@ -60,7 +61,7 @@ def test_every_document_builds_as_its_kind(catalogue, docs: dict) -> None:
 
 @pytest.mark.parametrize("model_id", sorted(GOLDEN))
 def test_writes_equal_the_golden_data(catalogue, model_id: str) -> None:
-    """Tiers, ranges, values, LCD programs, risks, caps, notes and `verified` of Models 1 and 2."""
+    """Tiers, ranges, values, LCD programs, risks, caps, notes and `verified` of every model that writes."""
     golden, model = GOLDEN[model_id], catalogue.models[model_id]
     writes = {key: spec.write for key, spec in model.settings.items() if spec.write is not None}
     assert sorted(k for k, w in writes.items() if w.tier == "control") == golden["control"]
@@ -74,9 +75,11 @@ def test_writes_equal_the_golden_data(catalogue, model_id: str) -> None:
 
 
 def test_the_golden_counts() -> None:
-    """Model 1: 6 control + 12 advanced, none verified; Model 2: 6 + 14, seven verified."""
+    """Model 1: 6 control + 12 advanced, none verified; Model 2: 6 + 14, seven verified; the generic PI30 model 2 + 6
+    and the PI18 one 4 + 5, none verified."""
     counts = {key: (len(g["control"]), len(g["advanced"]), len(g["verified"])) for key, g in GOLDEN.items()}
-    assert counts == {"anl_4200t_24l_w": (6, 12, 0), "anj_4000w_24v_p1": (6, 14, 7)}
+    assert counts == {"anl_4200t_24l_w": (6, 12, 0), "anj_4000w_24v_p1": (6, 14, 7), "pi30_generic": (2, 6, 0),
+                      "pi18_generic": (4, 5, 0)}
 
 
 @pytest.mark.parametrize("model_id", sorted(GOLDEN))
@@ -84,7 +87,7 @@ def test_rules_equal_the_golden_data(docs: dict, catalogue, model_id: str) -> No
     """The rule and mode-rule texts are the golden ones, and each parsed rule names exactly the keys of its text."""
     golden, model = GOLDEN[model_id], catalogue.models[model_id]
     doc = docs[f"models/{model_id}.json"]
-    assert {r["id"]: {"expr": r["expr"], "basis": r["basis"]} for r in doc["rules"]} == golden["rules"]
+    assert {r["id"]: {"expr": r["expr"], "basis": r["basis"]} for r in doc.get("rules", ())} == golden["rules"]
     assert [rule.id for rule in model.rules] == list(golden["rules"])
     for rule in model.rules:
         text = golden["rules"][rule.id]["expr"]

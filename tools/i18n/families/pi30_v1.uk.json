@@ -1,0 +1,86 @@
+{
+  "enums": {
+    "mode": {
+      "power_on": "Увімкнення",
+      "standby": "Очікування",
+      "mains": "Від мережі",
+      "off_grid": "Від батареї",
+      "fault": "Несправність",
+      "power_saving": "Енергозбереження",
+      "shutdown": "Вимкнення"
+    },
+    "output_source_priority": {
+      "uti": "Спершу мережа (UTI)",
+      "sol": "Спершу сонце (SOL)",
+      "sbu": "Сонце → батарея → мережа (SBU)"
+    },
+    "charger_source_priority": {
+      "uti": "Спершу мережа",
+      "cso": "Спершу сонце (CSO)",
+      "snu": "Сонце й мережа (SNU)",
+      "oso": "Лише сонце (OSO)"
+    },
+    "ac_input_range": {
+      "apl": "Побутові прилади (APL)",
+      "ups": "UPS"
+    },
+    "battery_type": {
+      "agm": "AGM",
+      "fld": "Заливна (FLD)",
+      "user": "Власні налаштування (USE)",
+      "pylontech": "Літієва Pylontech",
+      "shinheung": "Літієва Shinheung",
+      "weco": "Літієва WECO",
+      "soltaro": "Літієва Soltaro",
+      "bak": "Літієва BAK",
+      "lib_protocol": "Літієва з протоколом LIb",
+      "third_party_lithium": "Літієва іншого виробника"
+    },
+    "parallel_mode": {
+      "single": "Один інвертор",
+      "parallel": "Паралельно",
+      "three_phase_p1": "Три фази: фаза 1",
+      "three_phase_p2": "Три фази: фаза 2",
+      "three_phase_p3": "Три фази: фаза 3"
+    },
+    "bool": {"off": "Вимкнено", "on": "Увімкнено"}
+  },
+  "bits": {
+    "fault": {
+      "output_short_circuit": "Коротке замикання на виході",
+      "battery_short_circuit": "Коротке замикання батареї",
+      "battery_open": "Батарею від'єднано",
+      "inverter_over_current": "Завеликий струм інвертора",
+      "bus_over_voltage": "Завелика напруга шини",
+      "bus_under_voltage": "Замала напруга шини",
+      "bus_soft_start_failed": "Збій плавного пуску шини",
+      "inverter_over_voltage": "Завелика напруга інвертора",
+      "inverter_under_voltage": "Замала напруга інвертора",
+      "inverter_dc_offset": "Постійна складова на виході інвертора",
+      "inverter_soft_start_failed": "Збій плавного пуску інвертора",
+      "inverter_self_test_failed": "Збій самоперевірки інвертора",
+      "current_sensor_failed": "Несправний датчик струму",
+      "inverter_fault": "Несправність інвертора"
+    },
+    "warning": {
+      "over_temperature": "Перегрів",
+      "fan_blocked": "Вентилятор зупинився",
+      "overload": "Перевантаження",
+      "battery_over_voltage": "Завелика напруга батареї",
+      "battery_under_shutdown": "Батарея розряджена: вихід вимкнено",
+      "battery_low_voltage": "Низька напруга батареї",
+      "eeprom_fault": "Збій пам'яті налаштувань",
+      "power_limit": "Потужність обмежено",
+      "pv_over_voltage": "Завелика напруга панелей",
+      "mppt_overload_fault": "Несправність: перевантаження сонячного зарядного модуля",
+      "mppt_overload": "Перевантаження сонячного зарядного модуля",
+      "battery_too_low_to_charge": "Батарея надто розряджена для заряду",
+      "grid_absent": "Немає мережі",
+      "pv_loss": "Немає живлення від панелей"
+    }
+  },
+  "special": {"full": "Батарея заряджена (FUL)"},
+  "mode_rules": {
+    "fault_mode": "Інвертор у режимі несправності: налаштування можна змінити лише після того, як несправність зникне."
+  }
+}

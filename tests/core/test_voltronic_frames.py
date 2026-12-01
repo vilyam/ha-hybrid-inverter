@@ -2,7 +2,8 @@
 dialects send, where a reply ends in the bytes received so far, and what a whole reply decodes to.
 
 The CRC vectors are the ones the vendor documents and the open implementations print, or computed with
-`binascii.crc_hqx`; the setters come from locations the tests build as a family document gives them.
+`binascii.crc_hqx`; the setters come from locations the tests build as a family document gives them, and from the
+settings of each dialect's shipped model.
 """
 from __future__ import annotations
 
@@ -17,8 +18,10 @@ from custom_components.hybrid_inverter.engines.voltronic import PI18, PI30
 from custom_components.hybrid_inverter.engines.voltronic.crc import checksum, valid
 from custom_components.hybrid_inverter.engines.voltronic.engine import Voltronic
 from custom_components.hybrid_inverter.engines.voltronic.locations import NAK, Query, Setter
+from tests.support.fixtures import shipped_profile
 
 QUERY, SETTER = Query("QPIGS"), Setter("POP02")
+SHIPPED_MODELS = {PI30.kind: "pi30_generic", PI18.kind: "pi18_generic"}       # each dialect's model, by its engine
 CRC_VECTORS = [                                                     # the body, its raw CRC, the CRC sent
     (b"QPIGS", b"\xb7\xa9", b"\xb7\xa9"), (b"QGMN", b"\x49\x28", b"\x49\x29"), (b"POP02", b"\xe2\x0a", b"\xe2\x0b"),
     (b"QBOOT", b"\x0a\x88", b"\x0b\x88"), (b"(NAK", b"\x73\x73", b"\x73\x73"), (b"(ACK", b"\x39\x20", b"\x39\x20"),
@@ -70,30 +73,32 @@ def test_a_query_goes_out_as_its_dialect_frames_it(engine: Voltronic, command: s
     assert _frames(engine).encode(Query(command), 0) == _frames(engine).encode(Query(command), 7) == sent
 
 
-@pytest.mark.parametrize("engine, at, raw, sent", [
-    (PI30, {"num": ["QPIRI", 16], "set": "POP{:02d}"}, 0, b"POP00\xc2\x48\r"),
-    (PI30, {"num": ["QPIRI", 16], "set": "POP{:02d}"}, 2, b"POP02\xe2\x0b\r"),
-    (PI30, {"num": ["QPIRI", 15], "set": "PGR{:02d}"}, 1, b"PGR01\x39\xca\r"),
-    (PI30, {"num": ["QPIRI", 14], "set": "MCHGC0{:02d}"}, 40, b"MCHGC040\x7b\xd3\r"),
-    (PI30, {"num": ["QPIRI", 14], "set": "MCHGC0{:02d}"}, 90, b"MCHGC090\x0e\x8f\r"),
-    (PI30, {"flag": ["QFLAG", "a"], "set": ["PDa", "PEa"]}, 1, b"PEa\xd0\x70\r"),
-    (PI30, {"flag": ["QFLAG", "v"], "set": ["PDv", "PEv"]}, 0, b"PDv\x81\x97\r"),
-    (PI18, {"num": ["PIRI", 17], "set": "POP{}"}, 1, b"^S007POP1\x0e\x10\r"),
-    (PI18, {"num": ["PIRI", 18], "set": "PCP0,{}"}, 2, b"^S009PCP0,2\xbf\x64\r"),
-    (PI18, {"num": ["PIRI", 16], "set": "PGR{}"}, 1, b"^S007PGR1\xc2\xd3\r"),
-    (PI18, {"num": ["PIRI", 15], "set": "MCHGC0,{:03d}"}, 60, b"^S013MCHGC0,060\x3b\x1b\r"),
-    (PI18, {"num": ["PIRI", 14], "set": "MUCHGC0,{:03d}"}, 60, b"^S014MUCHGC0,060\x11\x29\r"),
-    (PI18, {"num": ["FLAG", 2], "set": ["PDC", "PEC"]}, 1, b"^S006PEC\x9b\x22\r"),
-    (PI18, {"num": ["FLAG", 5], "set": ["PDF", "PEF"]}, 0, b"^S006PDF\xf8\xb6\r"),
+@pytest.mark.parametrize("engine, key, at, raw, sent", [
+    (PI30, "output_source_priority", {"num": ["QPIRI", 16], "set": "POP{:02d}"}, 0, b"POP00\xc2\x48\r"),
+    (PI30, "output_source_priority", {"num": ["QPIRI", 16], "set": "POP{:02d}"}, 2, b"POP02\xe2\x0b\r"),
+    (PI30, "ac_input_range", {"num": ["QPIRI", 15], "set": "PGR{:02d}"}, 1, b"PGR01\x39\xca\r"),
+    (PI30, "max_charge_current", {"num": ["QPIRI", 14], "set": "MCHGC0{:02d}"}, 40, b"MCHGC040\x7b\xd3\r"),
+    (PI30, "max_charge_current", {"num": ["QPIRI", 14], "set": "MCHGC0{:02d}"}, 90, b"MCHGC090\x0e\x8f\r"),
+    (PI30, "buzzer_mode", {"flag": ["QFLAG", "a"], "set": ["PDa", "PEa"]}, 1, b"PEa\xd0\x70\r"),
+    (PI30, "over_temperature_restart", {"flag": ["QFLAG", "v"], "set": ["PDv", "PEv"]}, 0, b"PDv\x81\x97\r"),
+    (PI18, "output_source_priority", {"num": ["PIRI", 17], "set": "POP{}"}, 1, b"^S007POP1\x0e\x10\r"),
+    (PI18, "charger_source_priority", {"num": ["PIRI", 18], "set": "PCP0,{}"}, 2, b"^S009PCP0,2\xbf\x64\r"),
+    (PI18, "ac_input_range", {"num": ["PIRI", 16], "set": "PGR{}"}, 1, b"^S007PGR1\xc2\xd3\r"),
+    (PI18, "max_charge_current", {"num": ["PIRI", 15], "set": "MCHGC0,{:03d}"}, 60, b"^S013MCHGC0,060\x3b\x1b\r"),
+    (PI18, "max_ac_charge_current", {"num": ["PIRI", 14], "set": "MUCHGC0,{:03d}"}, 60,
+     b"^S014MUCHGC0,060\x11\x29\r"),
+    (PI18, "lcd_auto_return", {"num": ["FLAG", 2], "set": ["PDC", "PEC"]}, 1, b"^S006PEC\x9b\x22\r"),
+    (PI18, "lcd_backlight", {"num": ["FLAG", 5], "set": ["PDF", "PEF"]}, 0, b"^S006PDF\xf8\xb6\r"),
 ], ids=_ids)
-def test_a_setting_s_location_writes_the_setter_its_dialect_frames(engine: Voltronic, at: dict[str, Any], raw: int,
-                                                                   sent: bytes) -> None:
+def test_a_setting_s_location_writes_the_setter_its_dialect_frames(engine: Voltronic, key: str, at: dict[str, Any],
+                                                                   raw: int, sent: bytes) -> None:
     """The exact bytes, CRC escapes included (POP02, MCHGC090, POP1 and MUCHGC 60 A), of a setter made by a location
-    as a family document gives it."""
-    location = engine.location(at)
-    assert location is not None
-    request = location.write(raw, 1.0, None)
-    assert type(request) in engine.requests and _frames(engine).encode(request, 0) == sent
+    as a family document gives it, and by the setting's own location in the dialect's shipped model."""
+    location, model = engine.location(at), shipped_profile(SHIPPED_MODELS[engine.kind])
+    assert location is not None and model.settings[key].write is not None
+    for found in (location, model.settings[key].at):
+        request = found.write(raw, 1.0, None)
+        assert type(request) in engine.requests and _frames(engine).encode(request, 0) == sent
 
 
 @dataclass(frozen=True, slots=True)

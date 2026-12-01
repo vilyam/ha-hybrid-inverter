@@ -1,0 +1,18 @@
+{
+  "about": {
+    "unit": "a PI18 unit: PIRI with 26 fields and FWS with 18, as real units send them",
+    "captured": "PI, ID, GS, PIRI, FWS and MOD are test responses of jblance/mpp-solar (https://github.com/jblance/mpp-solar, mppsolar/protocols/pi18.py and pi18sv.py, MIT License), replies of two units; the ID serial is replaced by a synthetic one",
+    "documented_shape": "FLAG has no captured reply here: it is written in the shape the vendor's PI18 document gives, nine flags A to I"
+  },
+  "replies": {
+    "PI": ["18"],
+    "ID": ["1400000000000001000000"],
+    "PIRI": ["2300", "217", "2300", "500", "217", "5000", "5000", "480", "500", "540", "450", "552", "545", "2", "10", "060", "1", "1",
+             "1", "9", "1", "0", "0", "0", "1", "00"],
+    "GS": ["2232", "499", "2232", "499", "0971", "0710", "019", "008", "000", "000", "000", "000", "000", "044", "000", "000", "0520",
+           "0000", "1941", "0000", "0", "2", "0", "1", "0", "2", "1", "0"],
+    "MOD": ["05"],
+    "FWS": ["00", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
+    "FLAG": ["1", "0", "1", "0", "1", "1", "1", "1", "0"]
+  }
+}

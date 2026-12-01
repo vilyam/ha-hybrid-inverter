@@ -1,0 +1,13 @@
+{
+  "schema": 1, "kind": "model", "id": "pi30_generic", "version": 1, "extends": "pi30_v1", "support": "full",
+  "match": {"model_code": [30], "variant": [25, 27, 28]},
+  "settings": [
+    {"key": "output_source_priority", "write": {"tier": "control", "values": ["uti", "sol", "sbu"], "risk": "output", "verified": null}},
+    {"key": "max_charge_current", "write": {"tier": "control", "range": {"min": 10, "max": 90, "step": 10}, "risk": "battery_charging", "cap": "charge_current", "verified": null}},
+    {"key": "ac_input_range", "write": {"tier": "advanced", "values": ["apl", "ups"], "risk": "output", "verified": null}},
+    {"key": "buzzer_mode", "write": {"tier": "advanced", "values": ["off", "on"], "verified": null}},
+    {"key": "lcd_auto_return", "write": {"tier": "advanced", "values": ["off", "on"], "verified": null}},
+    {"key": "lcd_backlight", "write": {"tier": "advanced", "values": ["off", "on"], "verified": null}},
+    {"key": "overload_restart", "write": {"tier": "advanced", "values": ["off", "on"], "risk": "protection", "verified": null}},
+    {"key": "over_temperature_restart", "write": {"tier": "advanced", "values": ["off", "on"], "risk": "protection", "verified": null}}]
+}
