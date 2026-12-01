@@ -42,7 +42,8 @@ Voltronic PI30 and PI18 (engines/voltronic/, profiles/families/pi30_v1.json, pi1
   - jblance/mpp-solar, https://github.com/jblance/mpp-solar, licensed under the MIT License: facts (its command
     tables, field counts and setter formats), and the test responses, replies of real units, that
     tests/fixtures/pi30_base.json, tests/fixtures/pi18_base.json and tests/core/test_voltronic_values.py quote; the
-    two fixtures replace each serial number by a synthetic one.
+    two fixtures replace each serial number by a synthetic one. Copyright (c) 2017 jblance; the licence is at the
+    end of this file.
   - gch1p/inverter-tools, https://github.com/gch1p/inverter-tools, licensed under the BSD 3-Clause License: facts
     only (PI18 requests, and the escaped CRC of its setters, which two units took).
   - syssi/esphome-pipsolar, https://github.com/syssi/esphome-pipsolar, licensed under the Apache License 2.0: facts
@@ -73,3 +74,27 @@ The inverter's own USB port (transports/usb_hid.py)
 
 The brand icons are drawn by tools/gen_brand_icons.py; they contain no vendor logo. Product and brand names are
 used only to identify the inverters a profile describes; this project is not affiliated with any manufacturer.
+
+The licence of jblance/mpp-solar, which covers the test responses quoted above:
+
+MIT License
+
+Copyright (c) 2017 jblance
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
