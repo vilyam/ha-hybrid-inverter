@@ -1,4 +1,4 @@
-"""Builders of the core's contract values for the tests: a device state, a context, a snapshot, a write context.
+"""Builders of the contract values for the tests: a device state, a context, a snapshot, a write context, a host.
 
 They build the contract dataclasses directly, without the loader and the Store bootstrap; the context comes from the
 runtime's own builder:
@@ -10,6 +10,7 @@ runtime's own builder:
   runtime's own `core.entry.make_ctx` computes the link timeout, quiet gap, poll and write budgets and the
   integration gap from the profile's timing; the link is the first registered transport the profile lists;
 - `make_snapshot` and `make_wctx` wrap a state at an instant (the fake clock's start by default);
+- `make_host` is the `Host` a transport opens its ports through, for one holder of one process's shared objects;
 - `fixture_regs` reads the holding registers of a register fixture, `fixture_replies` the replies of a text one.
 
 Overrides replace whole fields; a dict, set or list given as an override is frozen, so a test never shares a
@@ -18,12 +19,12 @@ mutable value with the reducers.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import timezone, tzinfo
 from pathlib import Path
-from types import MappingProxyType
-from typing import Any
+from types import MappingProxyType, SimpleNamespace
+from typing import Any, cast
 
 from tests.support.links import LINKS
 from tests.support.transports import TRANSPORTS
@@ -36,6 +37,7 @@ from custom_components.hybrid_inverter.core.state import (BlockKind, BlockState,
                                                           InstallFacts, LinkKind, LinkState, LockKind, LockState,
                                                           Snapshot, WriteCtx)
 from custom_components.hybrid_inverter.core.types import Instant, LocalDay, SupportLevel
+from custom_components.hybrid_inverter.shell.connect import Host
 from tests.support.fake_clock import FakeClock
 from tests.support.mini_profile import MINI_SERIAL
 
@@ -112,6 +114,26 @@ def make_wctx(state: DeviceState, ctx: Ctx, now: Instant | None = None, *, closi
               epoch: int | None = None) -> WriteCtx:
     """The context of one WRITE step at `now` (the fake clock's start), in the state's link session by default."""
     return WriteCtx(state, ctx, START if now is None else now, closing, state.epoch_seen if epoch is None else epoch)
+
+
+def make_host(holder: str = "entry", shared: dict[str, Any] | None = None, *, present: bool = True) -> Host:
+    """The host of `holder`: `shared` holds the process's shared objects (one dict for every holder of one process);
+    a device path is present unless `present` says not, and a USB tty has an alias under /dev/serial/by-id."""
+    store: dict[str, Any] = {} if shared is None else shared
+
+    def shared_object(key: str, make: Callable[[], Any]) -> Any:
+        if key not in store:
+            store[key] = make()
+        return store[key]
+
+    async def serial_present(path: str) -> bool:
+        return present
+
+    async def serial_by_id(path: str) -> str:
+        return f"/dev/serial/by-id/usb-adapter-{path[5:]}" if path.startswith("/dev/ttyUSB") else path
+
+    return cast(Host, SimpleNamespace(holder=holder, shared=shared_object, serial_present=serial_present,
+                                      serial_by_id=serial_by_id))
 
 
 def fixture_regs(name: str) -> dict[int, int]:

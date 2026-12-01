@@ -7,12 +7,18 @@ from collections.abc import Callable
 from custom_components.hybrid_inverter.core.transport import Link
 from custom_components.hybrid_inverter.transports.collector import CollectorLink
 from custom_components.hybrid_inverter.transports.ha_modbus import ModbusTcpLink, RtuOverTcpLink, SerialLink
+from custom_components.hybrid_inverter.transports.serial_stream import StreamLink
 
 
 def serial_link(device_id: int = 1, *, port: str = "/dev/ttyUSB0", baudrate: int = 9600, bytesize: int = 8,
                 parity: str = "N", stopbits: int = 1) -> SerialLink:
     return SerialLink(port=port, baudrate=baudrate, device_id=device_id, bytesize=bytesize, parity=parity,
                       stopbits=stopbits)
+
+
+def serial_stream_link(*, port: str = "/dev/ttyUSB0", baudrate: int = 2400, bytesize: int = 8, parity: str = "N",
+                       stopbits: int = 1) -> StreamLink:
+    return StreamLink(port=port, baudrate=baudrate, bytesize=bytesize, parity=parity, stopbits=stopbits)
 
 
 def rtu_over_tcp_link(device_id: int = 1, *, host: str = "converter.local", tcp_port: int = 8899) -> RtuOverTcpLink:
@@ -30,5 +36,6 @@ def collector_link(device_id: int = 1, *, tcp_port: int = 8899, host: str = COLL
     return CollectorLink(tcp_port=tcp_port, host=host, device_id=device_id)
 
 
-LINKS: dict[str, Callable[..., Link]] = {"serial": serial_link, "rtu_over_tcp": rtu_over_tcp_link,
-                                         "modbus_tcp": modbus_tcp_link, "collector": collector_link}
+LINKS: dict[str, Callable[..., Link]] = {"serial": serial_link, "serial_stream": serial_stream_link,
+                                         "rtu_over_tcp": rtu_over_tcp_link, "modbus_tcp": modbus_tcp_link,
+                                         "collector": collector_link}
