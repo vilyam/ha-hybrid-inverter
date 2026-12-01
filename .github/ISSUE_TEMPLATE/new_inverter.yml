@@ -10,7 +10,7 @@ body:
       value: >-
         Thank you: this is how a model gets supported. If the setup said that the model is not supported yet, choose
         «Add for diagnostics only» there first: the entry then offers the diagnostics download. If the setup found no
-        Modbus answer at all, there is no diagnostics file; paste the error text instead.
+        answer at all, there is no diagnostics file; paste the error text instead.
   - type: dropdown
     id: setup
     attributes:
@@ -19,7 +19,7 @@ body:
         - Read only (MONITOR)
         - Not verified on hardware (EXPERIMENTAL)
         - Not supported yet (added for diagnostics)
-        - No Modbus answer at all
+        - No answer at all
         - Full support (FULL), but the label names another model, or the values look wrong
     validations:
       required: true
@@ -35,9 +35,11 @@ body:
     attributes:
       label: Connection
       options:
-        - Cable to a COM or USB port
+        - Cable, Modbus (COM or USB port)
+        - Cable, PI30 or PI18 text protocol
         - Network converter (transparent mode)
         - Modbus TCP gateway
+        - Vendor Wi-Fi collector (SmartESS, EyeBond; beta)
     validations:
       required: true
   - type: textarea
@@ -46,8 +48,8 @@ body:
       label: Diagnostics file
       description: >-
         Settings → Devices & services → Hybrid Inverter (Local) → ⋮ → Download diagnostics, then drag the file
-        here. It holds the inverter's identity and a raw read of its registers; the serial number is masked. Without
-        an entry, paste the setup's error text.
+        here. It holds the inverter's identity and a raw read of its registers or replies; the serial number is
+        masked. Without an entry, paste the setup's error text.
     validations:
       required: true
   - type: textarea
@@ -72,7 +74,7 @@ body:
   - type: textarea
     id: values
     attributes:
-      label: Values compared with the display (read-only and experimental entries)
+      label: Values compared with the display (read-only, experimental, PI30 and PI18 entries)
       description: >-
         A few values next to what the inverter display shows at the same moment, and anything that looks wrong. On a
         CVTE 3KU unit also say: while the battery charges, does Battery charge power rise (not Battery discharge

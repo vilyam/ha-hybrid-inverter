@@ -2,6 +2,77 @@
 
 All notable changes of Hybrid Inverter (Local). Versions follow the manifest; a release tag equals its version.
 
+## [0.7.0] - 2026-12-01
+
+A beta update for Voltronic Power inverters: units that speak the PI30 or PI18 text protocol (Axpert, MPP Solar,
+EASUN and other rebrands) connect over a cable or a network converter, and behind the vendor's Wi-Fi collector. Both
+protocols are new and have not met a real inverter in this project yet: the setup only reads, every entry starts at
+«Monitor only», and every write is unverified and needs the expert level. Owners of such inverters are the testers
+this release needs: see the README, section
+[Feedback wanted](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#feedback-wanted).
+
+### Features
+
+- **Voltronic PI30 and PI18.** The setup tells the two protocols apart by their identity queries and shows the
+  protocol, the serial number (masked) and the rated power. Read: grid, output, battery (voltage, current with its
+  sign, state of charge), PV, temperatures, the mode, faults and warnings, and the settings of the rating and flag
+  replies; energy counters for output, battery charge and discharge, and PV on PI18, whose PV power is the sum of its
+  two trackers. Neither protocol reports grid power, so a fresh install enables 20 entities, 22 on PI18 with solar
+  panels. A unit whose rating reply has a documented number of fields gets its protocol's generic model (full
+  support); any other reads at «Read only».
+- **Writes at the expert level, every one unverified and read back.** PI30: output source priority, max charge
+  current (10–90 A), AC input range, buzzer, display auto return and backlight, restart after overload and after
+  overheating. PI18: output and charger source priority, max charge and max grid charge current (10–120 A), AC input
+  range, display auto return and backlight, and both restarts. A write is one setter command; a refusal locks
+  nothing.
+- **«Cable, PI30 or PI18 text protocol».** A new connection in the setup menu, after the Modbus cable: a serial port
+  of the Home Assistant computer, an ESPHome serial proxy, or a network converter by URL (`socket://`, `rfc2217://`,
+  `esphome://`), 2400 8N1 by default. The setup tries PI30, then PI18. The port opens when the first request goes
+  out, so an inverter that is off never fails the setup, and an entry and its Reconfigure share it; a Modbus entry
+  or another program on the same port makes it busy.
+- **The vendor's Wi-Fi collector carries PI30 and PI18 (beta).** The tunnels other projects saw carrying the text
+  protocols (device codes 258 and 2452) join the ones the integration tries, after the Modbus ones, and on an AT
+  collector the first request drops what the line already holds. Untested: an AT collector («Wi-Fi Plug Pro») with
+  a text inverter. Looking behind a collector for an inverter that does not answer can take about two minutes.
+- **The diagnostics' raw dump goes past a silent block.** Each block is read on its own: one the inverter does not
+  answer is listed under `raw_failed`, and the rest of the dump is kept.
+
+### Changed
+
+- **The Modbus cable is «Cable, Modbus (COM or USB port)»** in the setup menu. When no Modbus frame comes back, on
+  the cable or through a converter, the message sends a PI30 or PI18 owner to the text cable instead of saying such
+  inverters are not supported.
+- **Texts no longer assume Modbus:** the setup's first page, the read-only and not-supported pages, the unknown
+  identity message, the battery power source, the support level, the status page's fresh blocks, the lost-link
+  repairs, the locked-setting repair, the link's last error «Refused by the inverter» (was «Modbus error»), and the
+  rejected-value message, which also says that the inverter may not offer the setting at all.
+- **The probe's progress** says that looking through the vendor's collector can take a few minutes.
+- **README:** who it is for, the supported inverters and how they connect come first; a Voltronic part under
+  Hardware; the comparison with other projects moved down as «Other ways into Home Assistant», with the Voltronic
+  projects and without the claim that no integration existed.
+- **Issue forms** list the text cable and the collector as connections, and «No answer at all».
+
+### Notes
+
+- **Not tested on hardware.** Every PI30 and PI18 field, value and setter comes from the vendor documents and other
+  projects' captures. Diagnostics files and display checks from owners decide what the next release fixes and
+  verifies.
+- **Never offered:** battery type; cut-off, bulk and float voltage; equalization; output voltage and frequency;
+  factory reset and the other commands the protocol documents rate dangerous. The integration never sends them,
+  whatever a profile says.
+- **Not offered in 0.7.0:** PI30 charger source priority (some firmware shifts its values, and nothing the inverter
+  reports tells such a unit apart), the re-charge and re-discharge voltages (they depend on the battery class), PI30
+  grid charge current (its digits differ by firmware) and a few more; their sensors still read.
+- The known limitations of the new protocols (REVO units, PI18 units that want requests without a CRC, the
+  collector) are in the README:
+  [Known limitations](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#known-limitations).
+
+### Architecture
+
+- The engines `pi30` and `pi18` (`engines/voltronic/`) and the transport `serial_stream`
+  (`transports/serial_stream.py`) are new packages registered in `extensions.py`; their families and models are
+  data, and the core is unchanged. The shell's raw dump reads each block as a sequence of its own.
+
 ## [0.6.1] - 2026-11-30
 
 A security and setup update of the vendor's Wi-Fi collector (beta), and two fixes.
@@ -154,6 +225,7 @@ The full matrix is in [docs/support-matrix.md](docs/support-matrix.md).
 - Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet.
 - More in the README: [Known limitations](https://github.com/vilyam/ha-hybrid-inverter/blob/main/README.md#known-limitations).
 
+[0.7.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.7.0
 [0.6.1]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.6.1
 [0.6.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.6.0
 [0.5.0]: https://github.com/vilyam/ha-hybrid-inverter/releases/tag/0.5.0

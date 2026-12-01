@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "menu_options": {
-          "serial": "Cable to a COM or USB port"
+          "serial": "Cable, Modbus (COM or USB port)"
         },
         "menu_option_descriptions": {
           "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README."
@@ -11,7 +11,7 @@
       },
       "reconfigure": {
         "menu_options": {
-          "serial": "Cable to a COM or USB port"
+          "serial": "Cable, Modbus (COM or USB port)"
         },
         "menu_option_descriptions": {
           "serial": "An RS232, RS485 or 3.3 V TTL USB adapter, or a built-in COM port; cable diagrams are in the README."
@@ -52,7 +52,7 @@
       "cannot_connect_serial": "The port could not be opened.",
       "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
       "no_answer_serial": "The port opened, but the inverter stopped answering. Check the cable, the speed {baudrate} and the address {device_id}.",
-      "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30 or PI18: choose “Cable, PI30 or PI18 text protocol” in the menu instead. If that finds no inverter either, send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "port_access": "No access to the port.",
       "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
       "port_missing": "There is no such port. Choose a port from the list or check the USB adapter."

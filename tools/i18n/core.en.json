@@ -5,7 +5,7 @@
     "step": {
       "user": {
         "title": "How is the inverter connected?",
-        "description": "This integration talks to the inverter directly over Modbus, without a cloud. Choose how Home Assistant reaches it.",
+        "description": "This integration talks to the inverter directly, without a cloud. Choose how Home Assistant reaches it.",
         "menu_options": {},
         "menu_option_descriptions": {}
       },
@@ -19,7 +19,7 @@
       },
       "confirm_monitor": {
         "title": "Inverter found",
-        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Read only:** we know this inverter's register map, but the model itself is not verified yet, so its settings cannot be changed.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Read only:** we know this inverter's data format, but the model itself is not verified yet, so its settings cannot be changed.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
         "data": {"has_pv": "Solar panels connected"},
         "data_description": {"has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."}
       },
@@ -31,7 +31,7 @@
       },
       "unsupported": {
         "title": "This model is not supported yet",
-        "description": "The inverter answered, but this version does not know its register map. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
+        "description": "The inverter answered, but this version does not know its data format. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
         "menu_options": {
           "add_for_diagnostics": "Add for diagnostics only",
           "finish": "Close"
@@ -45,12 +45,12 @@
       }
     },
     "progress": {
-      "probe": "Looking for the inverter: only its identity is read and nothing is written. This can take up to a minute."
+      "probe": "Looking for the inverter: only its identity is read and nothing is written. This can take up to a minute, and a few minutes behind the vendor's Wi-Fi collector."
     },
     "error": {
       "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
       "device_exception": "The device refused the request with error code {code}. On a Modbus device, codes 4–6 mean the inverter could not serve it just then (a failure, a long operation or busy): try again in a minute. Otherwise this model is probably not supported, or the address is wrong.",
-      "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
+      "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another data format. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
       "invalid_address": "The address could not be read. Example: {example_url}.",
       "unknown": "Unknown error; details are in the log."
     },
@@ -132,7 +132,7 @@
           "battery_deadband_w": "Deadband, W"
         },
         "data_description": {
-          "battery_power_source": "The inverter's power register, or battery voltage × current.",
+          "battery_power_source": "The battery power the inverter reports, or battery voltage × current.",
           "battery_power_inverted": "Turn on if charging shows as discharging: compare with the battery's BMS.",
           "battery_deadband_w": "Power below the deadband counts as zero, so noise does not add up in the counters."
         }
@@ -269,7 +269,7 @@
     },
     "battery_power_source": {
       "options": {
-        "battery_power": "The inverter's power register",
+        "battery_power": "The battery power the inverter reports",
         "voltage_x_current": "Battery voltage × current"
       }
     },
@@ -286,7 +286,7 @@
     "support_level": {
       "options": {
         "full": "Full support: the model is matched exactly.",
-        "monitor": "Read only: the register map is known, the model is not verified.",
+        "monitor": "Read only: the data format is known, the model is not verified.",
         "experimental": "Not verified on hardware: read only, and values may be wrong.",
         "unsupported": "Not supported: diagnostics only."
       }
@@ -305,7 +305,7 @@
     },
     "status_label": {
       "options": {
-        "blocks_fresh": "Fresh register blocks",
+        "blocks_fresh": "Fresh data blocks",
         "profile": "Profile",
         "version": "Profile version",
         "digest": "Profile digest",
@@ -345,7 +345,7 @@
     "write_cancelled": {"message": "The write was cancelled because the integration is stopping."},
     "write_rejected_read_only": {"message": "The inverter answered that this setting is read only. It is locked."},
     "write_rejected_bad_address": {"message": "The inverter does not know this register. The setting is locked."},
-    "write_rejected_value": {"message": "The inverter did not accept the value: it is out of its range or conflicts with other settings."},
+    "write_rejected_value": {"message": "The inverter did not accept the value: it is out of its range, conflicts with other settings, or the inverter does not offer this setting; its refusal does not tell which."},
     "write_rejected_mode": {"message": "The inverter does not accept this write in its current operating mode."},
     "invalid_entry": {"message": "The entry's data is damaged or no longer accepted; choose “Reconfigure” to set up its connection again."},
     "catalogue_invalid": {"message": "The integration's profile files are damaged; reinstall the integration."},
@@ -355,7 +355,7 @@
   "issues": {
     "link_down_no_answer": {
       "title": "The inverter does not answer",
-      "description": "The inverter has not answered for more than 10 minutes. Check that it is on, the cable and the Modbus address. If the port, the address or the connection changed, choose “Reconfigure” in the menu of the entry."
+      "description": "The inverter has not answered for more than 10 minutes. Check that it is on, the cable and the link settings (on Modbus, the address). If the port, the address or the connection changed, choose “Reconfigure” in the menu of the entry."
     },
     "link_down_cannot_connect": {
       "title": "No connection to the inverter",
@@ -371,7 +371,7 @@
     },
     "link_down_identity_unreadable": {
       "title": "The inverter answers, but its model cannot be read",
-      "description": "Answers arrive, but the inverter's identity has not been readable for more than 10 minutes: the Modbus address may be wrong, or another device uses it. Check the address with “Reconfigure”."
+      "description": "Answers arrive, but the inverter's identity has not been readable for more than 10 minutes: another device may be answering on this connection (on Modbus, the address may be wrong or used by another device). Check the connection with “Reconfigure”."
     },
     "identity_changed": {
       "title": "Another inverter is on this connection",
@@ -415,7 +415,7 @@
         "step": {
           "confirm": {
             "title": "Unlock {setting}?",
-            "description": "The inverter rejected the write of {requested} as not allowed for this register; read: {observed}. Check this setting on the inverter display (program {program}), and unlock only if you are sure the setting can be changed."
+            "description": "The inverter rejected the write of {requested} as not allowed for this setting; read: {observed}. Check this setting on the inverter display (program {program}), and unlock only if you are sure the setting can be changed."
           }
         },
         "abort": {"not_loaded": "The integration is not loaded; the setting was not unlocked."}
@@ -562,7 +562,7 @@
           "port_access": "No access to the port",
           "protocol": "Garbled answer",
           "implausible": "Implausible data",
-          "rejected": "Modbus error",
+          "rejected": "Refused by the inverter",
           "conflict": "Port settings conflict",
           "closed": "Connection closed",
           "unknown": "Unknown error"

@@ -3,9 +3,10 @@ Copyright 2026 The Hybrid Inverter (Local) contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-The inverter profiles under custom_components/hybrid_inverter/profiles/ state register facts (addresses, data
-types, scales, and the meanings of enumeration values and status bits) in this project's own words. No code, text
-or data file of the following sources is included; each profile names its sources in its `sources` field.
+The inverter profiles under custom_components/hybrid_inverter/profiles/ and the protocol engines beside them under
+engines/ state protocol facts (register addresses or the fields of a reply, data types, scales, frames, and the
+meanings of enumeration values and status bits) in this project's own words. No code or text of the following sources is included, and no data of them except the test
+responses named below; each profile names its sources in its `sources` field.
 
 SMG-II classic register map (profiles/families/smg_classic_v1.json and its models)
   - esphome-smg-ii by syssi, https://github.com/syssi/esphome-smg-ii, licensed under the Apache License 2.0:
@@ -19,7 +20,8 @@ Vendor Wi-Fi collector link (transports/collector/, engines/modbus_blocks/rtu.py
     re-point command, the AT-line and bare RTU framing and the serialisation).
   - The local collector code of andreas-glaser/ha-dessmonitor, https://github.com/andreas-glaser/ha-dessmonitor,
     licensed under the MIT License: facts only (the framed protocol's header, heartbeat and forward frames, the
-    tunnel device codes and addresses, and the line ends of the re-point command).
+    tunnel device codes and addresses, the codes 258 and 2452 of the tunnels seen carrying the PI30 and PI18 text
+    protocols, and the line ends of the re-point command).
   - The collector transport of the ha-eybond-local project, licensed under the Mozilla Public License 2.0: facts
     only (that a framed collector may speak first, AT lines ahead of its first frame).
   No code or text of these projects is included.
@@ -30,6 +32,32 @@ CVTE 3KU register map (profiles/families/cvte_3ku_v1.json and its models)
     2655600304fe48d7bece577f55bdff561cfe2034 (a Markdown conversion of the vendor sheet "INV-Modbus 3KU V1.20"),
     and the ESPHome configuration of the same commit. That repository declares no licence; only facts are used,
     restated in this project's own words, and no text of it is copied.
+
+Voltronic PI30 and PI18 (engines/voltronic/, profiles/families/pi30_v1.json, pi18_v1.json and their models)
+  - The Voltronic Power protocol documents (PI30: HS/MS/MSX 2014, communication protocol 2015, MAX 2021; PI18:
+    InfiniSolar V 2017-09-26) as mirrored in jblance/mpp-solar,
+    https://github.com/jblance/mpp-solar/tree/master/docs/protocols: facts only (the commands, the fields of their
+    replies, the setters, the frames and the CRC with its escape).
+  - jblance/mpp-solar, https://github.com/jblance/mpp-solar, licensed under the MIT License: facts (its command
+    tables, field counts and setter formats), and the test responses, replies of real units, that
+    tests/fixtures/pi30_base.json, tests/fixtures/pi18_base.json and tests/core/test_voltronic_values.py quote; the
+    two fixtures replace each serial number by a synthetic one.
+  - gch1p/inverter-tools, https://github.com/gch1p/inverter-tools, licensed under the BSD 3-Clause License: facts
+    only (PI18 requests, and the escaped CRC of its setters, which two units took).
+  - syssi/esphome-pipsolar, https://github.com/syssi/esphome-pipsolar, licensed under the Apache License 2.0: facts
+    only (the setter formats and the queries of both dialects).
+  - astraliens/home-assistant-inverter-xpert-king, https://github.com/astraliens/home-assistant-inverter-xpert-king,
+    licensed under the MIT License: facts only (a reply's CRC taken raw or escaped; QID read on Axpert King units).
+  - SergeyAnokhin/hacs-voltronic-solar-inverter, https://github.com/SergeyAnokhin/hacs-voltronic-solar-inverter,
+    licensed under the MIT License: facts only (a transparent TCP converter with a PI30 unit: one client at a time,
+    idle connections closed, replies that come late).
+  - The ESPHome component pipsolar, whose C++ is licensed under the GNU General Public License v3, and the Voltronic
+    Axpert subdriver of Network UPS Tools (nutdrv_qx), licensed under the GNU General Public License v2 or later:
+    facts only (the CRC escape, which bumps no 0x00 byte).
+  - The PI30 profiles of the ha-eybond-local project, licensed under the Mozilla Public License 2.0: facts only (the
+    shifted charger priority values of one owner-confirmed unit, for which that setting stays read-only).
+  No code or text of these projects is included apart from the test responses named above; the CRC is Python's
+  binascii.crc_hqx plus the escape the protocol documents give.
 
 The brand icons are drawn by tools/gen_brand_icons.py; they contain no vendor logo. Product and brand names are
 used only to identify the inverters a profile describes; this project is not affiliated with any manufacturer.

@@ -16,7 +16,7 @@
       "garbled_serial": "The answer is garbled: another speed, or RS232 and RS485 are mixed up.",
       "garbled_serial_stream": "The answer is garbled: another speed than {baudrate}, or the cable sends back what it receives.",
       "garbled_tcp": "The answer is garbled: another speed on the converter side, or the wrong gateway type (Modbus TCP versus transparent mode).",
-      "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another register layout. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
+      "identity_empty": "The inverter answered, but not with an identity this version knows: zeros, an empty serial number or another data format. Check the link first. If it is fine, the model is probably not supported yet, or it has no serial number programmed: send the developers a photo of the communication ports and label, the name of the app and this message (README: “Is your inverter not supported yet?”).",
       "invalid_address": "The address could not be read. Example: {example_url}.",
       "link_settings_conflict": "The port is already in use with other link settings (by another entry or this one). Use the same speed and format; to change them, first delete the entries on this port.",
       "no_answer_collector": "The collector dialled in, but the inverter behind it stopped answering. Check the address {device_id} and that the collector sits firmly in the inverter.",
@@ -24,8 +24,8 @@
       "no_answer_serial_stream": "The port opened, but the inverter stopped answering. Check the cable and the speed {baudrate}.",
       "no_answer_tcp": "The converter is reachable, but the inverter stopped answering. Check the cable to the inverter, the address {device_id} and the converter's transparent mode.",
       "no_modbus_collector": "The collector dialled in, but the inverter behind it never answered. Check the address {device_id} and that the collector sits firmly in the inverter; if it still fails, the collector may speak a protocol we do not know yet: send the developers its model and the app you use.",
-      "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
-      "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30, which this version does not support yet. Send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "no_modbus_serial": "The inverter sent no Modbus frame at all. 1) Check the cable against the diagram in the README (section “Hardware”), the speed {baudrate} and the address {device_id}, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the adapter raises the DTR/RTS lines. 2) If all is right, your inverter probably speaks a text protocol such as PI30 or PI18: choose “Cable, PI30 or PI18 text protocol” in the menu instead. If that finds no inverter either, send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
+      "no_modbus_tcp": "The inverter sent no Modbus frame at all. 1) Check the cable from the converter to the inverter against the diagram in the README (section “Hardware”), the address {device_id} and the converter's mode, and that the vendor's Wi-Fi dongle is unplugged; some inverters answer only while the DTR/RTS lines carry a signal. 2) If all is right, your inverter probably speaks a text protocol such as PI30 or PI18: for a transparent converter, choose “Cable, PI30 or PI18 text protocol” in the menu and enter the converter as a `socket://` URL. If that finds no inverter either, send the developers a photo of the inverter's communication ports and label, the name of the app you use, and this text.",
       "no_reply_serial_stream": "The inverter sent no PI30 or PI18 answer at all. Check the RS232 cable to the monitoring port and the speed {baudrate} (both protocols use 2400 8N1); for a `socket://` converter, check the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. An inverter that speaks Modbus belongs on the Modbus cable entry instead.",
       "port_access": "No access to the port.",
       "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
@@ -33,7 +33,7 @@
       "unknown": "Unknown error; details are in the log."
     },
     "progress": {
-      "probe": "Looking for the inverter: only its identity is read and nothing is written. This can take up to a minute."
+      "probe": "Looking for the inverter: only its identity is read and nothing is written. This can take up to a minute, and a few minutes behind the vendor's Wi-Fi collector."
     },
     "step": {
       "collector": {
@@ -86,7 +86,7 @@
         "data_description": {
           "has_pv": "Untick it if no solar panels are connected to the inverter: the PV values then start disabled and the weak-sun warning muted."
         },
-        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Read only:** we know this inverter's register map, but the model itself is not verified yet, so its settings cannot be changed.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
+        "description": "| What | Value |\n|---|---|\n| Model | {model_name} |\n| Model code | {model_code} |\n| Map variant | {variant} |\n| Serial number | {serial} |\n| Rated power | {rated_power} |\n| Profile | {profile} |\n| Connection | {port} |\n\n**Read only:** we know this inverter's data format, but the model itself is not verified yet, so its settings cannot be changed.\n\nThe integration starts at “Monitor only”.\n\n**What to send the developers for full support** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file: ⋮ → “Download diagnostics” on the integration page.",
         "title": "Inverter found"
       },
       "modbus_tcp": {
@@ -131,7 +131,7 @@
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)",
           "modbus_tcp": "Modbus TCP gateway",
           "rtu_over_tcp": "Network converter (transparent mode)",
-          "serial": "Cable to a COM or USB port",
+          "serial": "Cable, Modbus (COM or USB port)",
           "serial_stream": "Cable, PI30 or PI18 text protocol"
         },
         "title": "Change the connection"
@@ -218,7 +218,7 @@
         "title": "Cable, text protocol"
       },
       "unsupported": {
-        "description": "The inverter answered, but this version does not know its register map. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
+        "description": "The inverter answered, but this version does not know its data format. Model code: {model_code}, map variant: {variant}, rated power: {rated_power}.\n\n**What to send the developers** (how: see the README): 1) a photo of the communication ports and of the rating label; 2) the name of the app you use with the inverter; 3) the diagnostics file.\n\nTo get the diagnostics file, add the inverter for diagnostics only: the entry has just the link sensor, and the integration page then offers ⋮ → “Download diagnostics”.",
         "menu_options": {
           "add_for_diagnostics": "Add for diagnostics only",
           "finish": "Close"
@@ -226,7 +226,7 @@
         "title": "This model is not supported yet"
       },
       "user": {
-        "description": "This integration talks to the inverter directly over Modbus, without a cloud. Choose how Home Assistant reaches it.",
+        "description": "This integration talks to the inverter directly, without a cloud. Choose how Home Assistant reaches it.",
         "menu_option_descriptions": {
           "collector": "The inverter's own Wi-Fi collector dials Home Assistant; no cable and no cloud. Home Assistant first searches your network for collectors.",
           "modbus_tcp": "A gateway that translates Modbus TCP to Modbus RTU for the inverter.",
@@ -238,7 +238,7 @@
           "collector": "Vendor Wi-Fi collector (SmartESS, EyeBond; beta)",
           "modbus_tcp": "Modbus TCP gateway",
           "rtu_over_tcp": "Network converter (transparent mode)",
-          "serial": "Cable to a COM or USB port",
+          "serial": "Cable, Modbus (COM or USB port)",
           "serial_stream": "Cable, PI30 or PI18 text protocol"
         },
         "title": "How is the inverter connected?"
@@ -284,7 +284,7 @@
               "port_busy": "Port busy",
               "port_missing": "Port not found",
               "protocol": "Garbled answer",
-              "rejected": "Modbus error",
+              "rejected": "Refused by the inverter",
               "timeout": "No answer",
               "unknown": "Unknown error"
             }
@@ -1882,7 +1882,7 @@
       "message": "The inverter answered that this setting is read only. It is locked."
     },
     "write_rejected_value": {
-      "message": "The inverter did not accept the value: it is out of its range or conflicts with other settings."
+      "message": "The inverter did not accept the value: it is out of its range, conflicts with other settings, or the inverter does not offer this setting; its refusal does not tell which."
     },
     "write_unconfirmed": {
       "message": "The write could not be confirmed. The setting is locked: check it on the inverter display and unlock it in the options."
@@ -1902,11 +1902,11 @@
       "title": "No connection to the inverter"
     },
     "link_down_identity_unreadable": {
-      "description": "Answers arrive, but the inverter's identity has not been readable for more than 10 minutes: the Modbus address may be wrong, or another device uses it. Check the address with “Reconfigure”.",
+      "description": "Answers arrive, but the inverter's identity has not been readable for more than 10 minutes: another device may be answering on this connection (on Modbus, the address may be wrong or used by another device). Check the connection with “Reconfigure”.",
       "title": "The inverter answers, but its model cannot be read"
     },
     "link_down_no_answer": {
-      "description": "The inverter has not answered for more than 10 minutes. Check that it is on, the cable and the Modbus address. If the port, the address or the connection changed, choose “Reconfigure” in the menu of the entry.",
+      "description": "The inverter has not answered for more than 10 minutes. Check that it is on, the cable and the link settings (on Modbus, the address). If the port, the address or the connection changed, choose “Reconfigure” in the menu of the entry.",
       "title": "The inverter does not answer"
     },
     "link_down_port_busy": {
@@ -1938,7 +1938,7 @@
         },
         "step": {
           "confirm": {
-            "description": "The inverter rejected the write of {requested} as not allowed for this register; read: {observed}. Check this setting on the inverter display (program {program}), and unlock only if you are sure the setting can be changed.",
+            "description": "The inverter rejected the write of {requested} as not allowed for this setting; read: {observed}. Check this setting on the inverter display (program {program}), and unlock only if you are sure the setting can be changed.",
             "title": "Unlock {setting}?"
           }
         }
@@ -2031,7 +2031,7 @@
         "data_description": {
           "battery_deadband_w": "Power below the deadband counts as zero, so noise does not add up in the counters.",
           "battery_power_inverted": "Turn on if charging shows as discharging: compare with the battery's BMS.",
-          "battery_power_source": "The inverter's power register, or battery voltage × current."
+          "battery_power_source": "The battery power the inverter reports, or battery voltage × current."
         },
         "description": "How battery power is measured for the charge and discharge sensors and the energy counters. Default for this model: {default_source}, deadband {default_deadband_w} W. After a change, the history mixes two methods; reset the counters under “Actions” if needed.",
         "title": "Battery"
@@ -2239,7 +2239,7 @@
   "selector": {
     "battery_power_source": {
       "options": {
-        "battery_power": "The inverter's power register",
+        "battery_power": "The battery power the inverter reports",
         "voltage_x_current": "Battery voltage × current"
       }
     },
@@ -2315,7 +2315,7 @@
     },
     "status_label": {
       "options": {
-        "blocks_fresh": "Fresh register blocks",
+        "blocks_fresh": "Fresh data blocks",
         "digest": "Profile digest",
         "profile": "Profile",
         "serial": "Serial number",
@@ -2327,7 +2327,7 @@
       "options": {
         "experimental": "Not verified on hardware: read only, and values may be wrong.",
         "full": "Full support: the model is matched exactly.",
-        "monitor": "Read only: the register map is known, the model is not verified.",
+        "monitor": "Read only: the data format is known, the model is not verified.",
         "unsupported": "Not supported: diagnostics only."
       }
     },

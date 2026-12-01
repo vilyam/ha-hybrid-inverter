@@ -37,8 +37,9 @@ python -m venv .venv && .venv/bin/pip install -r tests/requirements-core.txt
 
 Four skips are expected: one test of `tests/static/test_ha_api.py` needs a Home Assistant source tree (DEVELOPING
 §15.2 shows how to fetch one and set `HA_SRC_ROOT`), and the three tests of the private-string scan need the
-maintainers' private list (one of them also runs with its key, in their CI). `tests/ha` runs on real Home Assistant
-in CI.
+maintainers' private list (one of them also runs with its key, in their CI). Where a pty cannot be locked (not Linux,
+or a container that refuses it), the two pty tests of `tests/wire/test_serial_stream.py` skip too. `tests/ha` runs on
+real Home Assistant in CI.
 
 ### Rules the checks enforce
 
@@ -49,7 +50,8 @@ in CI.
 - **Every user-visible text is in both languages,** English and Ukrainian, in `tools/i18n/`. If you do not write
   Ukrainian, say so in the pull request and a maintainer adds it; the suite fails until both are there.
 - **English entity names are frozen:** they make the entity ids.
-- **No real serial number in any file:** fixtures come from `tools/scrub.py`.
+- **No real serial number in any file:** register fixtures come from `tools/scrub.py`, and a text fixture is given a
+  synthetic serial by hand (DEVELOPING §4.11).
 - **Published profile ids are never renamed,** and `verified` names a source that wrote the register on that model
   and checked the display.
 - **One change per pull request, with its tests;** both workflows, «Validate» and «Tests», must be green.

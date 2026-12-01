@@ -6,7 +6,7 @@ addopts = "-p no:cacheprovider -p no:respx"
 pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
-    "wire: Modbus RTU frames over a TCP loopback against the simulator",
+    "wire: real byte links on the loopback: Modbus RTU to the simulator, the collector, the text cable",
     "ha: needs a real Home Assistant (pytest-homeassistant)",
 ]
 

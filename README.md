@@ -7,79 +7,33 @@
 
 [Українською](README.uk.md)
 
-> **Beta.** Reading is safe; writing stays off until you allow it. Reports from real inverters decide what comes
-> next: see [Feedback wanted](#feedback-wanted).
+> **Beta.** Reading is safe; writing stays off until you allow it. PI30 and PI18 are new in this release and have
+> not met a real inverter yet. Reports from real inverters decide what comes next: see
+> [Feedback wanted](#feedback-wanted).
 
-A Home Assistant integration that talks to an off-grid or hybrid solar inverter directly over Modbus: through a
-cable to a USB or built-in serial port, a transparent network converter, or a Modbus TCP gateway. No cloud, no
-vendor app, no Wi-Fi dongle. It shows what the inverter is doing (grid, battery, solar, load, faults), counts
-energy for the Energy dashboard, tells you when the grid goes off or comes back, and, only after you allow it,
-changes the inverter's settings with every write read back.
+## Who is this for
 
-Each inverter model is a JSON profile. Two register maps ship: the **SMG-II classic** map (two models with full
-support) and the **CVTE 3KU** map (experimental, read-only). A new inverter is data: a profile, a register
+Owners of an off-grid or hybrid solar inverter of the SMG-II class (ANENJI, EASUN, PowMr and other rebrands), of the
+CVTE 3KU family, or from Voltronic Power with the PI30 or PI18 protocol (Axpert, MPP Solar, EASUN and other
+rebrands), who want Home Assistant to read it locally, over a cable, a network converter or the inverter's own Wi-Fi
+collector, with no cloud, and to change its settings only after their consent, with every write read back.
+
+It shows what the inverter is doing (grid, battery, solar, load, faults), counts energy for the Energy dashboard,
+tells you when the grid goes off or comes back, and writes only what the control level you chose allows. Each
+inverter model is a JSON profile. Four protocol maps ship: the **SMG-II classic** register map (two models with full
+support), the **CVTE 3KU** register map (experimental, read-only), and the Voltronic **PI30** and **PI18** text
+protocols (new; one generic model each, every write unverified). A new model of a known map is data: a profile, a
 fixture and translations, no Python ([docs/DEVELOPING.md](docs/DEVELOPING.md)).
 
-Contents: [Why this integration?](#why-this-integration) · [Safety notice](#safety-notice) · [Supported inverters](#supported-inverters) ·
-[Hardware](#hardware) · [Transports](#transports) · [Install](#install) · [Setup](#setup) ·
+Contents: [Supported inverters](#supported-inverters) · [How it connects](#how-it-connects) ·
+[Safety notice](#safety-notice) · [Hardware](#hardware) · [Install](#install) · [Setup](#setup) ·
 [Options, actions and consent](#options-actions-and-consent) · [Entities](#entities) ·
 [Energy dashboard](#energy-dashboard) · [Grid and outages](#grid-and-outages) · [Writes](#writes) ·
 [Events and blueprints](#events-and-blueprints) · [Dashboard example](#dashboard-example) ·
 [Troubleshooting](#troubleshooting) · [Known limitations](#known-limitations) · [Removal](#removal) ·
 [Feedback wanted](#feedback-wanted) · [Is your inverter not supported yet?](#is-your-inverter-not-supported-yet) ·
+[Other ways into Home Assistant](#other-ways-into-home-assistant) ·
 [Licence and attributions](#licence-and-attributions) · [FAQ](#faq)
-
-## Why this integration?
-
-Local control, safe to write, for inverter families that had no such integration, built so that a new inverter
-is data.
-
-- **The families.** SMG-II class off-grid inverters (ANENJI, EASUN, PowMr and other rebrands of the same platform)
-  and the CVTE 3KU family had no Home Assistant integration that talks to them straight from Home Assistant (no
-  extra ESP board, no cloud dongle) and writes their settings safely.
-- **A new inverter is data, not code.** A model is a JSON profile plus a register fixture, checked by the catalogue
-  rules; a new Modbus family is a JSON file. Only a protocol that is not Modbus needs code.
-- **Writes are safe by design.** Writing is off until you allow it, and each control level needs your explicit
-  consent; unverified settings are offered only at the expert level. Each model has an allow-list; only function 16
-  is used; every write starts from a fresh read and is read back, with exactly one verdict. A failed or unconfirmed
-  write locks that setting, and a daily write budget protects the inverter's memory.
-- **Home Assistant's shared Modbus connection.** No Modbus library of its own and no version conflicts: other
-  integrations built on that connection can share a port or a gateway with it. A YAML `modbus:` hub on the same
-  serial port makes the port busy.
-- **Made for blackouts and off-grid life.** Grid presence with lost and restored events, energy counters that cope
-  with gaps, fault and warning events, and the whole interface in English and Ukrainian.
-- **Honest support levels.** FULL, MONITOR (read-only) or EXPERIMENTAL, so you always know how much of a model has
-  been verified on real hardware.
-
-**RS232 is not why it exists.** Modbus RTU over RS232 or RS485, through a built-in port or a USB adapter, is the same
-protocol to the software; what is new here is the families above and the safe writes.
-
-**When to use something else.** If you own a SolaX, Growatt, Sofar, Solis, SRNE, AlphaESS or another inverter that
-[SolaX Inverter Modbus](https://homeassistant-solax-modbus.readthedocs.io/) covers, use it: it is mature, with
-plugins for many vendors and a large community. It adds vendors as Python plugins; this integration adds them as
-data. Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet.
-
-The same SMG-II inverters have other ways into Home Assistant. If yours still has its stock Wi-Fi collector
-(SmartESS, SmartValue, DESSMonitor) and you would rather not run a cable, **EyeBond Local**
-(`groove-max/ha-eybond-local` on GitHub) reads and controls the inverter through that collector;
-[Svitgrid](https://svitgrid.app/) connects the same collector, or sensors you already have, to its phone app (it
-needs a Svitgrid account). **DESS Monitor Local** (`Antoxa1081/home-assistant-dess-monitor-local`, with an
-Anenji-focused fork `jul-ienfr/home-assistant-dess-monitor-local`) reads SMG-II over TCP or the collector and also
-speaks the PI30 and PI18 text protocols. An ESP32 with **esphome-smg-ii** (`syssi/esphome-smg-ii`), or one in place
-of the stock collector (`MultiMote/esphome-anenji-4200`), is the do-it-yourself way.
-This integration is for a cable from the inverter to the computer that runs Home Assistant, a Modbus gateway or
-an ESPHome serial proxy, or the stock collector itself (beta): no cloud.
-
-## Safety notice
-
-This project is not affiliated with any inverter manufacturer. Reading values is safe. **Writing settings**
-changes how your inverter charges and discharges batteries and powers your loads; a wrong value can stop charging,
-cut power to your loads or damage the battery. Settings are stored in the inverter's memory, which tolerates a
-limited number of writes, so the integration rate-limits writes; do not automate frequent changes. Writes are off
-by default. Turning them on asks for your explicit confirmation and lists what becomes writable; settings that
-were never verified on your model need the expert level. Every write is read back, and a failed or unconfirmed
-write locks that setting until you check the inverter display and unlock it. You use this software at your own
-risk; it is provided AS IS under the Apache-2.0 licence, without warranty.
 
 ## Supported inverters
 
@@ -88,9 +42,9 @@ The setup dialog reads the inverter's identity and shows its support level befor
 | Support | What you get |
 |---|---|
 | **FULL** | The model is matched exactly. Everything is read, and you may allow writes in the options. |
-| **MONITOR** | The register map is known, the exact model is not verified. Read-only. |
+| **MONITOR** | The data format (a register map, or a text protocol's replies) is known, the exact model is not verified. Read-only. |
 | **EXPERIMENTAL** | A profile that was never verified on real hardware. Read-only; values may be wrong. |
-| **UNSUPPORTED** | The inverter answered, but its map is unknown. It can be added for diagnostics only: the entry then has just the link sensor and offers the diagnostics download you can send to the developers. |
+| **UNSUPPORTED** | The inverter answered, but its data format is unknown. It can be added for diagnostics only: the entry then has just the link sensor and offers the diagnostics download you can send to the developers. |
 
 The table is generated from the profiles; the identity values are those the setup dialog shows (model code, map
 variant, rated power). [docs/support-matrix.md](docs/support-matrix.md) lists every writable setting per model
@@ -113,6 +67,15 @@ with its range, display program and verification source.
 | Other Voltronic Power inverters | `pi18_v1` | any other identity | **MONITOR** (read-only) | — | — |
 <!-- support-matrix:end -->
 
+**Voltronic PI30 and PI18 (new, not tested on hardware).** The rows «Voltronic Power PI30 · {rated_power_w} W» and
+«Voltronic Power PI18 · {rated_power_w} W» are the generic model of each protocol: the device card shows the rated
+power the inverter reports in place of `{rated_power_w}`. The two «Other Voltronic Power inverters» rows are the
+families behind them, `pi30_v1` (PI30) and `pi18_v1` (PI18). On these «FULL» means that the protocol and the layout
+of the inverter's rating reply (its number of fields, the `variant`) are matched, not that the model was tested:
+every write is unverified and needs the expert level, and neither protocol has met hardware in this project yet. A
+unit whose rating reply has another number of fields reads at MONITOR. The setup reads the protocol, not the brand,
+so Axpert, MPP Solar, EASUN and other rebrands are found alike; the model code is the protocol's number, 30 or 18.
+
 The CVTE 3KU map is used by inverters sold under several brands, reportedly including MAXHUB PV9000-48 S6.5, Anern
 AN-FGI-S6500 and ECGSolax ECG-HVM6.5KP-48V. This project has not verified any of them yet; if you own one,
 [your diagnostics file](#is-your-inverter-not-supported-yet) is what moves it forward. Known open points of that
@@ -122,6 +85,40 @@ encoding of the total PV power, whether every unit has a serial number programme
 and a 60 Hz grid (the profile assumes 50 Hz, so a 60 Hz site reads Grid «absent»). The CVTE identity check is loose:
 an inverter of another make with letters and digits in its first registers can show up as CVTE 3KU. If the setup says
 CVTE 3KU and your inverter is another make, do not trust its values, and report it as a new inverter.
+
+## How it connects
+
+| Setup choice | For | Fields |
+|---|---|---|
+| Cable, Modbus (COM or USB port) | SMG-II and CVTE 3KU: a USB-RS232, RS485 or 3.3 V TTL adapter, a built-in serial port, or an ESPHome serial proxy that Home Assistant lists | port; collapsed «Link settings»: speed, Modbus address (1–247), data bits, parity, stop bits |
+| Cable, PI30 or PI18 text protocol | Voltronic: a USB-RS232 adapter or a built-in serial port on the inverter's RS232 port, an ESPHome serial proxy, or a network converter by URL | port, or a URL (`socket://host:port`, `rfc2217://host:port`, `esphome://…`); collapsed «Link settings»: speed, data bits, parity, stop bits (2400 8N1) |
+| Network converter (transparent mode) | Modbus RTU over a TCP socket | host (a name such as `converter.local` survives a router restart), TCP port (8899); address (1–247) |
+| Modbus TCP gateway | Modbus TCP to RTU | host, TCP port (502); address (1–255; 0, the broadcast address, is refused) |
+| Vendor Wi-Fi collector (SmartESS, EyeBond; beta) | a SmartESS / EyeBond collector in the inverter, which dials Home Assistant: SMG-II, and PI30 and PI18 as a beta | listener port (8899), the collector's IPv4 address (a setup search offers it); address (1–247) |
+
+- A USB adapter's `/dev/ttyUSB…` or `/dev/ttyACM…` path is stored as its stable `/dev/serial/by-id/…` alias, so the
+  entry survives a reboot that renumbers the adapters. A path typed by hand is checked for existence first.
+- On the Modbus cable, a `socket://host:port` URL typed into the port field is stored as a network converter. On the
+  text cable a URL stays a URL: with `socket://` the converter's serial side must already be set to 2400 8N1, while
+  `rfc2217://` and an ESPHome serial proxy take the speed from the form.
+- **Several inverters on one RS-485 bus** are separate Modbus entries with the same line settings and different
+  Modbus addresses. They share one connection, and the integration keeps their requests apart. The form takes the line
+  settings from an entry already on that port; different ones are refused, because one port has one set.
+- The Modbus cable's port is Home Assistant's shared Modbus connection, so this integration cannot share it with a
+  `modbus:` hub in `configuration.yaml` or another program that opens the same device: the setup then says the port
+  is busy. The text cable opens its port itself when the first request goes out, so an inverter that is off never
+  fails the setup; an entry and its Reconfigure share the open port, and any other program on it makes it busy.
+
+## Safety notice
+
+This project is not affiliated with any inverter manufacturer. Reading values is safe. **Writing settings**
+changes how your inverter charges and discharges batteries and powers your loads; a wrong value can stop charging,
+cut power to your loads or damage the battery. Settings are stored in the inverter's memory, which tolerates a
+limited number of writes, so the integration rate-limits writes; do not automate frequent changes. Writes are off
+by default. Turning them on asks for your explicit confirmation and lists what becomes writable; settings that
+were never verified on your model need the expert level. Every write is read back, and a failed or unconfirmed
+write locks that setting until you check the inverter display and unlock it. You use this software at your own
+risk; it is provided AS IS under the Apache-2.0 licence, without warranty.
 
 ## Hardware
 
@@ -141,7 +138,7 @@ vendor's Wi-Fi dongle or stick from the port you use.
 - **Never connect pin 4.** It powers the vendor's Wi-Fi dongle and can destroy a USB-RS232 adapter.
 - Use an adapter with real RS232 levels (not a 3.3 V TTL one) and only the three wires above.
 - Line settings: 9600 baud, 8 data bits, no parity, 1 stop bit (8N1), Modbus address 1. These are the defaults
-  of the setup form.
+  of the Modbus cable's form.
 - The RJ45 port marked «RS485» is the BMS port: it is for the battery, not for Home Assistant.
 - Generation-B units (model names ending in "-W-PRO") have no RS232 port, only 3.3 V TTL pads where the internal
   Wi-Fi module connects; they need a 3.3 V TTL adapter and only three wires:
@@ -178,6 +175,23 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
   at 9600 baud then echoes what you type.
 - RS232 at 9600 baud is comfortable up to about 15 m.
 
+### Voltronic PI30 and PI18 (RJ45 monitoring port; not yet verified on hardware by this project)
+
+These inverters talk RS232 on an RJ45 monitoring port at 2400 baud, 8N1, the defaults of the text cable's form. The
+published pinout, which this project has not checked on a unit:
+
+| Inverter RJ45 pin | Signal | PC DB9 |
+|---|---|---|
+| 1 | TX (inverter → PC) | 2 (RX) |
+| 2 | RX (PC → inverter) | 3 (TX) |
+| 8 | GND | 5 (GND) |
+| 4 or 7, by model | **+12 V: NEVER connect** | — |
+
+- The three-wire cable of the SMG-II part fits these pins: it leaves pins 4 and 7 unconnected.
+- Swapped TX and RX are the most common first failure; the setup then finds no PI30 or PI18 answer.
+- The inverter's own USB socket is a USB HID device (ID 0665:5161), not a serial port, and the text cable cannot open
+  it: use the RJ45 port with an RS232 adapter.
+
 ### CVTE 3KU family (experimental)
 
 - The USB-A shaped socket marked «WiFi» carries **RS232, not USB**. Remove the Wi-Fi stick first; a USB cable to a
@@ -203,7 +217,10 @@ port and a USB-RS232 adapter are both DB9 male, so the same cable fits either.
   serial bytes unchanged: choose «Network converter (transparent mode)». Set the converter's serial side to the
   inverter's line settings (9600 8N1).
 - A **Modbus TCP ↔ RTU gateway** translates Modbus TCP to the inverter's RTU: choose «Modbus TCP gateway».
-- Wire the converter's RS232 side to the inverter exactly as a PC would be wired (table above).
+- For a PI30 or PI18 inverter, a transparent converter is a URL on «Cable, PI30 or PI18 text protocol»:
+  `socket://host:port` (set the converter's serial side to 2400 8N1 yourself) or `rfc2217://host:port` (the
+  integration sets the speed). Most converters serve one client at a time: stop any other program that uses it.
+- Wire the converter's RS232 side to the inverter exactly as a PC would be wired (tables above).
 
 ### The vendor's Wi-Fi collector (beta)
 
@@ -211,7 +228,9 @@ SMG-II inverters sold with the vendor's Wi-Fi collector (SmartESS «Wi-Fi Plug P
 stay on it: choose «Vendor Wi-Fi collector (SmartESS, EyeBond; beta)». Home Assistant listens on a TCP port (8899)
 and tells the collector, by a UDP message to its port 58899, to dial in instead of the vendor cloud. Both protocols
 of these collectors work, and the integration tells them apart on each connection: AT text lines with the
-inverter's Modbus frames unchanged, or the older framed protocol, whose tunnel to the inverter it finds itself.
+inverter's frames unchanged, or the older framed protocol, whose tunnel to the inverter it finds itself. PI30 and
+PI18 inverters behind a collector are a beta within the beta: other projects saw them work only behind the older
+EyeBond collectors, through tunnels the integration tries too.
 
 - While Home Assistant holds the collector, **the SmartESS app shows no data**; there is no relay to the cloud yet.
 - Home Assistant must be **reachable on that port in the local network**: Home Assistant OS and a container with
@@ -223,32 +242,17 @@ inverter's Modbus frames unchanged, or the older framed protocol, whose tunnel t
 - The search points every collector in the network at Home Assistant for the moment: one you do not add keeps its
   cloud address and uses it again after its next restart at the latest.
 - **Several collectors** need a listener port each.
+- **Looking for an inverter** behind a collector tries SMG-II first, then PI30 and PI18, each through every likely
+  tunnel: for an inverter that does not answer that takes about two minutes.
 - **Beta:** the protocol facts come from what the Svitgrid project and andreas-glaser/ha-dessmonitor published from
-  their hardware; the collector path has not met our own test inverter yet. A report on how it works for you is the
-  most useful feedback.
-
-## Transports
-
-| Setup choice | For | Fields |
-|---|---|---|
-| Cable to a COM or USB port | a USB-RS232, RS485 or 3.3 V TTL adapter, a built-in serial port, or an ESPHome serial proxy that Home Assistant lists | port; collapsed «Link settings»: speed, Modbus address (1–247), data bits, parity, stop bits |
-| Network converter (transparent mode) | Modbus RTU over a TCP socket | host (a name such as `converter.local` survives a router restart), TCP port (8899); address (1–247) |
-| Modbus TCP gateway | Modbus TCP to RTU | host, TCP port (502); address (1–255; 0, the broadcast address, is refused) |
-| Vendor Wi-Fi collector (SmartESS, EyeBond; beta) | a SmartESS / EyeBond collector in the inverter, which dials Home Assistant | listener port (8899), the collector's IPv4 address (a setup search offers it); address (1–247) |
-
-- A USB adapter's `/dev/ttyUSB…` or `/dev/ttyACM…` path is stored as its stable `/dev/serial/by-id/…` alias, so the
-  entry survives a reboot that renumbers the adapters. A path typed by hand is checked for existence first.
-- A `socket://host:port` URL typed into the port field is stored as a network converter.
-- **Several inverters on one RS-485 bus** are separate entries with the same line settings and different Modbus
-  addresses. They share one connection, and the integration keeps their requests apart. The form takes the line
-  settings from an entry already on that port; different ones are refused, because one port has one set.
-- The port is Home Assistant's shared Modbus connection, so this integration cannot share it with a `modbus:`
-  hub in `configuration.yaml` or another program that opens the same device: the setup then says the port is busy.
+  their hardware; the collector path is not yet verified on hardware by this project. A report on how it works for
+  you is the most useful feedback.
 
 ## Install
 
 Home Assistant 2026.11.0 or newer is required. The integration has no Python requirements of its own: it uses
-Home Assistant's built-in `modbus`, `usb` and `network` components.
+Home Assistant's built-in `modbus`, `usb` and `network` components, and the text cable the serial library they
+bring, serialx.
 
 **Marketplace (HACS).** Open the repository with the Marketplace button at the top of this page, or in Home
 Assistant go to Settings → Marketplace → ⋮ → Custom repositories and add `https://github.com/vilyam/ha-hybrid-inverter` with the
@@ -264,11 +268,13 @@ time. Install «Hybrid Inverter (Local)»; updates later appear as update entiti
 ## Setup
 
 1. Settings → Devices & services → Add integration → **Hybrid Inverter (Local)** (or the setup button above).
-2. Choose how the inverter is connected, then the port or the host. Change the link settings only if your inverter
-   is set up differently from 9600 8N1, address 1.
-3. The integration looks for the inverter: it **only reads** (Modbus function 03), the identity registers of each
-   known register map in turn (SMG-II first, then CVTE 3KU), until one answers with a valid identity. If nothing
-   answers, the message says what to check ([Troubleshooting](#troubleshooting)).
+2. Choose how the inverter is connected, then the port or the host: «Cable, Modbus» for SMG-II and CVTE 3KU,
+   «Cable, PI30 or PI18 text protocol» for a Voltronic inverter. Change the link settings only if your inverter is
+   set up differently from the defaults: 9600 8N1 and address 1 on Modbus, 2400 8N1 on the text cable.
+3. The integration looks for the inverter and **only reads**: on Modbus (function 03) the identity registers of each
+   known register map in turn (SMG-II first, then CVTE 3KU), on the text cable the identity queries of PI30, then of
+   PI18, and behind the collector SMG-II first, then PI30 and PI18, until one answers with a valid identity. If
+   nothing answers, the message says what to check ([Troubleshooting](#troubleshooting)).
 4. The confirmation shows the model, its model code, map variant, serial number (masked), rated power, profile and
    connection, and the support level. «Solar panels connected» is ticked; untick it if no panels are connected:
    the PV sensors then start disabled and the weak-sun warning muted.
@@ -294,9 +300,9 @@ last poll and the profile. A read-only entry shows only what it can use.
 
 | Page | What it sets or shows |
 |---|---|
-| Status | the support level and the profile (version, digest, sources), the identity (serial masked), the link and the number of fresh register blocks, every writable setting with «verified (source)» or «not verified on this model», the locks; for a read-only entry, what to send the developers |
+| Status | the support level and the profile (version, digest, sources), the identity (serial masked), the link and the number of fresh data blocks, every writable setting with «verified (source)» or «not verified on this model», the locks; for a read-only entry, what to send the developers |
 | Control | the control level (Monitor only / Owner / Expert) and «Allow automations» |
-| Battery | the battery power source (the inverter's power register, or voltage × current), «Invert the sign», the deadband in W; the model's defaults are shown |
+| Battery | the battery power source (the battery power the inverter reports, or voltage × current), «Invert the sign», the deadband in W; the model's defaults are shown |
 | Grid | the voltage window (automatic from the inverter's AC input range, or custom 50–300 V), polls without grid before «absent» (1–5), seconds of stable grid before «present» (10–600); the window in use is shown |
 | Actions | read the settings again · check the inverter model · save the settings to a file · unlock a setting · reset energy counters |
 | Advanced → Polling | live values every 3–60 s (default 5), settings every 30–3600 s (default 60); shows the longest gap still counted in energy and the profile's response timeout |
@@ -319,9 +325,10 @@ loosen a write limit or raise or remove a charge cap.
 - *Read the settings again* reads every settings block now.
 - *Check the inverter model* reads the identity again and tells you whether it is the same inverter, whether it
   answered differently, or whether a newer profile exists for it (switch with Reconfigure).
-- *Save the settings to a file* writes the decoded settings, with raw value, register, display program and
-  verification, to `hybrid_inverter/<entry id>/settings-<UTC time>.json` in your configuration folder (reach it with
-  the File editor, Samba or a backup). The diagnostics download holds the same settings.
+- *Save the settings to a file* writes the decoded settings, with raw value, location (a register, or a reply's
+  field), display program and verification, to `hybrid_inverter/<entry id>/settings-<UTC time>.json` in your
+  configuration folder (reach it with the File editor, Samba or a backup). The diagnostics download holds the same
+  settings.
 - *Unlock a setting* lists the locked settings, says why each is locked with the requested and read values, and
   asks you to check the setting on the inverter display first ([Writes](#writes)).
 - *Reset energy counters* sets the chosen counters to zero, after a tick; the statistics see a new meter.
@@ -331,7 +338,9 @@ loosen a write limit or raise or remove a charge cap.
 Every entity belongs to one device, «Inverter». A fresh install enables these 22 entities, plus 2 when solar panels
 are connected; every other entity exists but is disabled until you enable it. The disabled ones repeat an enabled
 entity, stay at zero on these inverters, or are electrical detail that writes a state on most readings (currents,
-frequencies, other voltages, temperatures) and would fill the recorder; enable the ones you watch.
+frequencies, other voltages, temperatures) and would fill the recorder; enable the ones you watch. PI30 and PI18
+report no grid power, so Grid power and Grid import energy do not exist there: 20 entities, plus PV power and PV
+energy on PI18 with panels (PI30 reports no total PV power).
 
 | Group | Enabled by default |
 |---|---|
@@ -368,8 +377,9 @@ time between readings. They live in Home Assistant's storage, survive restarts a
 except by the reset action. Each also has a daily counter (`…_today`, disabled by default).
 
 - **A. The inverter is your only meter.** Grid consumption: Grid import energy (and Grid export energy, if the
-  inverter feeds back). Home battery: Battery charge energy and Battery discharge energy, with the Battery charge
-  power and Battery discharge power sensors and Battery SOC. Solar: PV energy. Individual device: Output energy.
+  inverter feeds back; neither on PI30 and PI18). Home battery: Battery charge energy and Battery discharge energy,
+  with the Battery charge power and Battery discharge power sensors and Battery SOC. Solar: PV energy (not on PI30).
+  Individual device: Output energy.
 - **B. You also have a grid meter and a BMS with its own counters.** Keep them for the grid and the battery and add
   only Output energy as an individual device; adding the inverter's grid or battery counters as well would count
   that energy twice.
@@ -379,7 +389,9 @@ Home Assistant's own statistics adjustment: Developer tools → Statistics → t
 
 Check the battery sign once against your BMS: charging must raise Battery charge power. If it is the other way
 round, turn on «Invert the sign» on the Battery page. The SMG-II profile uses the inverter's battery power register
-by default, the CVTE profile battery voltage × current, because that map calls its power fields low-accuracy.
+by default, the CVTE profile battery voltage × current, because that map calls its power fields low-accuracy, and
+PI30 and PI18 battery voltage × current too, the current being the charging minus the discharging current of one
+reply.
 
 ## Grid and outages
 
@@ -387,7 +399,8 @@ by default, the CVTE profile battery voltage × current, because that map calls 
 
 - The automatic window follows the inverter's AC input range setting: SMG-II APL 90–280 V, UPS 170–280 V,
   GEN 170–280 V; CVTE APP 90–280 V, UPS 170–264 V, GEN 170–264 V. Until the setting has been read, the UPS window is
-  used. A custom window (50–300 V) is set on the Grid page.
+  used. PI30 and PI18 use one window, 90–280 V, whatever the range, since 120 V and 230 V units speak the same
+  protocols. A custom window (50–300 V) is set on the Grid page.
 - **UPS brownouts.** Under UPS (and GEN) a brownout of 90–170 V reads as «absent», because the inverter itself
   does not take such grid then. This is deliberate.
 - The grid counts as absent after 2 polls in a row without it, and as present again after 30 s of stable grid
@@ -411,11 +424,18 @@ empty and `uncertain` is true.
 | Owner | the main («control tier») settings that are verified on your model |
 | Expert | every writable setting of the model, verified or not |
 
-*Verified* means a write of that register on that model was read back **and** checked on the inverter's display,
+*Verified* means a write of that setting on that model was read back **and** checked on the inverter's display,
 by the source the profile names. On the shipped profiles the ANJ-4000W-24V (protocol 1) has seven verified
 settings, four of them main ones (output source priority, charger source priority, back-to-grid and back-to-battery
-SOC); the ANL-4200T-24L-W has none yet, so all its writable settings need the expert level. The support matrix
-lists them all.
+SOC); the ANL-4200T-24L-W and the PI30 and PI18 models have none yet, so all their writable settings need the expert
+level. The support matrix lists them all.
+
+**PI30 and PI18.** The expert level offers output source priority, max charge current (PI30 10–90 A, PI18
+10–120 A), the AC input range and the display, buzzer (PI30) and restart flags, and on PI18 also charger source
+priority and max grid charge current. Never offered, whatever a profile says: battery type, cut-off, bulk and float
+voltage, equalization, output voltage and frequency, factory reset and the other commands the protocol documents
+rate dangerous. PI30 charger source priority and the re-charge and re-discharge voltages stay read-only in this
+release ([Known limitations](#known-limitations)).
 
 **Who may write.** An administrator, from the device page or a dashboard (also a script an administrator starts).
 A non-administrator user is refused. Automations, and scripts they start, write only with «Allow automations» on,
@@ -426,16 +446,16 @@ non-administrator user, whose writes are refused, and let Home Assistant automat
 
 **How a write works.** The value is checked against the setting's range, your caps, the model's rules (for example
 float ≤ bulk voltage), the inverter's mode, the link and the write limits. Then the integration re-reads the
-setting's register block, checks again on the fresh values, writes one register (Modbus function 16, the only
-write it ever sends), and reads the block back until it shows the value or time runs out. Each write ends with
-exactly one verdict:
+setting's block, checks again on the fresh values, sends one write (on Modbus one register with function 16, the
+only write it ever sends there; on PI30 and PI18 one setter command, which the inverter acknowledges or refuses),
+and reads the block back until it shows the value or time runs out. Each write ends with exactly one verdict:
 
 | Verdict | Meaning |
 |---|---|
 | confirmed | the read-back shows the new value |
 | skipped | the inverter already had that value; nothing was sent |
 | refused | a check failed before anything was sent; the message says which |
-| rejected | the inverter answered with a Modbus error; for «read-only» or «bad address» the setting is locked |
+| rejected | the inverter refused: a Modbus error, where «read-only» or «bad address» locks the setting, or a PI30/PI18 refusal (NAK), which locks nothing |
 | mismatch | the inverter kept another value; the setting is locked |
 | unconfirmed | no reply or no read-back in time; the setting is locked |
 | cancelled | the request was withdrawn before anything was sent (for example at a reload) |
@@ -445,8 +465,8 @@ message names the display program), then unlock it under Options → Actions →
 repair Home Assistant shows for it.
 
 **Limits.** At most one write per setting per minimum interval, and at most the daily number of writes in any 24
-hours (Options → Advanced → Write limits); the profile also spaces consecutive writes (5 s on SMG-II). The
-charge-voltage and charge-current caps keep values above your battery's limits out of reach.
+hours (Options → Advanced → Write limits); the profile also spaces consecutive writes (5 s on SMG-II, PI30 and
+PI18). The charge-voltage and charge-current caps keep values above your battery's limits out of reach.
 
 After a consented raise the device page writes the allowed settings **without asking again**. A dashboard card can
 add `confirmation: true` to its action, as the [example dashboard](#dashboard-example) does.
@@ -479,10 +499,13 @@ The same links are on Options → Advanced → Notifications.
 ## Dashboard example
 
 [examples/dashboard.yaml](examples/dashboard.yaml) is a household dashboard with three views: «Пульт» (now),
-«Деталі» (charts and details) and «Налаштування» (the main settings, each change behind a confirmation). Replace
-the token `INVERTER` with the device part of your entity ids (`inverter` on an English system), then paste it into
-a new dashboard: ⋮ → Edit dashboard → ⋮ → Raw configuration editor. The settings view works once the control level
-allows those settings.
+«Деталі» (charts and details) and «Налаштування» (the main settings, each change behind a confirmation). Its titles
+and labels are Ukrainian: change them in the file as you like. Replace the token `INVERTER` with the device part of
+your entity ids (`inverter` on an English system), then paste it into a new dashboard: ⋮ → Edit dashboard → ⋮ → Raw
+configuration editor. The settings view works once the control level allows those settings. On PI30 and PI18 the
+lines that name grid power and grid import energy stay empty, since neither protocol reports grid power (on PI30
+PV power and PV energy too), and the settings view's buttons follow SMG-II's options: delete what your inverter
+lacks.
 
 ## Troubleshooting
 
@@ -490,14 +513,15 @@ allows those settings.
 
 | Message | What to do |
 |---|---|
-| The inverter sent no Modbus frame at all | Check the cable against [Hardware](#hardware) (pin 4 never), the speed and the address; some inverters answer only with DTR/RTS asserted. If everything is right, the inverter probably speaks a text protocol such as PI30, which this version does not support: [send us the details](#is-your-inverter-not-supported-yet). |
+| The inverter sent no Modbus frame at all | Check the cable against [Hardware](#hardware) (pin 4 never), the speed and the address; some inverters answer only with DTR/RTS asserted. If everything is right, the inverter probably speaks a text protocol such as PI30 or PI18: choose «Cable, PI30 or PI18 text protocol» (for a transparent converter, its `socket://` URL there). If that finds nothing either, [send us the details](#is-your-inverter-not-supported-yet). |
+| The inverter sent no PI30 or PI18 answer at all | Check the RS232 cable to the monitoring port (TX and RX swapped is the usual fault) and the speed (2400 8N1); for a `socket://` converter, the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. A Modbus inverter belongs on «Cable, Modbus». |
 | There is no such port | Choose a port from the list, or check that the USB adapter is plugged in. |
 | The port is busy | Another integration, an app, or a `modbus:` entry in `configuration.yaml` holds the port; free it. |
 | No access to the port | The operating system refuses the device; check its permissions. |
 | The port is already in use with other link settings | Another entry uses this port with another speed or frame format; use the same, or delete the entries on that port first. |
-| The port could not be opened / could not connect to host:port | Check the adapter, or the converter's power, network address and port. |
-| The port opened, but the inverter stopped answering | Check the cable, the speed and the address; for a converter, its transparent mode. |
-| The answer is garbled | Another speed, RS232 and RS485 mixed up, or the wrong converter mode (Modbus TCP versus transparent). |
+| The port could not be opened / could not connect to host:port | Check the adapter, or the converter's power, network address and port; a converter URL on the text cable must accept a connection (most serve one client at a time). |
+| The port opened, but the inverter stopped answering | Check the cable, the speed and, on Modbus, the address; for a converter, its transparent mode. |
+| The answer is garbled | Another speed, RS232 and RS485 mixed up, the wrong converter mode (Modbus TCP versus transparent), or on the text cable a cable that sends back what it receives. |
 | The device answered with Modbus error N | Codes 4–6: the inverter could not serve the request just then (a failure, a long operation or busy); try again in a minute. Another code: probably a model this version does not support, or the wrong address. |
 | The inverter answered, but not with an identity this version knows | Check the link first. If it is fine, the model is probably not supported yet ([send us the details](#is-your-inverter-not-supported-yet)), or the inverter has no serial number programmed. |
 | The address could not be read | Type a converter address as `socket://name:port`. |
@@ -507,9 +531,9 @@ allows those settings.
 
 | Repair | What to do |
 |---|---|
-| The inverter does not answer (more than 10 minutes) | Check that it is on, the cable and the address; if the port, address or connection changed, use Reconfigure. |
+| The inverter does not answer (more than 10 minutes) | Check that it is on, the cable and the link settings; if the port, address or connection changed, use Reconfigure. |
 | No connection to the inverter / the port is gone / the port is busy | Check the adapter or the converter; choose the new port with Reconfigure; free a busy port. |
-| The inverter answers, but its model cannot be read | Usually a wrong Modbus address or another device on it; check with Reconfigure. |
+| The inverter answers, but its model cannot be read | Usually another device answers on this connection (on Modbus, a wrong address); check with Reconfigure. |
 | Another inverter is on this connection | Replaced: delete the entry and add the new inverter. Cable moved or address changed: Reconfigure. The original is back: the repair clears itself. |
 | The inverter model is not verified on hardware / is not supported | Send the developers what the repair lists ([below](#is-your-inverter-not-supported-yet)). |
 | «Setting»: locked | Check the setting on the inverter display, then confirm the repair to unlock it. |
@@ -517,20 +541,44 @@ allows those settings.
 
 **Diagnostics.** Settings → Devices & services → Hybrid Inverter (Local) → ⋮ → Download diagnostics, or the same on
 the device page. The file holds the entry, the profile, the link and its last requests, the block states, the
-values, the write log, the locks and a fresh raw read of every register block. The serial number is masked to its
-last four characters, hosts are hidden, and the raw read shows the block that holds the serial number as
-`**REDACTED**`. Debug logs: add `custom_components.hybrid_inverter: debug` under `logger:` → `logs:`.
+values, the write log, the locks and a fresh raw read of every block: a register block as its registers, a PI30 or
+PI18 query as the fields of its reply. A block that got no answer, or a garbled one, is listed under `raw_failed`,
+and the rest of the read goes on. The serial number is masked to its last four characters, hosts are hidden, and the
+raw read shows the block that holds the serial number as `**REDACTED**`. Debug logs: add
+`custom_components.hybrid_inverter: debug` under `logger:` → `logs:`.
 
 ## Known limitations
 
 - **Writes on the ANL-4200T-24L-W** are all unverified, so they need the expert level.
 - **The CVTE 3KU profile is experimental and read-only**, with the open points listed under
   [Supported inverters](#supported-inverters), the total PV power encoding among them.
+- **PI30 and PI18 are not yet verified on hardware by this project.** Every field, value and setter comes from the
+  vendor documents and other projects' captures; every write needs the expert level and is read back.
+- **PI30 REVO units** answer as PI30, but four of their live fields mean other things: do not trust their battery
+  current, battery power and energy, PV current, inverter temperature and output apparent power.
+- **PI30 charger source priority is read-only:** some firmware (an LV6548-class table, a 28-field VMII unit) shifts
+  its values, and nothing the inverter reports tells such a unit apart, so on such a unit its labels may be shifted
+  too.
+- **PI18 units that want some requests without a CRC** (reported for EASUN SV and LVX units) answer the live query
+  only in part, so they show no live values.
+- **On 1–3 kVA PI30 units the inverter temperature** is a raw sensor value, not °C; the entity is disabled by
+  default.
+- **PI30 and PI18 settings a unit lacks** (a charge current beyond its own list) are refused: rejected, nothing
+  locked. PI30 max charge current stops at 90 A. One EASUN PI18 unit is reported to ignore the max grid charge
+  current: a write there ends «mismatch» and locks the setting.
+- **A firmware update that changes the number of fields** of a PI30 or PI18 rating reply reads as another inverter;
+  choose «Reconfigure» to pin it again. A unit that refuses the serial-number query (QID) cannot be added; the setup
+  then says the device refused the request.
+- **PI30 and PI18 behind a collector** are a beta within the beta: an AT collector («Wi-Fi Plug Pro») with a text
+  inverter is untested, the collector protocol's own bytes reach the inverter ahead of its first query, which a unit
+  that keeps bytes until a line end may refuse or ignore, and PI18 replies that come 8–11 s late through a collector
+  time out.
 - **UPS-window brownouts** read as «absent» ([Grid and outages](#grid-and-outages)).
 - **The vendor's Wi-Fi collector is beta:** the SmartESS app gets no data while Home Assistant holds the collector,
-  and neither of its protocols has met our own test inverter yet.
+  and neither of its protocols is yet verified on hardware by this project.
 - **DTR/RTS.** Some inverters answer only while the adapter asserts DTR or RTS, and Home Assistant's Modbus
-  connection offers no setting for those lines; use an adapter that asserts them, or tie them.
+  connection offers no setting for those lines; use an adapter that asserts them, or tie them. The text cable
+  raises both when it opens a port of this computer.
 - **Diagnostics download only for a loaded entry.** An entry that failed to set up offers no download in the
   interface; that is why an unsupported inverter is «added for diagnostics».
 - **Our profile owns the link timing.** If another integration uses the same port or gateway with a longer timeout,
@@ -551,13 +599,15 @@ last four characters, hosts are hidden, and the raw read shows the block that ho
   entries on that port.
 - **On a Ukrainian system** new entity ids take the translated device name: `sensor.invertor_…`.
 - **Energy across outages of the integration.** A gap longer than the poll interval plus the time budgets (about
-  20 s at the default 5 s on a serial SMG-II link, 44 s on Modbus TCP) is skipped, not integrated; a power loss of the Home Assistant
-  host can lose up to a minute of energy and a lock written in that minute. A lost or damaged storage file restarts
-  the totals at 0, which the statistics read as a new meter.
+  20 s at the default 5 s on a serial SMG-II link, 44 s on Modbus TCP, 47 s on the PI30 and PI18 text cable) is
+  skipped, not integrated; a power loss of the Home Assistant host can lose up to a minute of energy and a lock
+  written in that minute. A lost or damaged storage file restarts the totals at 0, which the statistics read as a new
+  meter.
 - **Opening a Modbus TCP connection** can take up to 10 s: Home Assistant's Modbus connection opens the socket
   with its library's connect timeout, not with the request timeout. The time budgets allow for it on Modbus TCP, so a
   poll or a write there may take that much longer; the fix (the request timeout for the connect too) belongs in the
-  Modbus library. A serial port and RTU over TCP are not affected.
+  Modbus library. A serial port and RTU over TCP are not affected. The text cable's time budgets allow the same 10 s
+  for opening a converter's URL, on a local port too.
 - **Residual line risks:** a reconnect done entirely by another program between two of our requests, and a
   converter that delivers a reply later than twice the link timeout.
 - **Some option texts follow Home Assistant's own language,** not your profile's: the status list, the consent lists,
@@ -575,6 +625,13 @@ stay yours to delete.
 
 This beta needs owners of these inverters most; each report goes into the issue form named in its line.
 
+- **A Voltronic PI30 or PI18 inverter** (Axpert, MPP Solar, EASUN and other rebrands; the setup shows «Voltronic
+  Power PI30 · … W», «PI18 · … W» or «Read only»): the diagnostics file, a photo of the ports and the rating label,
+  the app name, and a few values compared with the display, the sign of the battery current among them
+  ([new inverter issue](https://github.com/vilyam/ha-hybrid-inverter/issues/new?template=new_inverter.yml)); and any
+  setting you changed at the expert level and checked on the display
+  ([setting check](https://github.com/vilyam/ha-hybrid-inverter/issues/new?template=setting_check.yml)). Nothing of
+  these protocols has met hardware in this project yet, so the first reports decide what works.
 - **Another SMG-II model code** (EASUN, PowMr and other rebrands of the platform; the setup shows «Read only» or
   «This model is not supported yet»): the diagnostics file, a photo of the ports and the rating label, the app name,
   and a few values compared with the display. That is what a new model profile is made of
@@ -591,8 +648,7 @@ This beta needs owners of these inverters most; each report goes into the issue 
 - **Everyone:** a step of the setup or the options that was unclear, in English or Ukrainian, and bugs, with the
   diagnostics file ([bug report](https://github.com/vilyam/ha-hybrid-inverter/issues/new?template=bug_report.yml)).
 
-Inverters that speak the Voltronic PI30/PI18 text protocol are not supported yet: the setup then says that no
-Modbus frame came. Code and profiles: [CONTRIBUTING.md](CONTRIBUTING.md).
+Code and profiles: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Is your inverter not supported yet?
 
@@ -600,20 +656,54 @@ Send three things in a [new inverter issue](https://github.com/vilyam/ha-hybrid-
 
 1. **The diagnostics file.** If the setup said «not supported yet», choose «Add for diagnostics only» first; for a
    read-only or experimental entry, download it from the entry (⋮ → Download diagnostics). It holds the identity and
-   a raw read of the register blocks, with the serial number masked.
+   a raw read of every block, with the serial number masked.
 2. **A photo of the communication ports** (and of the rating label, with the serial number covered: the
    diagnostics file masks it, a photo does not).
 3. **The name of the app** you use with the inverter (it tells which protocol it speaks).
 
-If the setup found no Modbus answer at all, there is no entry and no diagnostics file: send the photo, the app
-name and the error text. Contributing a profile yourself: [CONTRIBUTING.md](CONTRIBUTING.md) and
-[docs/DEVELOPING.md](docs/DEVELOPING.md) §4.11: a model of a known map is one JSON file and a scrubbed register dump.
+If the setup found no answer at all, on the Modbus cable and on the text cable, there is no entry and no diagnostics
+file: send the photo, the app name and the error text. Contributing a profile yourself:
+[CONTRIBUTING.md](CONTRIBUTING.md) and [docs/DEVELOPING.md](docs/DEVELOPING.md) §4.11: a model of a known map is one
+JSON file and a fixture.
+
+## Other ways into Home Assistant
+
+Other projects reach the same inverters; which one suits you depends on how the inverter is connected and what you
+want from it.
+
+- **SMG-II class.** If yours still has its stock Wi-Fi collector (SmartESS, SmartValue, DESSMonitor) and you would
+  rather not run a cable, **EyeBond Local** (`groove-max/ha-eybond-local` on GitHub) reads and controls the inverter
+  through that collector, and has a PI30 driver too; [Svitgrid](https://svitgrid.app/) connects the same collector,
+  or sensors you already have, to its phone app (it needs a Svitgrid account). **DESS Monitor Local**
+  (`Antoxa1081/home-assistant-dess-monitor-local`, with an Anenji-focused fork
+  `jul-ienfr/home-assistant-dess-monitor-local`) reads SMG-II over TCP or the collector and also speaks the PI30 and
+  PI18 text protocols. An ESP32 with **esphome-smg-ii** (`syssi/esphome-smg-ii`), or one in place of the stock
+  collector (`MultiMote/esphome-anenji-4200`), is the do-it-yourself way.
+- **Voltronic PI30 and PI18.** `astraliens/home-assistant-inverter-xpert-king`, a HACS integration, reads and writes
+  PI30 units of the Axpert King family through an RS232-to-TCP gateway; `ArnyminerZ/ha-axpert-inverter` reads PI30
+  and sets the AC input range through the inverter's own USB port, which this integration does not open yet;
+  **mpp-solar** (`jblance/mpp-solar`), the library with the largest command table for these protocols, runs beside
+  Home Assistant and publishes through MQTT; ESPHome's own `pipsolar` component and **esphome-pipsolar**
+  (`syssi/esphome-pipsolar`, PI30 and PI18) run on an ESP board at the inverter.
+- **Other vendors.** If you own a SolaX, Growatt, Sofar, Solis, SRNE, AlphaESS or another inverter that
+  [SolaX Inverter Modbus](https://homeassistant-solax-modbus.readthedocs.io/) covers, use it: it is mature, with
+  plugins for many vendors and a large community. It adds vendors as Python plugins; this integration adds them as
+  data.
+
+**Pick this integration** when you want Home Assistant itself to talk to the inverter, with no extra board, MQTT
+broker or cloud in between: a cable to the computer that runs Home Assistant, a network converter, an ESPHome serial
+proxy, or the stock collector (beta). It writes only behind consent, reads each write back, and locks a setting after
+a failed write; it is made for blackouts (grid events, energy counters that cope with gaps) and speaks English and
+Ukrainian. On Modbus it has no Modbus library of its own: it uses Home Assistant's shared Modbus connection, so other
+integrations built on that connection can share a port or a gateway with it. RS232 itself is not the point: Modbus
+RTU over RS232 or RS485, through a built-in port or a USB adapter, is the same protocol to the software.
 
 ## Licence and attributions
 
-Apache License 2.0 ([LICENSE](LICENSE)). The register facts of the profiles come, in our own words, from the
-sources named in [NOTICE](NOTICE) and in each profile's `sources`; no code or text of them is included. Brand
-icons are drawn by `tools/gen_brand_icons.py`; no vendor logo is used.
+Apache License 2.0 ([LICENSE](LICENSE)). The protocol facts of the profiles and engines come, in our own words, from
+the sources named in [NOTICE](NOTICE) and in each profile's `sources`; no code or text of them is included, apart
+from the test responses of jblance/mpp-solar (MIT) that the PI30 and PI18 tests quote. Brand icons are drawn by
+`tools/gen_brand_icons.py`; no vendor logo is used.
 
 ## FAQ
 
@@ -636,6 +726,6 @@ page, and mute the weak-sun warning under Options → Advanced → Warnings.
 
 **Does it need the internet?** No. Everything runs locally.
 
-**How often is the inverter read?** Live values every 5 s, the status words every 15 s (SMG-II; on CVTE they come
-with the live values), the settings every 60 s and the identity every hour (adjustable under Options → Advanced →
-Polling, except the status and identity periods, which belong to the profile).
+**How often is the inverter read?** Live values every 5 s, the status words every 15 s (SMG-II, PI30 and PI18; on
+CVTE they come with the live values), the settings every 60 s and the identity every hour (adjustable under
+Options → Advanced → Polling, except the status and identity periods, which belong to the profile).
