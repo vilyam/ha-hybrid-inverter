@@ -33,7 +33,7 @@ jobs:
       - name: Every local suite (tests/ha needs Home Assistant and runs in the ha job)
         env:
           HA_SRC_ROOT: ${{ runner.temp }}/ha
-          LAB_STRINGS_KEY: ${{ secrets.LAB_STRINGS_KEY }}
+          PRIVATE_STRINGS_KEY: ${{ secrets.PRIVATE_STRINGS_KEY }}
           PYTHONDONTWRITEBYTECODE: "1"
         run: .venv/bin/python -m pytest -p no:cacheprovider -q -rs
       - name: ruff

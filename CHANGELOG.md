@@ -50,6 +50,11 @@ this release needs: see the README, section
 - **README:** who it is for, the supported inverters and how they connect come first; a Voltronic part under
   Hardware; the comparison with other projects moved down as «Other ways into Home Assistant», with the Voltronic
   projects and without the claim that no integration existed.
+- **The private-string scan** (`tests/static/test_no_private_strings.py`, was `test_no_lab_strings.py`) uses the
+  environment variables `PRIVATE_STRINGS_FILE` and `PRIVATE_STRINGS_KEY` (were `LAB_STRINGS_*`), and a key check that
+  fails on a key that does not match its digests.
+- **Community files:** `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), a pull request template, and issue forms
+  that send questions to Discussions.
 - **Issue forms** list the text cable and the collector as connections, and «No answer at all».
 
 ### Notes

@@ -2,6 +2,8 @@
 
 Thank you for helping. This is a beta: right now a report from a real inverter is worth more than code.
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Without writing code
 
 - **Your inverter is read-only, experimental or not supported yet.** Open a
@@ -35,9 +37,9 @@ python -m venv .venv && .venv/bin/pip install -r tests/requirements-core.txt
 .venv/bin/python -m pytest -p no:cacheprovider -q -rs
 ```
 
-Four skips are expected: one test of `tests/static/test_ha_api.py` needs a Home Assistant source tree (DEVELOPING
-§15.2 shows how to fetch one and set `HA_SRC_ROOT`), and the three tests of the private-string scan need the
-maintainers' private list (one of them also runs with its key, in their CI). Where a pty cannot be locked (not Linux,
+Five skips are expected: one test of `tests/static/test_ha_api.py` needs a Home Assistant source tree (DEVELOPING
+§15.2 shows how to fetch one and set `HA_SRC_ROOT`), and the four tests of the private-string scan need the
+maintainers' private list (two of them also run with its key, in their CI). Where a pty cannot be locked (not Linux,
 or a container that refuses it), the two pty tests of `tests/wire/test_serial_stream.py` skip too. `tests/ha` runs on
 real Home Assistant in CI.
 

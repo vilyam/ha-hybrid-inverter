@@ -1,8 +1,8 @@
-"""INV22: no lab string in the repository, checked through keyed digests only (the test holds no plaintext).
+"""INV22: no private string in the repository, checked through keyed digests only (the test holds no plaintext).
 
-The private list (tokens and the lab serial) lives outside the repository. The digests below are HMAC-SHA256
+The private list (tokens and the private serial) lives outside the repository. The digests below are HMAC-SHA256
 under a key derived from that whole list, so they confirm no guess to anyone who does not hold it. The key comes
-from LAB_STRINGS_FILE (the private list itself) or LAB_STRINGS_KEY (the key as hex, e.g. a CI secret); without
+from PRIVATE_STRINGS_FILE (the private list itself) or PRIVATE_STRINGS_KEY (the key as hex, e.g. a CI secret); without
 either, the scan skips.
 
 Every text file is scanned (binary files are skipped by extension):
@@ -12,7 +12,7 @@ Every text file is scanned (binary files are skipped by extension):
 - the serial as 16-bit registers (high or low byte first) or as bytes: runs of integers (decimal or `0x`), runs
   of bare four-digit hex words, and the consecutive addresses of "address: value" maps (JSON, Python or YAML,
   under any key, in any order).
-With LAB_STRINGS_FILE, a copy of the tree is also planted with every token and every encoding of the serial, and
+With PRIVATE_STRINGS_FILE, a copy of the tree is also planted with every token and every encoding of the serial, and
 exactly the planted files must be found.
 """
 from __future__ import annotations
@@ -35,63 +35,65 @@ from tests.support.fixtures import shipped_catalogue
 from . import ROOT, SKIP_DIRS, walk
 
 DIGESTS = frozenset({
-    "0244710000e16e4ccd2be44c0b3623da0c1109570b1aa4e477d9b65e1791f46b",
-    "070e82497daea4146e2727fe537603400cac7f16ab75b6e7a2f76ab9f149efda",
-    "0b16c0f4211f4c30596e5794abe4f2b77c6bb3a89a75038642f64d0daeba32a0",
-    "170d709f5121ccc3521a7ccde52015371b26834a01139dcc1ba4b4866cfc9e08",
-    "1eae6d05007fd26ac4d995f26c96309a3603f7f7c5c14fa99c374a7594f5d28d",
-    "1f803ab198426fdfd8966859c739b56545ba322024ea4d8a4c1801093b4894dd",
-    "260ebc7fed72973c04a4700c2df48eacd8f5c7beb07b32da9016d2d3dae97ae1",
-    "27aa87f6085646ff6ae904774c52ae4976f9fc64f4ff22b25d09d2972fb75658",
-    "28f34aeee811623b036c5bc50453dc2c7c9414d4b9b53ccbfc2889923c5fc0ae",
-    "2dc6648e8a5c07b8fbb6395d4ecad6d7ae3d29e2544aad224e777187b9b32fb9",
-    "2dd8a1a50c3d4fc1f1de003f5f777e869a1f3912ca557002880a09ac4e6d0fef",
-    "37fdd7cd70c93829ecdc949c9cd5974bfb954214e44fdc73ae176e7fe4a3cf53",
-    "3ab8ae0ed0689e52c7935281e0a84a8cbd9d49a5ddb3fd34862fa4ba9bc605d6",
-    "3d31980393e3cf123cff424b2b2764e3d345b656c22856dbbd212af306b1d829",
-    "407d8bcd4094e3b3ee0b8004fa46817b829f02a3787414e31415aa06b6ba7072",
-    "4c8c3b563ab870c2cc890ca34bfc11e0db5e4aca4183c3016cccb1f797980a88",
-    "4d449b70031ce602c9ec0f5afad011ab174ca8dd5ba83671df9f14eb3cdd5292",
-    "50e316cfab71bb6c11e2e6f5fffe00885d3f89bb6dab99c193f24be64b932eb7",
-    "63713e655c705fc33fd386b391775f059b62aa841dc4240fc52d120da06b09d5",
-    "65d0eb62080658b6a489fddd897b0936be7a37a8e1a87ec8125a1afb69e90d07",
-    "6690010d3da8c78331ed1891ed517479d74a7fbee69c888c2ba970f903921723",
-    "67a45452b3cd27840ba08ff1688d99f7c7551d2b3fd0d43895f5c0f8b7605ca7",
-    "67c401ebdd37b25521937fff5b7c1391c85c7285804ca6b2d12f5b58e649ab63",
-    "6b46fc9b7a7868c8fd1d83a7b8aba61cb97fc01ff6e1c828e13e9dba0abcf9e9",
-    "712b657ea7750d4b191ecbcd5be73fc882c96646d26f67262f52ad6faa09dd92",
-    "71645ae57386746148c324f080f092d21dd269c7fc8790517de8cd4b0f68283d",
-    "7436860cb4fcaeaa5d03cc207575f4080170d8e1b5b0d9f0e956ceb4c90bee52",
-    "7721684c8aa2309928fa28472ac8665a02ea508257e5e1f0d3fd91a4e76f2e53",
-    "7891f15ea18d77cb9aef307b8c3b0208cf2ed7721b89172ba7dd4421d1235937",
-    "7c86a715d151adc0e5c227b0433b8c1dfa39d490bd76e6b3b66bf687b0d1f75c",
-    "7df5351ca81071a5293b08c3c900c4b3237ef654db679442510262adc39669dc",
-    "86d41a21fa900c7b5e9157c659876537cbd4766f8e1464f77ac72b13c1d4df19",
-    "8e20356ce07c0d5028f0a95b530eaaf315ff49cd4b39b9db48c75dee68bf3dd8",
-    "8f808e1c9824b6ebcfec34adf816db6a07169ac2906526bec286bd2272e3dd02",
-    "8fc7e7c78d489a657212313b4a29f63da810882a6263c51cb1d305941c32061b",
-    "96e42b870e98b03e6b35eba0e3044c0fece32dbebee8720925c23a3d5297126b",
-    "9c3f674388461c5ff74d8606766f495155da59ffafa55ba982484fd169d021c2",
-    "a816d60f55e504ec9a551d5180f81c7f7e2cee5ac79531105dbb6c95a3848068",
-    "b866ad43cef0e5dacb6f02872e9a0abeea0554c513eebe768312019cfe4cb940",
-    "bc3157d6228c27e5e25cb45f49165b6922b273158c5db9a8de01cf4735a5f280",
-    "cd4cc67a6d02000fafec0a31984066a0c4953b3f0ed0abdc9f474229c49170f7",
-    "cd7e86851b70445b2429d193623a8b20816b7cce7f1b5e7420fb75c8520b9733",
-    "cef68facb8ac1557ebe2f0d8ea8a1a3e9f57b28f0a47b609b90697dbdde37d1a",
-    "d8593e4abcfb1d8359c363f2cbc5142eb010679994cffa32fba268cf568c70ab",
-    "da71f8909bb32f6801daa1beb0ed806ffce9055f26cdcbaa9839f7aa585528f4",
-    "deebb525919ea5562d62b1efea0660d9201f85dcc351c86113d6432f8e061033",
-    "e007505f8887c50bc7b30870dfdbcf7a7d5c9cda14db2927388b8eeb2c579996",
-    "e5986364f6e65aeb08dc13aa6e372ab5b4a8bb8e506c502ee58c50f5cf6eb337",
-    "e6f5a8803876f9c001184513b54ee12b0740bfaa0042f20262296751dcde5060",
-    "eced79be68d47a51328605e3d7595110f186ad9e2fd7165dedbcc14b9f2442f2",
-    "f06a77c78785530145c28a28f84241d42d4cb772af7a6b2549c904c05ee43f1d",
-    "f399f16f8c31e6cc9d4093a121b190bbb1fd4cd2e18d768e5f7d4385c07d0bec",
-    "f97fa22aebdc4f7c7c6909451558a4a59a6e75bf4ed36c5f3aa0c9619f24f0b3",
-    "fbf2815c8400c3ce840cd95bc1aef10c9b46647405700cbcd18c2f558283cf76",
-    "fff270706fc3220bca1988b1ec19e2e505c79a21ecbba4937c2e1337022a25ca",
+    "040700684324a7db77bb6ce647ab2be841e50cb821c13c5a75fc9271aa786848",
+    "07406a44e3139411dccff2cbf7a6b93fcbd1b3cb766c89f89262458e64376124",
+    "0a338ff4758ca5fe73b2365b4db9b4a50fd7f3f9c82f20091e5cd077ab74af8e",
+    "0b752c9ad349ad0020a7aae5ceba85a5e29bba8a1f8e386064f91ec489ec2ed8",
+    "0dab671336d3b2f40ef44a37652fc138df1d703877dd9d2aea9cc00cb446a709",
+    "0e4c2631f648f16793644120bf29491a8323b286317db8f50feeda90d54b3b97",
+    "119504290ef94527d61c62cfb2184407364b8b1496e5390dba792c9e3e02b81d",
+    "1ecb3386b5f6bd12d79303e77c60812f8406a687ca77fcce1a433f92624e0d29",
+    "2213bd662c6feb2a9c05881fae74f3dde4f0a95245a8f90fee91821c36a135d8",
+    "2519d20fb2403d6c63367cf6c0a8d7202c66adad63d13b350cda39d3f18066ec",
+    "2a57333c2b3595e69256c384b66d698fe7446e091a15516e8ff78e7a2471e41b",
+    "2f60848a6c4966663a40d68fbe346e602f26a4db1581080e1c91a5ba9d86dacf",
+    "3b7c1da177cb8b391f210c383d7ade53adc4c17e7bd11e649ffff5f69f718724",
+    "3f96ac89940366eb603ae096504212a153fa73652071e3a87ad55d82415df871",
+    "479c7eca4183ac0584e3c0f4b7aeccacedf8c65fe98fb5f72094adf9765f9dd3",
+    "4cbda9a51c776a2f5cff864af6d71462cb78a9cb8450c9faff9cf9a660e92bcd",
+    "4d54694fc272915a4c62f47a1129bfd8f36fc5685efb3afa2251b14a82ad85b7",
+    "50f5f2d95d9dfbe4fbe309b121ffc9665c101cf7a57319e202960a134a2c212c",
+    "5200f7573929db5539e1d79980a7061a1318a4d8071a7f77432177f5c674a02d",
+    "5a48e3778fef6b8975a8f2dcd9d6406b6fb8fc1f8865b10d9916a82aeac83ae0",
+    "62e14b09f090f2f08d6f81f42599c6c5df53c5d9928b4e1035f22b6c6ec0de39",
+    "6648101259b036274579d99fd950750c56df172daba5b42b5f673475007cfcca",
+    "6848d114b893621da875384876af9f05bf4c122894f4c66bc45725e3a7763e37",
+    "694db1f5b73426cb24c35fd14f3edccbb76a6e928b9757a56d91f4fbe1c37ad5",
+    "6d296dcd66cc58ab926e86d54ba22fc359775fe3cd1d1b252809d5d26400f084",
+    "6eefbe4f86c2d425fe7895d5d600073546652357fc0811c0fb01c2d1db57f2d9",
+    "767b5cc7b55159972ab651d26c23010bff09e41e25f597545f001cc4a851f390",
+    "78cde947c3877524c8a503442592acef8eb5748218ebe2e5d018d2350b80edaa",
+    "7f0dc6246016b4bcab1ffda2e4b29cee7325b2330684cf39e434fb3e91a99d8d",
+    "80274f4b5e35656a163a98c7067a32df830e6a301daef2385210bc16f8416e1f",
+    "86e7777467d68371ed344c668586390905c66090cfd00871c0fcd87b32608470",
+    "8ee30baddd8cb2d7c6cebd3a9dc6c51ddbeec77c90983885f49edecf971040c9",
+    "93f264f464163dd07f0026a27e969c1da8f559606c401f17dbd69692892604af",
+    "994414c41e1fd76689ab34cd88d6b91eb71183018433da450a317a1e5f03b68b",
+    "9d8365a198f408e3add50ba2310d2717bdf581e71bb0e6eadbb66daf3f82f5b3",
+    "a0f4643f05de702b3da0007f921e30638df625ac9b06ae9ff769b47613da544a",
+    "a526d32e3a6d60c4cfe4579497c06ed25d3632e55c2af7cf0515a9a4aa147763",
+    "a90080dfbbfa13e80bc180f409c82b76fbb672963ef04a1d45ec537f5c436edf",
+    "ab13d94a7cb7594dd5e5ac7ab7d179259d4c3986ad00cb55bfd398e20eecb87e",
+    "abb1b1341131db9d4b1640025d9d739a3dc86bf57a4f58b2952fc08e9b017d63",
+    "ac559b0ed78bddfdbfa4b81cbf5dd8dd5f3df20ab75c635d3f73ca790e1e292b",
+    "b2966e0de4f967e8ee734307c647766124780b6fa2077729ce3feb671f82b008",
+    "b9ee53ce7afade981acdd5961a4835f63bc17d1d19c1e55b79744c0ec8ed3d12",
+    "bf3a78064eb125a0cfb4e910762328d83733efb9a47d9acbdad9e8a9a3757f49",
+    "c5f6d47b452589b0d6662e9cdd6109eede4e42f127c7339e2d7e10e21482a2f0",
+    "c77053e753770671799ef7e00db82014f32e1d0986e6d21e2847734eb409648c",
+    "cd95721ff19397db76a800aa56340fad87d52c8a7096f4b306cc131a9fad001c",
+    "d732f8fcf17fcf94be14229b805bf35448213ef2155c1bd3a4f5719c76f0f577",
+    "d7629d45d0cd3c48b9dbdaa16c66e502c5b3ec59216dc75a0788d3c1c253107d",
+    "db0011efd895329460489cdf4ab78070bd0aa22516008db77380f3112dd42098",
+    "eb0d789837701cd421c8a9435853c44ba794c8c820064177307b84b24620f955",
+    "f0d90a29de1bae96cb0301eac76cd3fb63590a9445d8a5e81fd27f4280ae5059",
+    "f506b46c5bce1247b4fd3c5647b8c714997643403e911a0135ee5a6e91828d2b",
+    "f5a4fa8596770db1829f0ed6ced82d7f9a431955f4f92939cc216c2f739363fb",
+    "f9a7deca083130180dbc70e891195027f7f111b6082575a4404c1580811996b3",
 })
-SERIAL_DIGEST = "7685347fb52c2661308c4fe44a67d43604b0fad93632de5849a824ff4fad515e"
+KEY_CHECK_TEXT = "key check"          # a fixed text whose digest tells a wrong key from a right one
+KEY_CHECK = "933c8399a9d38c24056e2d48efa5a523059e9832334b104b13099db2407cc2f7"
+SERIAL_DIGEST = "07e292f3492e553168337f3a45fb21ce4f2a73201c66aae10558b0963bad6908"
 MIN_TOKEN, MAX_TOKEN = 3, 36          # the shortest and the longest token of the private list
 SERIAL_LENGTH = 14
 SERIAL_WORDS = -(-SERIAL_LENGTH // 2)
@@ -122,7 +124,7 @@ def normalize(token: str) -> str:
 def derive_key(tokens: Iterable[str], serial: str) -> bytes:
     """The HMAC key: SHA-256 of the whole private list, so only its holder can compute or confirm a digest."""
     listed = "\n".join(sorted({normalize(token) for token in tokens}))
-    return hashlib.sha256(f"hybrid-inverter lab strings\n{listed}\n{serial}".encode()).digest()
+    return hashlib.sha256(f"hybrid-inverter private strings\n{listed}\n{serial}".encode()).digest()
 
 
 def mac(key: bytes, text: str) -> str:
@@ -183,7 +185,7 @@ def decodings(low: str) -> Iterator[bytes]:
 
 
 def serial_in(key: bytes, data: bytes) -> bool:
-    """True when the bytes hold the lab serial."""
+    """True when the bytes hold the private serial."""
     return any(mac(key, run[i:i + SERIAL_LENGTH].decode()) == SERIAL_DIGEST
                for run in ASCII_DIGITS.findall(data) for i in range(len(run) - SERIAL_LENGTH + 1))
 
@@ -200,14 +202,14 @@ def windows(low: str) -> Iterator[str]:
 
 
 def text_findings(key: bytes, text: str) -> list[str]:
-    """The kinds of lab string in a text: token, serial."""
+    """The kinds of private string in a text: token, serial."""
     low = text.lower()
     kinds = ["token"] if any(mac(key, window) in DIGESTS for window in windows(low)) else []
     return kinds + (["serial"] if any(serial_in(key, data) for data in decodings(low)) else [])
 
 
 def findings(key: bytes, root: Path, paths: Iterable[Path] | None = None) -> list[str]:
-    """`<path>: <kind>` for every lab string under `root`; never the string itself."""
+    """`<path>: <kind>` for every private string under `root`; never the string itself."""
     found = []
     for path in walk(root) if paths is None else paths:
         if path.suffix.lower() in BINARY_SUFFIXES:
@@ -217,42 +219,46 @@ def findings(key: bytes, root: Path, paths: Iterable[Path] | None = None) -> lis
     return found
 
 
-@pytest.fixture(scope="module")
-def private() -> tuple[list[str], str] | None:
-    """The private plaintext list and the lab serial, from LAB_STRINGS_FILE; None when it is not set."""
-    if not (path := os.environ.get("LAB_STRINGS_FILE")):
-        return None
+def read_private(path: str | Path) -> tuple[list[str], str]:
+    """The tokens and the serial of the private list file: its fenced blocks `private-strings` and `private-serial`."""
     text = Path(path).read_text(encoding="utf-8")
 
     def block(name: str) -> list[str]:
         """The lines of the fenced block `name`."""
         match = re.search(rf"```{name}\n(.*?)\n```", text, re.S)
-        assert match, f"LAB_STRINGS_FILE has no {name} block"
+        assert match, f"{path} has no {name} block"
         return [line.strip() for line in match.group(1).splitlines() if line.strip()]
 
-    return block("lab-strings"), block("lab-serial")[0]
+    return block("private-strings"), block("private-serial")[0]
+
+
+@pytest.fixture(scope="module")
+def private() -> tuple[list[str], str] | None:
+    """The private plaintext list and the private serial, from PRIVATE_STRINGS_FILE; None when it is not set."""
+    path = os.environ.get("PRIVATE_STRINGS_FILE")
+    return read_private(path) if path else None
 
 
 @pytest.fixture(scope="module")
 def key(private: tuple[list[str], str] | None) -> bytes:
-    """The HMAC key: derived from LAB_STRINGS_FILE, else LAB_STRINGS_KEY; the scan skips without either."""
+    """The HMAC key: derived from PRIVATE_STRINGS_FILE, else PRIVATE_STRINGS_KEY; the scan skips without either."""
     if private is not None:
         return derive_key(*private)
-    if hex_key := os.environ.get("LAB_STRINGS_KEY"):
+    if hex_key := os.environ.get("PRIVATE_STRINGS_KEY"):
         return bytes.fromhex(hex_key)
-    pytest.skip("neither LAB_STRINGS_FILE nor LAB_STRINGS_KEY is set: the digests are keyed by the private list")
+    pytest.skip("neither PRIVATE_STRINGS_FILE nor PRIVATE_STRINGS_KEY is set: the digests are keyed by the private list")
 
 
 @pytest.fixture(scope="module")
 def plaintext(private: tuple[list[str], str] | None) -> tuple[list[str], str]:
     """The private list, for the cases that need its plaintext."""
     if private is None:
-        pytest.skip("LAB_STRINGS_FILE is not set: the plaintext list is private")
+        pytest.skip("PRIVATE_STRINGS_FILE is not set: the plaintext list is private")
     return private
 
 
-def test_no_lab_strings(key: bytes) -> None:
-    """No file of the repository holds a lab string, the lab serial or an encoding of it."""
+def test_no_private_strings(key: bytes) -> None:
+    """No file of the repository holds a private string, the private serial or an encoding of it."""
     found = findings(key, ROOT)
     assert not found, "\n".join(found)
 
@@ -263,7 +269,7 @@ def test_private_list_matches_digests(plaintext: tuple[list[str], str], key: byt
     lengths = [len(normalize(token)) for token in tokens]
     digests = {mac(key, normalize(token)) for token in tokens}
     table = ("DIGESTS = frozenset({\n" + "".join(f'    "{digest}",\n' for digest in sorted(digests)) + "})\n"
-             f'SERIAL_DIGEST = "{mac(key, serial)}"\nMIN_TOKEN, MAX_TOKEN = {min(lengths)}, {max(lengths)}\n')
+             f'SERIAL_DIGEST = "07e292f3492e553168337f3a45fb21ce4f2a73201c66aae10558b0963bad6908"\nMIN_TOKEN, MAX_TOKEN = {min(lengths)}, {max(lengths)}\n')
     assert (digests, mac(key, serial), (min(lengths), max(lengths)), len(serial)) == (
         set(DIGESTS), SERIAL_DIGEST, (MIN_TOKEN, MAX_TOKEN), SERIAL_LENGTH), table
 
@@ -311,3 +317,8 @@ def test_every_plant_is_found(plaintext: tuple[list[str], str], key: bytes, tmp_
         {"units": [{"registers": {str(1000 + i): reg for i, reg in enumerate(swapped)}}]}, indent=1))
     found = {line.rsplit(": ", 1)[0] for line in findings(key, tree)}
     assert found == planted, sorted(found ^ planted)
+
+
+def test_key_matches_digests(key: bytes) -> None:
+    """The key (a CI secret as hex, or the list) is the one the digests were made with; else the scan would pass blind."""
+    assert mac(key, KEY_CHECK_TEXT) == KEY_CHECK, "PRIVATE_STRINGS_KEY does not match the digests of this file"

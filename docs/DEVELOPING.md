@@ -101,7 +101,7 @@ Each invariant has a test.
 | INV19 | After quiesce has latched, a runtime publishes nothing, saves nothing but its final save and reconciles no issue | `tests/shell/test_device_quiesce.py`, `tests/ha/test_stale_runtime.py` |
 | INV20 | The entity set is a pure function of `(profile, support, control level, install facts)`; setup removes our other registry entries | `tests/core/test_entities.py`, `test_entity_budget.py`, `tests/ha/test_control_entities.py`, the golden entity snapshots |
 | INV21 | Every option is stored when the entry is created; only an options-flow submission changes one | `tests/core/test_options.py`, the flow scenarios |
-| INV22 | No file of the repository holds a private lab string | `tests/static/test_no_lab_strings.py` |
+| INV22 | No file of the repository holds a private string | `tests/static/test_no_private_strings.py` |
 | INV23 | No syntax newer than Python 3.13 | `tests/static/test_py313_syntax.py` |
 | INV24 | No flow step unloads an entry or awaits an unload: Reconfigure probes next to the loaded entry | `tests/glue/test_flow_scenarios.py` |
 
@@ -160,7 +160,7 @@ blueprints/automation/hybrid_inverter/  examples/  docs/  tests/  tools/  .githu
 vendor tokens (INV2), FC16 only (INV3), no entity lifecycle hooks (INV11), no request timeouts (INV13), Python 3.13
 syntax (INV23), no prose in placeholder mappings (INV10), `translation_domain` on every HA error (INV16), no
 timer-re-arming coordinator call (INV17), entry, option and page key names spelled only in `core/keys.py` and the
-Store's only in `core/persist.py`, every generated file up to date, no lab string (INV22), no citation of a private
+Store's only in `core/persist.py`, every generated file up to date, no private string (INV22), no citation of a private
 document in the tree, the CHANGELOG's newest entry naming the manifest's version, the quality-scale rules the package
 claims, and, against an HA source tree, every HA name the glue imports (`tools/check_ha_api.py`).
 
@@ -1831,8 +1831,8 @@ scheme; `user_id` is dropped. Redacting twice changes nothing.
   Action SHAs are pinned.
 - `.github/workflows/tests.yaml`: `core` on Python 3.13 and 3.14 (every local suite, `ruff check`, `mypy` on the
   extension points as `[tool.mypy]` in `pyproject.toml` names them; the optional secret
-  `LAB_STRINGS_KEY` reaches the lab-string scan through `env:`), and `ha` on Python 3.14 with pytest-homeassistant
-  2026.11.0, 2026.11.2, the latest 2026.11 patch and the current beta (experimental). Each `ha` job installs the
+  `PRIVATE_STRINGS_KEY` reaches the private-string scan through `env:`), and `ha` on Python 3.14 with
+  pytest-homeassistant 2026.11.0, 2026.11.2, the latest 2026.11 patch and the current beta (experimental). Each `ha` job installs the
   requirements of HA's `modbus`, `usb` and `hassio` manifests at its tag and fetches the modules
   `tools/check_ha_api.py` needs. Coverage gates: 100 % of `config_flow.py`, `options_flow.py` and `repairs.py`, 95 %
   overall.
@@ -1898,9 +1898,11 @@ HA_SRC_ROOT=/tmp/ha-src .venv/bin/python -m pytest -p no:cacheprovider -q tests/
 If `check_ha_api.py` reports a missing module, the tree was fetched before the glue imported that module; the checker
 then prints the `fetch_ha_modules.py` command that completes it (the fetcher adds only what is missing).
 
-The lab-string scan (`tests/static/test_no_lab_strings.py`) holds only keyed digests of a private list. The scan
-itself runs with the key (`LAB_STRINGS_KEY`) or the list (`LAB_STRINGS_FILE`); its two self-tests need the list.
-Without either, its three tests skip, and with the one of `test_ha_api.py` these are the four skips a contributor
+The private-string scan (`tests/static/test_no_private_strings.py`) holds only keyed digests of a private list (the
+fenced blocks `private-strings` and `private-serial` of a file, read by `read_private`). The scan and the key check
+run with the key (`PRIVATE_STRINGS_KEY`, as hex) or the list (`PRIVATE_STRINGS_FILE`); the key check fails on a key
+that does not match the digests, so a wrong CI secret cannot pass blind. Its two self-tests need the list.
+Without either, its four tests skip, and with the one of `test_ha_api.py` these are the five skips a contributor
 sees. Where a pty cannot be locked (on another system than Linux, or under a security profile that refuses `flock`
 on a device, as some containers do), the two pty tests of `tests/wire/test_serial_stream.py` skip as well. If a pytest
 plugin installed in your environment breaks collection, disable it with `PYTEST_ADDOPTS="-p no:<plugin>"`.
