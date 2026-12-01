@@ -97,16 +97,13 @@ async def test_a_reply_that_ends_with_cr_lf_leaves_nothing_for_the_next_one() ->
         assert await port.transact(Query("QPI")) == ("PI30",)
 
 
-async def test_a_converter_that_hangs_up_costs_one_connection_failure_and_the_next_request_reconnects() -> None:
-    """A converter drops the idle client: the port shows down, the next request fails CONNECTION, and the one after
-    opens a new connection."""
+async def test_a_converter_that_hangs_up_is_dialled_again_by_the_next_request() -> None:
+    """A converter drops the idle client: the port shows down, and the next request opens a new connection at once,
+    without a failure."""
     async with Converter(_inverter()) as line, _port(line.url) as port:
         assert await port.transact(Query("QPI")) == ("PI30",)
         line.hang_up()
         await _until(lambda: not port.connected)
-        with pytest.raises(PortError) as raised:
-            await port.transact(Query("QPI"))
-        assert raised.value.kind == LinkError.CONNECTION and not port.connected
         assert await port.transact(Query("QPI")) == ("PI30",)
         assert port.connected and line.clients == 2
 

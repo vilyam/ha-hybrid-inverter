@@ -79,6 +79,8 @@ class Node:
         return self._end.recv(size)
 
     def write(self, report: bytes) -> int:
+        if self.closed:                                  # as a closed file answers
+            raise ValueError("I/O operation on closed file")
         self.writers.add(threading.get_ident())
         if self.hold is not None:
             self.hold.wait(5)
@@ -154,10 +156,10 @@ def hid(tmp_path: Path) -> Iterator[Hid]:
 
 
 @asynccontextmanager
-async def _port(hid: Hid, engine: Engine = PI30, *, holder: str = "entry",
-                shared: dict[str, Any] | None = None) -> AsyncIterator[Port]:
+async def _port(hid: Hid, engine: Engine = PI30, *, holder: str = "entry", shared: dict[str, Any] | None = None,
+                timing: LinkTiming = TIMING) -> AsyncIterator[Port]:
     """The port `holder` (an entry, or a probe) opens on /dev/hidraw0, on one process's `shared` objects."""
-    async with hid.transport.open(usb_hid_link(), engine, make_host(holder, shared), TIMING) as port:
+    async with hid.transport.open(usb_hid_link(), engine, make_host(holder, shared), timing) as port:
         yield port
 
 
@@ -221,18 +223,22 @@ async def test_a_node_that_fails_is_read_no_more_and_its_request_fails_to_connec
         assert await port.transact(Query("QMOD")) == ("L",) and len(hid.nodes) == 2
 
 
-async def test_a_node_that_fails_between_requests_shows_the_port_down(hid: Hid) -> None:
-    """A node that fails while no request runs shows the port down at once, and the next request fails CONNECTION at
-    the discard, before anything goes out."""
+@pytest.mark.parametrize("command, report, reply", [("QPI", QPI_REPORT, ("PI30",)), ("QMOD", QMOD_REPORT, ("L",))],
+                         ids=["a-whole-report", "padding-unread"])
+async def test_a_node_that_fails_between_requests_shows_the_port_down(
+        hid: Hid, command: str, report: bytes, reply: tuple[str, ...]) -> None:
+    """A node that fails while no request runs shows the port down at once, also while the padding of the last
+    reply («(L», its CRC and CR: five bytes of a report) still waits for the next discard; the next request opens the
+    node again, and nothing goes out on the failed one."""
     async with _port(hid) as port:
-        assert await port.transact(Query("QPI")) == ("PI30",)
+        assert await port.transact(Query(command)) == reply
         node = hid.nodes[0]
         node.failure = OSError(errno.EIO, "the device is gone")
         node.send(b"(")                              # poll reports the node: its read fails
         await asyncio.sleep(0.05)
         assert not port.connected
-        assert (await _refused(port, "QMOD")).kind == LinkError.CONNECTION
-        assert node.received == [QPI_REPORT] and node.closed
+        assert await port.transact(Query("QMOD")) == ("L",) and len(hid.nodes) == 2
+        assert node.received == [report] and node.closed
 
 
 async def test_a_send_its_timeout_cut_goes_out_alone_and_its_late_reply_answers_nothing(hid: Hid) -> None:
@@ -263,6 +269,28 @@ async def test_closing_lets_a_running_send_end_then_closes_the_node(hid: Hid) ->
         node.hold.set()
         await closing
         assert node.closed and node.received == [QPI_REPORT, QMOD_REPORT] and not port.connected
+
+
+async def test_a_recycle_under_another_holder_s_request_fails_it_as_a_lost_connection(hid: Hid) -> None:
+    """An entry recycles the shared node (it holds its device lock, not the endpoint's) under its probe's request: a
+    request still in its spacing finds the node closed and fails CONNECTION without a write to the closed file, and
+    one already waiting for its reply fails at once instead of waiting out its timeout."""
+    shared: dict[str, Any] = {}
+    timing, loop = LinkTiming(1.0, 0.1), asyncio.get_running_loop()
+    async with _port(hid, shared=shared, timing=timing) as entry, \
+            _port(hid, holder="probe-1", shared=shared, timing=timing) as probe:
+        assert await entry.transact(Query("QPI")) == ("PI30",)
+        spacing = asyncio.create_task(_refused(probe, "QMOD"))
+        await asyncio.sleep(0.02)
+        await entry.recycle()
+        assert (await spacing).kind == LinkError.CONNECTION and hid.nodes[0].received == [QPI_REPORT]
+        hid.inverter.silent = True
+        reading = asyncio.create_task(_refused(probe, "QX"))         # a query the unit leaves unanswered
+        await asyncio.sleep(0.2)                     # past the spacing: the request is out, its reply never comes
+        started = loop.time()
+        await entry.recycle()
+        assert (await reading).kind == LinkError.CONNECTION and loop.time() - started < 0.5
+        assert len(hid.nodes[1].received) == 1 and hid.nodes[1].closed
 
 
 async def test_an_entry_and_its_probe_share_one_open_node_which_the_last_holder_closes(hid: Hid) -> None:
@@ -308,34 +336,74 @@ async def test_the_search_lists_the_inverter_nodes_of_this_host(hid: Hid) -> Non
 
 
 @pytest.mark.parametrize("nodes, opened", [
-    ({"hidraw0": INVERTER, "hidraw1": INVERTER}, "/dev/hidraw0"),
-    ({"hidraw1": INVERTER}, "/dev/hidraw1"),
-    ({"hidraw0": KEYBOARD, "hidraw1": INVERTER}, "/dev/hidraw1"),
-    ({"hidraw0": KEYBOARD}, None),
-    ({"hidraw0": KEYBOARD, "hidraw1": INVERTER, "hidraw2": INVERTER}, None),
-    ({}, None),
-], ids=["stored", "renumbered", "renumbered-number-taken", "another-device", "which-of-two", "unplugged"])
-async def test_the_node_opened_is_the_stored_one_or_the_only_inverter_and_never_another_device(
-        tmp_path: Path, nodes: dict[str, str], opened: str | None) -> None:
-    """The link stores /dev/hidraw0: that node while it is the inverter's, else the only inverter node (a reboot
-    renumbered it); otherwise the port is missing, and a node that now names another device is never opened."""
+    ({"hidraw0": INVERTER, "hidraw1": INVERTER}, True),
+    ({"hidraw0": INVERTER}, True),
+    ({"hidraw1": INVERTER}, False),
+    ({"hidraw0": KEYBOARD, "hidraw1": INVERTER}, False),
+    ({"hidraw0": KEYBOARD}, False),
+    ({}, False),
+], ids=["stored-of-two", "stored", "renumbered", "number-taken", "another-device", "unplugged"])
+async def test_the_node_opened_is_the_stored_one_while_it_is_the_inverter_s(
+        tmp_path: Path, nodes: dict[str, str], opened: bool) -> None:
+    """The link stores /dev/hidraw0, which opens while it is an inverter node; otherwise the port is missing (a reboot
+    renumbered the nodes), and neither another inverter's node nor one that now names another device is opened: one
+    node, one endpoint."""
     hid = _hid(tmp_path / "hidraw", nodes)
     async with _port(hid) as port:
-        if opened is None:
-            assert (await _refused(port, "QPI")).kind == LinkError.PORT_MISSING and not hid.nodes
+        if opened:
+            assert await port.transact(Query("QPI")) == ("PI30",)
+            assert [node.path for node in hid.nodes] == ["/dev/hidraw0"]
         else:
-            assert await port.transact(Query("QPI")) == ("PI30",) and [node.path for node in hid.nodes] == [opened]
+            assert (await _refused(port, "QPI")).kind == LinkError.PORT_MISSING and not hid.nodes
 
 
-async def test_a_node_renumbered_under_a_running_entry_is_found_at_the_next_open(hid: Hid) -> None:
-    """A replug renumbers the node under a running entry: its request fails, and the next one opens the new node."""
+async def test_a_node_renumbered_under_a_running_entry_leaves_its_port_missing(hid: Hid) -> None:
+    """A replug renumbers the node under a running entry: its request fails, and the next one finds the port gone
+    instead of opening the new node, which a Reconfigure stores."""
     async with _port(hid) as port:
         assert await port.transact(Query("QPI")) == ("PI30",)
         hid.nodes[0].failure = OSError(errno.EIO, "unplugged")
         hid.unplug("hidraw0")
         hid.plug("hidraw4")
         assert (await _refused(port, "QMOD")).kind == LinkError.CONNECTION
-        assert await port.transact(Query("QMOD")) == ("L",) and hid.nodes[1].path == "/dev/hidraw4"
+        assert (await _refused(port, "QMOD")).kind == LinkError.PORT_MISSING and len(hid.nodes) == 1
+
+
+@pytest.mark.parametrize("nodes, typed, stored", [
+    ({"hidraw0": INVERTER, "hidraw1": INVERTER}, "/dev/hidraw1", "/dev/hidraw1"),
+    ({"hidraw1": INVERTER}, "/dev/hidraw0", "/dev/hidraw1"),
+    ({"hidraw0": KEYBOARD, "hidraw1": INVERTER}, "/dev/hidraw0", "/dev/hidraw1"),
+    ({"hidraw1": INVERTER}, "/dev/ttyUSB0", "/dev/hidraw1"),
+    ({"hidraw0": KEYBOARD, "hidraw1": INVERTER, "hidraw2": INVERTER}, "/dev/hidraw0", None),
+    ({"hidraw0": INVERTER, "hidraw1": INVERTER}, "/dev/hidraw5", None),
+    ({"hidraw0": KEYBOARD}, "/dev/hidraw0", None),
+    ({}, "/dev/hidraw0", None),
+], ids=["an-inverter-node", "renumbered", "number-taken", "no-node", "another-device-of-two", "absent-of-two",
+        "another-device", "none"])
+async def test_prepare_stores_the_inverter_node_the_typed_path_names(
+        tmp_path: Path, nodes: dict[str, str], typed: str, stored: str | None) -> None:
+    """The typed path while it is an inverter node, else the only inverter node there is; with several and none
+    named, or none at all, the port is missing. The link then holds the node itself: one node, one endpoint."""
+    hid = _hid(tmp_path / "hidraw", nodes)
+    if stored is None:
+        with pytest.raises(LinkRefused) as refused:
+            await hid.transport.prepare(usb_hid_link(port=typed), make_host())
+        assert (refused.value.field, refused.value.error) == ("port", "port_missing")
+    else:
+        assert await hid.transport.prepare(usb_hid_link(port=typed), make_host()) == usb_hid_link(port=stored)
+
+
+async def test_prepare_resolves_an_alias_of_an_inverter_node(tmp_path: Path) -> None:
+    """A udev name of the node (a link to it) names that node, among several inverter nodes too; the link stores the
+    node, which the opener then opens."""
+    hid = _hid(tmp_path / "hidraw", {"hidraw0": INVERTER, "hidraw1": INVERTER})
+    (tmp_path / "inverter_b").symlink_to(tmp_path / "dev" / "hidraw1")
+    link = await hid.transport.prepare(usb_hid_link(port=str(tmp_path / "inverter_b")), make_host())
+    assert link == usb_hid_link(port="/dev/hidraw1")
+    async with hid.transport.open(link, PI30, make_host(), TIMING) as port:
+        assert await port.transact(Query("QPI")) == ("PI30",) and [node.path for node in hid.nodes] == [link.port]
+    for node in hid.nodes:
+        node.close()
 
 
 # ---------------------------------------------------------------- the transport's pure side
@@ -353,9 +421,11 @@ def test_the_link_is_the_node_alone_and_the_transport_searches() -> None:
     assert not transport.carries(cast(Engine, SimpleNamespace(frames=None)))
 
 
-async def test_prepare_wants_the_node_present_on_this_host() -> None:
+async def test_prepare_wants_the_node_present_on_this_host(hid: Hid) -> None:
+    """An inverter node the host's hidraw class lists but its /dev lacks (a container it was not passed to) is
+    missing."""
     link = usb_hid_link()
-    assert await UsbHid().prepare(link, make_host()) == link
+    assert await hid.transport.prepare(link, make_host()) == link
     with pytest.raises(LinkRefused) as refused:
-        await UsbHid().prepare(link, make_host(present=False))
+        await hid.transport.prepare(link, make_host(present=False))
     assert (refused.value.field, refused.value.error) == ("port", "port_missing")

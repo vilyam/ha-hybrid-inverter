@@ -26,7 +26,7 @@ from ..engines.modbus_blocks.registers import ReadRegisters, WriteRegisters
 from ..shell.connect import Connector, Host
 from ..shell.log import logged
 from .common import (BAUDRATE, BYTESIZE, ERRNO_KINDS, EXAMPLE_HOST, PARITY, RTU_UNIT, STOPBITS, TCP_PORT, TCP_PORTS,
-                     stable_port)
+                     PortLink, stable_port)
 
 if TYPE_CHECKING:
     from modbus_connection import ModbusSerialParams, ModbusTcpParams, ModbusUnit
@@ -125,22 +125,15 @@ def socket_url(host_name: str, port: int) -> str:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class SerialLink(Link):
+class SerialLink(PortLink):
     """A serial port with its line settings, as the library takes them (7 or 8 data bits for RTU)."""
 
     transport: ClassVar[str] = "serial"
-    port: str = field(metadata=facts("serial_port"))
     baudrate: int = field(metadata=BAUDRATE)
     device_id: int = field(metadata=RTU_UNIT)
     bytesize: Literal[7, 8] = field(metadata=BYTESIZE)
     parity: Literal["N", "E", "O"] = field(metadata=PARITY)
     stopbits: Literal[1, 2] = field(metadata=STOPBITS)
-
-    @property
-    def endpoint(self) -> str:
-        if not self.port:
-            raise ValueError("a serial link needs a port")
-        return self.port
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -6,10 +6,11 @@ must start where the flow is and land on its edge's target; `SCENARIOS` names th
 tests check that the table covers every edge. The inverter is a register fixture behind an in-memory shared Modbus
 connection (`FakeModbus`, patched into `ha_port` by dotted path), whose request log shows what the probe read and
 that it wrote nothing; or a text fixture's unit behind serialx's open, patched with an in-memory line on the host's
-ports, so the text cable runs its real shared stream and the line's log shows every request (the inverter's own USB
-port opens the same line in place of its hidraw node, and its search finds the host's `hid` nodes). The probe's
-clock does not wait out quiet gaps (the gap is still set, and R-SEQ itself is the shell's tested rule), and a text
-unit that leaves a request unanswered times out at once, so a failing probe takes no real seconds. A bench gives what
+ports, so the text cable runs its real shared stream and the line's log shows every request; the inverter's own USB
+port takes the host's own hidraw class and node opener through its constructor's seams, so it runs its real search,
+node check and opener, and each node's log shows the requests that reached the same unit. The probe's clock does not
+wait out quiet gaps (the gap is still set, and R-SEQ itself is the shell's tested rule), and a text unit on the text
+cable that leaves a request unanswered times out at once, so a failing probe takes no real seconds. A bench gives what
 differs between the kernel and Home Assistant: the instance, entries with a seeded Store, and the repairs manager.
 """
 from __future__ import annotations
@@ -19,7 +20,10 @@ import errno
 import json
 import logging
 import re
+import shutil
+import socket
 import string
+import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
@@ -73,12 +77,12 @@ from tests.support.transports import TRANSPORTS
 from custom_components.hybrid_inverter.transports.collector import Collector, CollectorLink
 from custom_components.hybrid_inverter.transports import usb_hid
 from custom_components.hybrid_inverter.transports.ha_modbus import UnitPort
-from custom_components.hybrid_inverter.transports.usb_hid import UsbHid
+from custom_components.hybrid_inverter.transports.serial_stream import SerialStream
 from tests.support.builders import fixture_replies, make_state
 from tests.support.fixtures import identity_of
 from tests.support.links import (COLLECTOR_HOST, collector_link, modbus_tcp_link, rtu_over_tcp_link,
                                  serial_link, serial_stream_link, usb_hid_link)
-from tests.support.text_inverter import Line, Serialx, TextInverter
+from tests.support.text_inverter import Serialx, TextInverter
 from custom_components.hybrid_inverter.core.types import LinkTiming
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -209,18 +213,55 @@ def _no_text() -> Serialx:
     return Serialx(TextInverter({}, silent=True), waits=False)
 
 
+class HidNode:
+    """An inverter's own USB port on the bench, opened: a socket pair whose far end is the text unit behind the HID
+    bridge, which takes the reports written to the node and, once a request's CR is in, sends its reply in 8-byte
+    reports padded with 0x00."""
+
+    def __init__(self, path: str, inverter: TextInverter) -> None:
+        self.path, self.inverter = path, inverter
+        self._end, self._device = socket.socketpair()
+        self.sent: list[bytes] = []                      # each request the unit took, without report numbers or padding
+        self._request = b""
+
+    @property
+    def closed(self) -> bool:
+        return self._end.fileno() < 0
+
+    def fileno(self) -> int:
+        return self._end.fileno()
+
+    def read(self, size: int) -> bytes:
+        return self._end.recv(size)
+
+    def write(self, report: bytes) -> int:
+        self._request += report[1:]
+        if b"\r" in self._request:
+            frame, self._request = self._request[:self._request.index(b"\r") + 1], b""
+            self.sent.append(frame)
+            reply = self.inverter.reply(frame)
+            if reply is not None:
+                self._device.sendall(reply + bytes(-len(reply) % usb_hid.REPORT))
+        return len(report)
+
+    def close(self) -> None:
+        self._end.close()
+        self._device.close()
+
+
 @dataclass
 class Ports:
     """The host's serial ports: which local paths exist, their by-id aliases, every presence check, and the text unit
-    serialx's patched open reaches on them, with each line it opened; the inverter nodes a USB HID search finds
-    (`hid`), and each search."""
+    serialx's patched open reaches on them, with each line it opened; and the host's hidraw class (`hidraw`, its
+    /sys/class/hidraw) and node opener, which the USB HID transport takes in place of this computer's, with each node
+    it opened: the same text unit behind each."""
 
     present: set[str]
     aliases: dict[str, str]
     checked: list[str]
     serialx: Serialx = field(default_factory=_no_text)
-    hid: tuple[str, ...] = ()
-    hid_searches: int = 0
+    hidraw: Path = field(default_factory=lambda: Path(tempfile.mkdtemp(prefix="hidraw-")))
+    hid_nodes: list[HidNode] = field(default_factory=list)
 
     async def present_now(self, hass: Any, path: str) -> bool:
         """`ha_port.async_port_present`."""
@@ -231,14 +272,19 @@ class Ports:
         """`ha_port.async_canonical_port`."""
         return self.aliases.get(path, path)
 
-    async def hid_discover(self, host: Any, defaults: Mapping[str, Any]) -> tuple[str, ...]:
-        """`UsbHid.discover`: the scenario's nodes, without a hidraw class."""
-        self.hid_searches += 1
-        return self.hid
+    def plug_hid(self, *nodes: str) -> None:
+        """The inverters' own USB ports the hidraw class lists now, as their nodes under /dev, and no other node."""
+        for entry in self.hidraw.iterdir():
+            shutil.rmtree(entry)
+        for node in nodes:
+            device = self.hidraw / Path(node).name / "device"
+            device.mkdir(parents=True)
+            (device / "uevent").write_text(f"{usb_hid.INVERTER}\n", encoding="ascii")
 
-    async def open_hid(self, link: Any, **_: Any) -> tuple[asyncio.StreamReader, Line]:
-        """`usb_hid.open_hid`: the node as the in-memory line to the text unit, which serialx's patched open gives."""
-        return await self.serialx.open_serial_connection(link.port)
+    def open_node(self, path: str) -> HidNode:
+        """The USB HID transport's node opener, in its worker thread: a node to the unit serialx's open reaches."""
+        self.hid_nodes.append(node := HidNode(path, self.serialx.inverter))
+        return node
 
 
 class NoWaitClock(SystemClock):
@@ -252,15 +298,21 @@ class NoWaitClock(SystemClock):
 @contextmanager
 def patched(modbus: FakeModbus, ports: Ports) -> Iterator[None]:
     """Put the in-memory connections and ports behind `ha_port` by dotted path (DEVELOPING §3.9), the text lines
-    behind serialx's open and the USB HID opener, the USB HID search, and the clock."""
-    with patch.multiple(ha_port, async_get_unit=modbus.get_unit, async_get_temporary_unit=modbus.temporary_unit,
-                        async_port_present=ports.present_now, async_canonical_port=ports.canonical), \
-            patch.object(Collector, "open", modbus.collector_open), \
-            patch.object(Collector, "discover", modbus.collector_discover), \
-            patch.object(serialx, "open_serial_connection", ports.serialx.open_serial_connection), \
-            patch.object(UsbHid, "discover", ports.hid_discover), patch.object(usb_hid, "open_hid", ports.open_hid), \
-            patch.object(flow_forms, "SystemClock", NoWaitClock):
-        yield
+    behind serialx's open, the host's hidraw class and node opener into the USB HID transport (what its constructor
+    takes), and the clock; the nodes and the hidraw class go at the end."""
+    try:
+        with patch.multiple(ha_port, async_get_unit=modbus.get_unit, async_get_temporary_unit=modbus.temporary_unit,
+                            async_port_present=ports.present_now, async_canonical_port=ports.canonical), \
+                patch.object(Collector, "open", modbus.collector_open), \
+                patch.object(Collector, "discover", modbus.collector_discover), \
+                patch.object(serialx, "open_serial_connection", ports.serialx.open_serial_connection), \
+                patch.multiple(EXTENSIONS.transports[USB_HID.kind], _sys_hidraw=ports.hidraw, _node=ports.open_node), \
+                patch.object(flow_forms, "SystemClock", NoWaitClock):
+            yield
+    finally:
+        for node in ports.hid_nodes:
+            node.close()
+        shutil.rmtree(ports.hidraw, ignore_errors=True)
 
 
 def new_host() -> tuple[FakeModbus, Ports]:
@@ -623,6 +675,11 @@ def identity_frames(family_id: str) -> list[bytes]:
 def text_sent(bench: Bench) -> list[bytes]:
     """Every request the text unit got, in order, over every line serialx opened."""
     return [data for line in bench.ports.serialx.lines for _, data in line.sent]
+
+
+def hid_sent(bench: Bench) -> list[bytes]:
+    """Every request the text unit got, in order, through every USB HID node the transport opened."""
+    return [frame for node in bench.ports.hid_nodes for frame in node.sent]
 
 
 def error_of(result: Mapping[str, Any]) -> str:
@@ -1033,14 +1090,13 @@ async def config_a_pi30_unit_on_its_own_usb_port(bench: Bench) -> None:
     """The search found the inverter's node, which the list offers and prefills; the probe opens it, reads the PI30
     identity group only and stops there; the full model's confirm; the entry stores the node and no unit address."""
     bench.ports.serialx.inverter = text_unit("pi30_base")
-    bench.ports.hid = (HIDRAW,)
+    bench.ports.plug_hid(HIDRAW)
     walk = await config(bench)
     result = await walk.pick("F1", USB_HID.kind)
     assert address_options(result, "port") == [HIDRAW] and shown(result) == {"port": HIDRAW}
-    assert bench.ports.hid_searches == 1
     result = await probe_to_result(walk, {"port": HIDRAW}, edges=("F4", "F5", "F10"))
     assert result["step_id"] == "confirm_full" and walk.placeholders["profile"] == "pi30_generic"
-    assert bench.ports.serialx.calls == [((HIDRAW,), {})] and text_sent(bench) == identity_frames("pi30_v1")
+    assert [node.path for node in bench.ports.hid_nodes] == [HIDRAW] and hid_sent(bench) == identity_frames("pi30_v1")
     result = await walk.submit("F11", {"has_pv": True})
     entry: ConfigEntry = result["result"]
     assert dict(entry.data) == entry_data(usb_hid_link(port=HIDRAW), identify("pi30_base")[1], "pi30_v1",
@@ -1052,15 +1108,32 @@ async def config_a_pi30_unit_on_its_own_usb_port(bench: Bench) -> None:
 @scenario("F1", "F15", "F1", "F15")
 async def config_the_usb_port_list_offers_what_the_search_found(bench: Bench) -> None:
     """Two inverters' nodes: both offered, neither prefilled; none found: an empty list, which takes a typed path."""
-    bench.ports.hid = (HIDRAW, OTHER_HIDRAW)
+    bench.ports.plug_hid(HIDRAW, OTHER_HIDRAW)
     walk = await config(bench)
     result = await walk.pick("F1", USB_HID.kind)
     assert address_options(result, "port") == [HIDRAW, OTHER_HIDRAW] and "port" not in shown(result)
     await walk.close("F15")
-    bench.ports.hid = ()
+    bench.ports.plug_hid()
     walk = await config(bench)
     result = await walk.pick("F1", USB_HID.kind)
     assert address_options(result, "port") == [] and "port" not in shown(result)
+    await walk.close("F15")
+
+
+@scenario("F1", "F15")
+async def config_a_transport_that_does_not_search_runs_no_search(bench: Bench) -> None:
+    """Only a transport that `searches` has its `discover` called: the text cable's form, whose port is Home Assistant's
+    own list, asks it nothing, even when it would answer."""
+    searched: list[str] = []
+
+    async def discover(transport: SerialStream, host: Any, defaults: Mapping[str, Any]) -> tuple[str, ...]:
+        searched.append(transport.kind)
+        return (PORT,)
+
+    with patch.object(SerialStream, "discover", discover):
+        walk = await config(bench)
+        result = await walk.pick("F1", SERIAL_STREAM.kind)
+    assert searched == [] and address_options(result, "port") is None
     await walk.close("F15")
 
 
@@ -1195,23 +1268,23 @@ async def reconfigure_a_text_cable_entry_probes_on_the_port_it_holds(bench: Benc
 
 @scenario("R1", "R3", "R4", "R8")
 async def reconfigure_a_usb_port_entry_without_a_search(bench: Bench) -> None:
-    """An entry on the inverter's own USB port shows its node in an empty list and searches nothing; its probe shares
-    the node the loaded entry holds; success reloads the entry."""
+    """An entry on the inverter's own USB port shows its node in an empty list and searches nothing, although a search
+    would offer the other inverter's node; its probe shares the node the loaded entry holds; success reloads the
+    entry."""
+    bench.ports.plug_hid(HIDRAW, OTHER_HIDRAW)
     entry, _ = await add(bench, "pi30_base", link=usb_hid_link(port=HIDRAW))
-    runtime, lines = rt(entry), bench.ports.serialx.lines
-    bench.ports.hid = (OTHER_HIDRAW,)
+    runtime, nodes = rt(entry), bench.ports.hid_nodes
     walk = await reconfigure(bench, entry)
     result = await walk.pick("R1", USB_HID.kind)
     assert shown(result) == {"port": HIDRAW} and address_options(result, "port") == []
-    assert bench.ports.hid_searches == 0
     await walk.submit("R3", {"port": HIDRAW})
     assert entry.state is ConfigEntryState.LOADED and rt(entry) is runtime     # the probe runs next to it
     await walk.finished("R4")
-    assert len(lines) == 1 and not lines[0].closed                 # the probe read the unit on the entry's open
+    assert len(nodes) == 1 and not nodes[0].closed                 # the probe read the unit on the entry's open
     await walk.dispatched("R8")
     await settle(bench)
     assert entry.state is ConfigEntryState.LOADED and rt(entry) is not runtime
-    assert len(lines) == 2 and lines[0].closed
+    assert len(nodes) == 2 and nodes[0].closed
 
 
 @scenario("O2", "O17", "O25", "R1", "R3", "R4", "R8")

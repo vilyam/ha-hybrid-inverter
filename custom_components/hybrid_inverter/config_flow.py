@@ -98,7 +98,8 @@ class InverterConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             own = self._own_view()
             same = own is not None and own.link.transport == kind
-            if self.source != SOURCE_RECONFIGURE:     # a setup searches once; a Reconfigure leaves the entry alone
+            # the setup of a transport that searches does so once; a Reconfigure leaves the running entry alone
+            if transport.searches and self.source != SOURCE_RECONFIGURE:
                 self._hints = await self._discovered(transport)
             return await self._show_form(own.link.form_values() if own is not None and same else None)
         try:

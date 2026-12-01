@@ -77,6 +77,7 @@
   },
   "special": {"full": "Battery full (FUL)"},
   "mode_rules": {
-    "fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared."
+    "fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared.",
+    "single_unit": "This setting can be changed only while the inverter works alone: in a parallel or three-phase system its command would change the system's first unit, which may be another one."
   }
 }

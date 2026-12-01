@@ -17,6 +17,7 @@ from custom_components.hybrid_inverter.core.entities import build_specs
 from custom_components.hybrid_inverter.core.state import InstallFacts, Refusal
 from custom_components.hybrid_inverter.core.types import (ControlLevel, FlowError, IssueKind, LinkDownCause, LockReason,
                                                           RefusalReason, RejectMeaning, SupportLevel, Verdict)
+from custom_components.hybrid_inverter.extensions import EXTENSIONS
 from tests.support.fixtures import shipped_catalogue
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -165,6 +166,16 @@ def test_every_static_key_exists(files: dict[str, dict[str, Any]], tool: ModuleT
     """Every key core.i18n spells for the flows, issues, selectors and exceptions is in both files."""
     for tree in files.values():
         assert all(tool._has(tree, key) for key in i18n.STATIC_KEYS)
+
+
+@pytest.mark.parametrize("lang", ["en", "uk"])
+def test_each_transport_brings_every_text_it_names(tool: ModuleType, lang: str) -> None:
+    """A transport's phrasebook alone holds its form, its menu entries, the flow error of each of its failures and its
+    choices' options (DEVELOPING §2.4): no transport leans on another's texts, so one can leave the registry alone."""
+    for transport in EXTENSIONS.transports.values():
+        book = json.loads((PHRASES / "transports" / f"{transport.kind}.{lang}.json").read_text(encoding="utf-8"))
+        assert [key for key in sorted(i18n.extension_keys([transport])) if not tool._has(book, key)] == [], \
+            transport.kind
 
 
 def test_every_profile_key_exists(files: dict[str, dict[str, Any]], tool: ModuleType) -> None:

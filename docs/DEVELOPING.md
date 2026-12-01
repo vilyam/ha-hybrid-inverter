@@ -148,7 +148,7 @@ custom_components/hybrid_inverter/
   brand/  (generated)   profiles/families/*.json  profiles/models/*.json   core/  shell/
   engines/modbus_blocks/      the Modbus block engine: registers.py rules.py rtu.py
   engines/voltronic/          the PI30 and PI18 text engines: crc.py locations.py engine.py pi30.py pi18.py
-  transports/common.py        what two transports share: the serial line facts, the stable port, stream helpers
+  transports/common.py        what two transports share: line facts, port link, stable port, the shared stream
   transports/ha_modbus.py     serial, RTU over TCP, Modbus TCP over Home Assistant's Modbus connection
   transports/serial_stream.py the text cable: a serial port or a serialx URL as a byte stream
   transports/usb_hid.py       the inverter's own USB port: a hidraw node as the text cable's stream (beta)
@@ -186,12 +186,13 @@ profile and its null-free document. Its values know themselves:
 
 - a `Block[L]`, a frozen dataclass whose own fields are named as its documents name them: `request()`, `fits(reply)`
   (the reply's shape), `holds(at)`, `raw(reply, at, scale)` (the raw in units of the spec's scale, 1.0 for a status
-  word or an identity field) and `absent` (the refusal codes that mean «no such block» to an optional block);
+  word or an identity field) and `absent` (the refusal codes that mean «no such block» to an optional block; none
+  where a refusal may also answer a request the line garbled, as the text protocols' NAK does);
 - a `Location`, a frozen dataclass with `text` and `width` as properties (what it holds, for V10 and V4),
   `write(raw, scale, reply)` (the request that writes it, from the fresh pre-read reply of the setting's own block, so
-  a setter that sends a partner's value with its own can: PI18's `MCHGV<bulk>,<float>`; a ValueError for a location
-  that cannot be written is a bug, which the engine's own rules keep out of written settings, and ends the write in
-  the fallback verdict), and `str()`, how the documentation shows it;
+  a setter that sends a partner's value with its own can: PI18's `BUCD<re-charge>,<re-discharge>`; a ValueError for
+  a location that cannot be written is a bug, which the engine's own rules keep out of written settings, and ends the
+  write in the fallback verdict), and `str()`, how the documentation shows it;
 - its requests, frozen dataclasses of `core.effects.Request`. A refusal code is always a number, 1–255 (V1, §4.5): a
   protocol with one refusal, a text protocol's NAK, names it, and its families say what it means in `exceptions`.
 
@@ -220,9 +221,11 @@ reply) and the arithmetic of raws (`scaled`, `scale_places`, `channel_value`).
 - `Connector[L]` (shell), the same class with its I/O: `open(link, engine, host, timing)` (`timing`, the endpoint's
   `LinkTiming`), an async context manager of a `Port` that raises `PortError`, `prepare` (check a link on this
   host before a probe; `LinkRefused`) and `discover(host, defaults)` (the addresses of devices it finds, on the
-  network or on this host; none by default). The class flag `searches` says that `discover` offers addresses: a
-  setup form then shows its address field as a list of what it found that also takes a typed address, empty when
-  nothing was found and in Reconfigure (§10.1); the collector's search (§7.8) and the USB HID nodes (§7.10) set it.
+  network or on this host; none by default). The class flag `searches` says that `discover` offers addresses: only
+  then does a setup form call it, and it shows its address field as a list of what it found that also takes a typed
+  address, empty when nothing was found and in Reconfigure (§10.1); the collector's search (§7.8) and the USB HID
+  nodes (§7.10) set it. The connector of a byte link extends `transports.common.ByteConnector`, which carries any
+  engine with frames, and a link to a port extends `PortLink`, whose endpoint is the port.
   It reaches Home Assistant only through the injected `Host` (`holder`,
   `modbus_unit`, `source_address`, `shared`, `serial_present`, `serial_by_id`), which `ha_port.HaHost` implements:
   one host per holder, an entry or a probe. A transport may open a byte serial port itself with `serialx`, Home
@@ -354,15 +357,17 @@ has a docstring that says what it decides.
 - `transports/ha_modbus.py`: `UnitPort(unit, timing)` sets the endpoint's `LinkTiming` on the unit before any
   request (INV14) and maps `ReadRegisters` to `read_holding_registers` and `WriteRegisters` to `write_registers`;
   `classify_exception`, total: an errno behind the failure first (`transports/common.ERRNO_KINDS`: EBUSY and
-  EADDRINUSE → `port_busy`, ENOENT → `port_missing`, EACCES → `port_access`), then HA's `device_in_use`
+  EADDRINUSE → `port_busy`, ENOENT → `port_missing`, EACCES and EPERM → `port_access`), then HA's `device_in_use`
   (→ `conflict`), then modbus-connection's classes (an exception reply → `rejected` with its code, timeout, protocol,
   closed, connection) and an ESPHome proxy's `ConfigEntryNotReady` (→ `connection`), anything else `unknown`; the transports
   `Serial`, `RtuOverTcp` and `ModbusTcp` with their links and their `params` (RTU over TCP is a serial link on
   `socket://host:port` at 115200, Modbus TCP takes no framer).
 - `transports/common.py`: what two transports share: the serial line facts (`BAUDRATE`, `BYTESIZE`, `PARITY`,
-  `STOPBITS`), `ERRNO_KINDS` and `port_error`, `stable_port` (a local path must be present and is stored as its by-id
-  alias), and the stream helpers `discard_input` and `read_frame`. `transports/serial_stream.py`: the text cable
-  (§7.9).
+  `STOPBITS`), `PortLink` (a link whose endpoint is its port) and `ByteConnector` (the connector of a byte link),
+  `ERRNO_KINDS` and `port_error`, `stable_port` (a local path must be present and is stored as its by-id alias), the
+  stream helpers `discard_input` and `read_frame`, and the stream links' shared stream (`SharedStream`,
+  `StreamCarrier`, `stream_port`, behind an injected `Opener`, §7.9). `transports/serial_stream.py`: the text cable
+  (§7.9); `transports/usb_hid.py`: the inverter's own USB port (§7.10).
 - `shell/cancel.py`: a write task's `Ticket` (its cancel flag and the verdict a quiesce leaves), `HeldLocks` (released
   in the task's `finally`, the last acquired first) and the waits a cancel ends at once, `acquire_or_cancel` (a lock
   granted in the same loop iteration as the cancel is given back) and `sleep_or_cancel` (§7.1).
@@ -407,7 +412,9 @@ has a docstring that says what it decides.
   (`hass.data[DOMAIN]["endpoints"]`), their holders and timing (§7.3), and `Host.shared`'s objects
   (`hass.data[DOMAIN]["shared"]`). The glue bench patches the collector's `Collector.open` with in-memory units, and
   `serialx.open_serial_connection` with the in-memory line of `tests/support/text_inverter.py`, so the text cable's
-  flows run the real `SharedStream`.
+  flows run the real `SharedStream`; the registered USB HID transport takes the bench's own hidraw class and node
+  opener (a socket pair to the same text unit) through its constructor's seams, so its flows run its real search,
+  node check and opener.
 - `flow_forms.py`: `transport_schema` (a transport's `fields` rendered, its section fields in the collapsed `link`
   section), `async_probe` (§10.1, a port per family from its transport), `error_placeholders`, and `FlowTexts`, which
   renders the server-side texts of §12.4. `config_flow.py` makes one `async_step_<kind>` per registered transport.
@@ -473,12 +480,12 @@ is read, so «-», «NaN» or another script's digits read None. At the edges: `
 `char` its first character, whatever it is («-» is 45); `count` counts any reply; `bits` reads None for a field that is
 not all «0» and «1», and 0 for a listed position beyond the string; `code` None for a code of 100 or more; `flags`
 None when a listed field is missing or holds anything but «0» or «1»; `sized` None when fewer than LL characters
-follow. A channel or a setting must sit at a kind that reads a number (V1), and a status word at `bits`, `code` or
-`flags` (V4). A setting's location may carry `set`, its setter: a format the raw fills (`"POP{:02d}"`) or a list with
-one text per raw (`["PDa", "PEa"]`); a null `set` is none, as every null field of a document is (§4.2 rule 4). The
-family holds how to read and the setter, one place for every model; a model whose firmware wants another format
-overlays `"at": {"set": …}`. The V1 text of a location that does not parse lists the dialect's kinds by their form,
-generated from the grammar itself (`locations.grammar`), so it cannot drift from it.
+follow. A channel or a setting must sit at a kind that reads a number, at a scale above 0 (V1), and a status word at
+`bits`, `code` or `flags` (V4). A setting's location may carry `set`, its setter: a format the raw fills
+(`"POP{:02d}"`) or a list with one text per raw (`["PDa", "PEa"]`); a null `set` is none, as every null field of a
+document is (§4.2 rule 4). The family holds how to read and the setter, one place for every model; a model whose
+firmware wants another format overlays `"at": {"set": …}`. The V1 text of a location that does not parse lists the
+dialect's kinds by their form, generated from the grammar itself (`locations.grammar`), so it cannot drift from it.
 
 An engineering value is raw × `scale`; `enum` names an `enums` table; `special` maps a raw to a slug
 (`{"0": "auto"}`).
@@ -551,10 +558,12 @@ setting (§8.4). There are no register numbers, floats, calls or `eval`.
 An engine adds its own checks under these ids (`Engine.problems`, on the built profile and its null-free document).
 `modbus_blocks`: the register codecs each role takes (V1), its blocks of 1–125 registers that never overlap (V3),
 one-register writes within their codec (V6) and the never-write ranges (V7). The Voltronic engines: a block sends a
-command of A–Z and 0–9 and needs at least one field, and a channel or a setting reads a number (V1); a status word
-lies at `bits`, `code` or `flags` (V4); a written setting has a `set` that gives a text for every raw its policy
-admits, in printable ASCII without «(», «^», CR or LF, a format's texts of one length at the two ends of its range
-(V6); and no such text starts with a command the dialect never sends (V7, which `unwritable` repeats, §8.2).
+command of A–Z and 0–9 and needs at least one field, and a channel or a setting reads a number at a scale above 0
+(V1); a status word lies at `bits`, `code` or `flags` (V4); a written setting's range runs from its min up to its max
+on a step of 1 or more, and its `set` gives a text for every raw its policy admits, every raw of a range on its step
+and not only its ends, in printable ASCII without «(», «^», CR or LF, a format's texts all of one length (V6); and no
+such text starts with a command the dialect never sends (V7, which `unwritable` repeats, §8.2), so neither a list nor
+a format can hide one between a range's ends.
 
 ### 4.6 Support levels, the probe and pinning
 
@@ -705,9 +714,10 @@ taken as facts only.
 Facts from the vendor's PI30 documents (HS/MS/MSX 2014, communication protocol 2015, MAX 2021) as mirrored in
 jblance/mpp-solar, and from the projects `NOTICE` names, taken as facts only.
 
-- Engine `pi30`, probe order 30, transports `serial_stream` and `collector`. Line 2400 8N1 (`device_id` 1 is only the
-  address behind a collector, which listens on 8899); response timeout 2.0 s, spacing 0.1 s, transport allowance 0
-  on the cable and 2.0 s behind the collector; settle 1.0 s, 3 read-backs 1.0 s apart within 8 s; write spacing 5 s;
+- Engine `pi30`, probe order 30, transports `serial_stream`, `usb_hid` and `collector`. Line 2400 8N1 (`device_id` 1
+  is only the address behind a collector, which listens on 8899); response timeout 2.0 s, spacing 0.1 s, transport
+  allowance 0 on the cable and on the inverter's own USB port and 2.0 s behind the collector; settle 1.0 s, 3
+  read-backs 1.0 s apart within 8 s; write spacing 5 s;
   status every 15 s, identity every hour; 2 slow slots; a healthy cycle of 4 s. Settle and gaps are guesses: no
   source measures latency or settle time.
 - Identity: QPI (`model_code`, its digits: 30), QID (`serial`, text), QPIRI with at least 25 fields (`rated_power_w`
@@ -719,7 +729,8 @@ jblance/mpp-solar, and from the projects `NOTICE` names, taken as facts only.
 - Blocks: `live` QPIGS (at least 17 fields, which keeps the 17-field HS/MS/MSX firmware) and `mode` QMOD, live;
   `warnings` QPIWS, status; `rating` QPIRI (at least 25) and `flags` QFLAG (optional), settings. One map serves the
   base and the MAX layouts: every mapped field means the same on both, and what differs (QPIWS 30 and up, QPIRI
-  25–27, QPIGS 21 and up, QPIGS2) is left out.
+  25–27, QPIGS 21 and up, QPIGS2) is left out. A NAK never retires a block: it also answers a request the line
+  garbled, so the optional `flags` block backs off and is read again (the query block's `absent` is empty).
 - Channels: grid and output voltage and frequency, output VA, W and % (QPIGS 0–6), battery voltage (8), battery
   current `diff` 9 − 15 (charging minus discharging, + charge), SOC and inverter temperature (10, 11), PV current
   and voltage (12, 13), PV charging power (19); `mode` is QMOD's letter (`char`). No `pv_power` and no `pv_energy`:
@@ -733,7 +744,9 @@ jblance/mpp-solar, and from the projects `NOTICE` names, taken as facts only.
   (`any`: 120 V and 230 V units alike, no range setting), nominal 50 or 60 Hz from the rated output frequency (raw 500
   or 600), ±5 Hz. Energy: battery voltage × current (+ charge); counters for the output and the battery's charge and
   discharge; `max_power_w` 12000. `exceptions` `{"1": "value"}`: a NAK is REJECTED without a lock (§8.7). The mode
-  rule `fault_mode` covers every setting.
+  rule `fault_mode` covers every setting; `single_unit` (`parallel_mode == 'single'`) covers max charge current,
+  whose setter addresses parallel unit 0 (`MCHGC0…`), so it is never sent from a unit of a parallel or three-phase
+  system, which may be another unit.
 - Writes of `pi30_generic`, all unverified, so at the expert level only: output source priority `POP{:02d}` (uti,
   sol, sbu), max charge current `MCHGC0{:02d}` (10–90 A, step 10), AC input range `PGR{:02d}`, and the flags
   `PD<letter>` / `PE<letter>` (buzzer a, display auto return k, backlight x, restart after overload u and after
@@ -765,7 +778,8 @@ gch1p/inverter-tools, taken as facts only.
   `other`), `warning` at FWS fields 1–16 (`flags`); FWS has no PV-loss flag, so no warning is muted without panels.
 - Settings: PIRI 2, 3, 8–18 and 22, and FLAG fields 2–5 (display auto return, restart after overload and after
   overheating, backlight); FLAG A's polarity is unclear, so the buzzer is not mapped. Grid, energy (with `pv_energy`
-  from `pv_power`), exceptions and the mode rule as in `pi30_v1`.
+  from `pv_power`), exceptions and the mode rules as in `pi30_v1`, `single_unit` covering the setters that address
+  parallel unit 0: charger source priority (`PCP0,…`) and both charge currents.
 - Writes of `pi18_generic`, all unverified: output source priority `POP{}` (sub, sbu), charger source priority
   `PCP0,{}` (cso, snu, oso), max charge current `MCHGC0,{:03d}` and max grid charge current `MUCHGC0,{:03d}` (10–120 A,
   step 10), AC input range `PGR{}`, and the flags `PD<letter>` / `PE<letter>` of C, D, E and F. The engine never sends
@@ -957,9 +971,11 @@ writes need `up`. Table: [docs/fsm/link.md](fsm/link.md).
 
 One instance per block: `due`, `waiting`, `backoff`, `unsupported`. The period is 0 for live blocks (due every
 cycle), `timing.status_s` for status blocks and the `settings_interval_s` option for settings blocks; a failure backs
-off `min(max(period, live interval) × 2ⁿ, 600 s)`. An optional block answered with exception 02 becomes `unsupported`.
-A live block that fails while nothing answered stays `due` and goes after the healthy live blocks next cycle. The
-action *read the settings again* forces the settings blocks; *check the inverter model* forces every optional block.
+off `min(max(period, live interval) × 2ⁿ, 600 s)`. An optional block answered with exception 02 becomes `unsupported`
+(a refusal of its engine's `absent`); a PI30 or PI18 NAK never does, since it may answer a garbled request: the block
+backs off. A live block that fails while nothing answered stays `due` and goes after the healthy live blocks next
+cycle. The action *read the settings again* forces the settings blocks; *check the inverter model* forces every
+optional block.
 Table: [docs/fsm/block.md](fsm/block.md).
 
 ### 6.4 IDENTITY
@@ -1372,16 +1388,17 @@ The text cable, `transports/serial_stream.py`, kind `serial_stream`: a serial po
 proxy that serialx reaches by URL (`socket://` and `tcp://`, `rfc2217://`, `esphome://`, Home Assistant's
 `esphome-hass://`), carrying any engine with frames as a byte stream. The kind names no protocol.
 
-- **Link.** `StreamLink`: `port` (a `serial_port` field), `baudrate`, `bytesize`, `parity` and `stopbits`, whose facts
-  it shares with the Modbus cable's `SerialLink` (`transports/common.py`: one name, one kind, one family role). No
-  `device_id`: neither text protocol addresses a unit on the wire. Its endpoint is the port, as a Modbus cable's is,
-  so a Modbus entry and a text entry on one wire share one endpoint record.
-- **Connector.** `SerialStream` `carries` any engine with `frames`. `prepare` lets a URL pass, and a local path must
-  be present and is stored as its by-id alias (`common.stable_port`, the Modbus cable's rule without its turning a
-  typed `socket://` into RTU over TCP); `prefill` takes the line settings of another entry on the port. Its own
-  `diagnoses` and `silent` key (`no_reply_serial_stream`), and the Modbus cable's `port_missing`, `port_access` and
-  `port_busy` texts. `opening_s` is 10 s, serialx's connect timeout of a network URL; a tty opens at once but pays it
-  in its budgets, as the value is one per transport (§7.3).
+- **Link.** `StreamLink`, a `PortLink`: `port` (a `serial_port` field), `baudrate`, `bytesize`, `parity` and
+  `stopbits`, whose facts it shares with the Modbus cable's `SerialLink` (`transports/common.py`: one name, one kind,
+  one family role). No `device_id`: neither text protocol addresses a unit on the wire. Its endpoint is the port, as a
+  Modbus cable's is, so a Modbus entry and a text entry on one wire share one endpoint record.
+- **Connector.** `SerialStream`, a `ByteConnector`, `carries` any engine with `frames`. `prepare` lets a URL pass, and
+  a local path must be present and is stored as its by-id alias (`common.stable_port`, the Modbus cable's rule
+  without its turning a typed `socket://` into RTU over TCP); `prefill` takes the line settings of another entry on
+  the port. Its own `diagnoses` and `silent` key (`no_reply_serial_stream`), and its own copies of the Modbus cable's
+  `port_missing`, `port_access` and `port_busy` texts and parity options (word for word, §12.1). `opening_s` is
+  10 s, serialx's connect timeout of a network URL; a tty opens at once but pays it in its budgets, as the value is
+  one per transport (§7.3).
 - **One stream per port, opened late.** serialx locks a port for one opener (EBUSY for a second), a Reconfigure probes
   next to the loaded entry (INV24), and setup must never fail for an inverter that is off (§0 item 3). So one
   `SharedStream` per port holds it for the Home Assistant process (`Host.shared`, key `serial_stream:<endpoint>`), as
@@ -1389,23 +1406,24 @@ proxy that serialx reaches by URL (`socket://` and `tcp://`, `rfc2217://`, `esph
   is refused (CONFLICT: the probe's `link_settings_conflict`, setup's `SETUP_LINK_CONFLICT`). The port opens at the
   first exchange, with the holders' link (`open_serial`, which imports serialx, so the tools and the profile
   validation load without it); the last holder's `async_leave` closes it and waits until it is closed, so its lock is
-  gone before anyone opens it again. serialx raises DTR and RTS when it opens a port. The stream takes its opener
-  injected (`Opener`), and its writer is any `ByteWriter` (`write`, `drain`, `close`, `wait_closed`, `is_closing`):
-  `stream_port` holds a link's stream for one holder and yields its `CodecPort`, with `open_serial` here and
-  `open_hid` for the inverter's own USB port (§7.10).
-- **An exchange** runs under the caller's endpoint lock: open the port if it is closed; wait the spacing after the
-  last exchange; drop what the reader holds (`common.discard_input`: a late reply, a stray LF); then, within the link
-  timeout, write, drain and read until the engine's `size` knows the frame's end (`common.read_frame`). For this
-  transport the carrier holds the link timeout (INV13). `StreamCarrier` is the `Carrier`: `connected` is an open port
-  whose writer is not closing from either end (so after a converter closed an idle socket, the next request advances
-  the epoch), `recycle` closes the port.
+  gone before anyone opens it again. serialx raises DTR and RTS when it opens a port. The stream, in
+  `transports/common.py`, takes its opener injected (`Opener`), and its writer is any `ByteWriter` (`write`, `drain`,
+  `close`, `wait_closed`, `is_closing`): `stream_port` holds a link's stream for one holder (key
+  `<transport>:<endpoint>`) and yields its `CodecPort`, with `open_serial` here and `open_hid` for the inverter's own
+  USB port (§7.10).
+- **An exchange** runs under the caller's endpoint lock: open the port if it is closed, or if either end closes it
+  (a converter that dropped an idle socket: the request that advanced the epoch opens the new session at once); wait
+  the spacing after the last exchange; drop what the reader holds (`common.discard_input`: a late reply, a stray LF);
+  then, within the link timeout, write, drain and read until the engine's `size` knows the frame's end
+  (`common.read_frame`). For this transport the carrier holds the link timeout (INV13). `StreamCarrier` is the
+  `Carrier`: `connected` is an open port whose writer is not closing from either end, `recycle` closes the port.
 
 | Failure | `PortError` | Port |
 |---|---|---|
 | the request's timeout | TIMEOUT | kept: the quiet gap and the next discard drain a late reply |
-| an `OSError` while opening, a socket URL that does not connect within 10 s among them | its errno's kind (`ERRNO_KINDS`: EBUSY → PORT_BUSY, ENOENT → PORT_MISSING, EACCES → PORT_ACCESS), else CONNECTION | not opened |
-| serialx refuses the URL or a line setting (`SerialException`, `ValueError`) | CONNECTION | not opened |
-| an `OSError` in flight, or the end of the stream at the discard (a converter closed an idle socket) | its errno's kind, else CONNECTION | closed: the next request opens a new link session |
+| an `OSError` while opening, a socket URL that does not connect within 10 s among them | its errno's kind (`ERRNO_KINDS`: EBUSY → PORT_BUSY, ENOENT → PORT_MISSING, EACCES and EPERM → PORT_ACCESS), else CONNECTION | not opened |
+| any other failure of the open: serialx refuses the URL or a line setting (`SerialException`, `ValueError`), Home Assistant's `esphome-hass://` before ESPHome has loaded (`ConfigEntryNotReady`) | CONNECTION | not opened |
+| an `OSError` in flight, or the end of the stream at the discard (a far end that closed unseen) | its errno's kind, else CONNECTION | closed: the next request opens a new link session |
 | the far end closed inside a reply (`IncompleteReadError`) | CONNECTION | closed |
 | a refusal, or bytes that are no reply | from the engine's `decode`, through `CodecPort` | kept |
 
@@ -1424,33 +1442,41 @@ The inverter's own USB port (beta), `transports/usb_hid.py`, kind `usb_hid`: a V
 device, USB ID 0665:5161, with 8-byte reports. It is no tty, so serialx cannot open it and Home Assistant's port lists
 do not show it; Linux shows it as a hidraw node, `/dev/hidrawN`.
 
-- **Link.** `HidLink`: `port` alone (a `serial_port` field: the node). No line settings, since the device's own HID
-  bridge drives the inverter's serial line, and no unit, since neither text protocol addresses one. Its endpoint is
-  the stored node.
-- **Connector.** `UsbHid` `carries` any engine with `frames`; `opening_s` is 0 (a node opens at once); its own
-  `diagnoses` and `silent` key (`no_reply_usb_hid`), and the Modbus cable's `port_missing`, `port_access` and
-  `port_busy` texts. `prepare` wants the node present (`Host.serial_present`); a node has no by-id alias. It
+- **Link.** `HidLink`, a `PortLink`: `port` alone (a `serial_port` field: the node). No line settings, since the
+  device's own HID bridge drives the inverter's serial line, and no unit, since neither text protocol addresses one.
+  Its endpoint is the stored node, and the node is what it stores: one node, one endpoint record and one stream,
+  however its path was typed, so an entry and a probe of one node always share a lock.
+- **Connector.** `UsbHid`, a `ByteConnector`, `carries` any engine with `frames`; `opening_s` is 0 (a node opens at
+  once); its own `diagnoses` and `silent` key (`no_reply_usb_hid`), and its own copies of the Modbus cable's
+  `port_missing`, `port_access` and `port_busy` texts. `prepare` (in a worker thread) takes the inverter node that the
+  typed path names, a link to it (a udev name) resolved, else the only inverter node there is (a number that changed),
+  else LinkRefused `port_missing`, and wants that node present (`Host.serial_present`); the link stores the node. It
   `searches` (§2.4): `discover` lists the inverter nodes, the entries of `/sys/class/hidraw` whose `device/uevent`
   holds `HID_ID=0003:00000665:00005161`, sorted, read in a worker thread; the setup form offers them (§10.1). It takes
-  the hidraw class and the node opener in its constructor, so a test hands in a tree and a socket pair.
+  the hidraw class and the node opener in its constructor (`open_hid` takes them as required keywords), so a test
+  hands in a tree and a socket pair, and so does the flow bench.
 - **The same stream.** `open` is `stream_port` with `open_hid` as the opener (key `usb_hid:<endpoint>`): one
   `SharedStream` and one `StreamCarrier` serve both stream links (§7.9), with the late open, the spacing, the
   discard, the failure table and an entry's port shared with its probes.
-- **Opening** (`open_hid`, in one worker thread): the stored node while it is an inverter node, else the only
-  inverter node there is (a reboot renumbered it), else PortError PORT_MISSING, so a node that now names another
-  device is never opened. It opens with `Path.open("r+b", buffering=0)`: one read is one report. The event loop then
-  reads the node (`add_reader`), one read of up to 64 bytes per readable event into the stream's reader. A read that
-  fails (EIO after an unplug, while poll keeps reporting the node) or ends removes the reader first and then ends the
-  stream's reader, so the loop does not spin and the request fails CONNECTION, which closes the port; the next
-  request opens the node again.
+- **Opening** (`open_hid`, in one worker thread): the stored node while it is an inverter node, else PortError
+  PORT_MISSING, so neither a node that now names another device nor another inverter's node is opened. A reboot may
+  renumber the nodes: the port is then missing until a Reconfigure stores the new node, whose `prepare` takes the only
+  inverter node there is when the stored one is gone. It opens with `Path.open("r+b", buffering=0)`: one read is one
+  report. The event loop then reads the node (`add_reader`, `HidWriter.received`), one read of up to 64 bytes per
+  readable event into the stream's reader. A read that fails (EIO after an unplug, while poll keeps reporting the
+  node) or ends removes the reader first and then marks the writer ended and ends the stream's reader, so the loop
+  does not spin, the port shows down at once (even while a reply's padding is still unread) and a request fails
+  CONNECTION, which closes the port; the next request opens the node again.
 - **Writing** (`HidWriter`, a `ByteWriter`). A write to a node is a USB transfer the kernel waits on for up to 5 s per
   report, whatever the file's mode, so `write` only keeps the frame and `drain` sends it in a worker thread: 8 bytes
   per report, the last padded with 0x00, each behind the report number 0, which hidraw takes for a device without
   numbered reports and strips. The stream's timeout bounds the wait, not the transfer: a send the timeout cut runs on
   in its thread, and the request it carries may still be answered. So a drain that finds a send running waits for it
   and fails as a timeout without sending (the quiet gap and the next discard then drop the late reply), and
-  `wait_closed` lets it end before it removes the reader and closes the node; `close` only marks the writer closing.
-  `is_closing` is also true once the stream's reader has ended.
+  `wait_closed` lets it end before it removes the reader, closes the node and ends the stream's reader (so a read
+  under way fails at once, as serialx's close ends it); `close` only marks the writer closing. `is_closing` is also
+  true once the node has failed or ended, and a closing or ended node sends nothing: its drain fails as a lost
+  connection, never a write to a closed file (a recycle of the entry under its probe's request ends as CONNECTION).
 - **Replies.** The device pads a reply's last report with 0x00 after the CR. The frame ends at the CR (`size`), and
   the next exchange's discard drops the padding: no byte of a reply is lost, and none leads the next one.
 - **Errors.** An `OSError` of the open goes by its errno (`common.ERRNO_KINDS`): EACCES, and EPERM, which a container
@@ -1698,7 +1724,8 @@ blueprint links are placeholders built from `const.REPOSITORY`.
   the collector's IPv4 address, unit id 1–247. A transport that `searches` (the collector, `usb_hid`) shows its
   address field as a `SelectSelector` with `custom_value`: the addresses its search found, a single one prefilled,
   and a typed one taken too; an empty list when the search found nothing, and in Reconfigure, which never searches
-  (`flow_forms._rendered`). Every other field keeps its kind's selector. Each link states its limits once, in its
+  (`flow_forms._rendered`). Only such a transport's `discover` is called, once per setup form, so the flag governs
+  the search and the field alike. Every other field keeps its kind's selector. Each link states its limits once, in its
   fields' facts (`transports/ha_modbus.py`, `transports/serial_stream.py`, `transports/usb_hid.py`,
   `transports/collector/`): its form, its entry parser (`Link.parse`) and the V1 rule (`Transport.accepts`) read
   them. The defaults are the families' `link` blocks
@@ -1819,8 +1846,10 @@ the rule ids and the step variants; a missing phrase in either language fails (a
 phrasebook entry to add, and a missing or broken family phrasebook is one problem, not a traceback), `--check` runs in
 CI, and keys and values must pass hassfest's own patterns (no URL in a value). Texts are keyed by their translation
 key, so families share them: a canonical enum slug, status bit, special, rule id or mode-rule id that two families
-use needs the same text in both phrasebooks (§4.11 item 2). hassfest validates only `en.json` of a custom
-integration, so CI also runs it with `uk.json` in its place.
+use needs the same text in both phrasebooks (§4.11 item 2). Transports share them alike: each transport's phrasebook
+`tools/i18n/transports/<kind>.<lang>.json` holds every text it names (`core.i18n.extension_keys`), and a text that
+two transports name (`port_missing`, the parity options) is in both, word for word. hassfest validates only
+`en.json` of a custom integration, so CI also runs it with `uk.json` in its place.
 
 ### 12.2 Key scheme
 
@@ -1915,7 +1944,7 @@ hides anything else whole (a `/dev/hidrawN` node too); `user_id` is dropped. Red
 | `tests/contracts` | the contract modules, the checker and its mutants, the machine tables | Python ≥ 3.13 |
 | `tests/static` | §2.3 | the same; `test_ha_api.py` needs `HA_SRC_ROOT` |
 | `tests/core` | every pure module: walks, witnesses, the schedule simulation, translations, profiles, and the Voltronic frames and values (`test_voltronic_frames.py`: the CRC and its escape, the exact request and setter bytes, framing and decoding; `test_voltronic_values.py`: the block, every location kind and its grammar, the setters, the engines' rules, real units' replies) | the same |
-| `tests/shell` | the shell over `MockModbusUnit`, a scripted port and a fake clock; the text cable over an in-memory line (`test_serial_stream.py`, serialx's open patched), the inverter's own USB port over a socket pair whose messages are reports and a stand-in hidraw class (`test_usb_hid.py`: the exact reports, the padding, a failing node, a late send, the search and the renumbering rule) and the transports' shared pieces (`test_transport_common.py`) | modbus-connection, serialx |
+| `tests/shell` | the shell over `MockModbusUnit`, a scripted port and a fake clock; the text cable over an in-memory line (`test_serial_stream.py`, serialx's open patched), the inverter's own USB port over a socket pair whose messages are reports and a stand-in hidraw class (`test_usb_hid.py`: the exact reports, the padding, a failing node, a late send, a recycle under another holder, the search, the node `prepare` stores and the stored node alone opened) and the transports' shared pieces (`test_transport_common.py`) | modbus-connection, serialx |
 | `tests/wire` | byte links on the loopback: Modbus RTU frames over TCP to the simulator built from a fixture and its oracle; the collector against a fake collector that passes requests to a Modbus or a text inverter (`test_collector.py`, the text tunnels among them); the text cable through serialx itself, over a TCP converter and, on Linux where a pty can be locked, a pty pair (`test_serial_stream.py`: the probe in probe order and a write read back on the shipped models; the two pty tests skip elsewhere); and an in-order slave on a virtual clock: the sequencing measurements, named K05 in their files (`test_k05_sequence.py`, `k05_slave.py`, `RESULTS.md`), which give the same outcome on an idle and on a loaded machine (`python -m tests.wire.test_k05_sequence --k05-report` reproduces `tests/wire/RESULTS.md`) | pymodbus, modbus-connection, serialx |
 | `tests/glue` | the glue on the local Home Assistant stand-in (below): the runtime and flow scenario tables (on the text cable: a PI30 unit, a PI18 unit after the PI30 family, a Modbus unit on the text entry, a Reconfigure next to a text entry; on the inverter's own USB port: a PI30 unit, the list with what the search found and with nothing, a Reconfigure without a search), and the stand-in's own kernel tests | probatio |
 | `tests/integration`, `tests/conformance` | end to end, and the conformance kit over every shipped profile | the same |

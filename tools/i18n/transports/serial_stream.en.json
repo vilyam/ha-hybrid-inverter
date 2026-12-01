@@ -50,7 +50,19 @@
       "cannot_connect_serial_stream": "The port could not be opened. For a URL, check the converter's address and that it accepts a connection.",
       "garbled_serial_stream": "The answer is garbled: another speed than {baudrate}, or the cable sends back what it receives.",
       "no_answer_serial_stream": "The port opened, but the inverter stopped answering. Check the cable and the speed {baudrate}.",
-      "no_reply_serial_stream": "The inverter sent no PI30 or PI18 answer at all. Check the RS232 cable to the monitoring port and the speed {baudrate} (both protocols use 2400 8N1); for a `socket://` converter, check the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. An inverter that speaks Modbus belongs on the Modbus cable entry instead."
+      "no_reply_serial_stream": "The inverter sent no PI30 or PI18 answer at all. Check the RS232 cable to the monitoring port and the speed {baudrate} (both protocols use 2400 8N1); for a `socket://` converter, check the speed set on the converter itself; unplug the vendor's Wi-Fi dongle. An inverter that speaks Modbus belongs on the Modbus cable entry instead.",
+      "port_access": "No access to the port. A device plugged in after Home Assistant started may need a restart of Home Assistant.",
+      "port_busy": "The port is busy: another integration, an app or the `modbus:` section of configuration.yaml already uses it.",
+      "port_missing": "There is no such port. Choose a port from the list or check the USB adapter."
+    }
+  },
+  "selector": {
+    "parity": {
+      "options": {
+        "none": "None",
+        "even": "Even",
+        "odd": "Odd"
+      }
     }
   }
 }

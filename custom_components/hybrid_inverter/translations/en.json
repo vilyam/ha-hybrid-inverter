@@ -49,7 +49,7 @@
           "host": "The collector's IPv4 address: pick one the search found, or type it. Reserve it in your router so that it does not change: the integration talks only to this address.",
           "tcp_port": "The TCP port Home Assistant listens on; usually 8899. Several collectors need a port each."
         },
-        "description": "Home Assistant listens on the TCP port below and tells the collector at the address below to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. SmartESS collectors and the older EyeBond ones both work; the integration tells them apart itself. Home Assistant must be reachable on this port in your local network, without address translation (NAT) between them.\n\nThe address list holds the collectors that answered a search just now. The search pointed every collector in your network at Home Assistant for the moment: one you do not add keeps its cloud address and uses it again after its next restart at the latest.\n\nPI30 and PI18 inverters behind a collector are beta and not yet tested: other projects saw them work only behind the older EyeBond collectors. Looking for an inverter that does not answer can take about two minutes.",
+        "description": "Home Assistant listens on the TCP port below and tells the collector at the address below to dial it. The collector then talks to Home Assistant instead of the vendor cloud, so the SmartESS app shows no data meanwhile. SmartESS collectors and the older EyeBond ones both work; the integration tells them apart itself. Home Assistant must be reachable on this port in your local network, without address translation (NAT) between them.\n\nWhen an inverter is added, the address list holds the collectors that answered a search just now; “Reconfigure” does not search: type the address there. The search pointed every collector in your network at Home Assistant for the moment: one you do not add keeps its cloud address and uses it again after its next restart at the latest.\n\nPI30 and PI18 inverters behind a collector are beta and not yet tested: other projects saw them work only behind the older EyeBond collectors. Looking for an inverter that does not answer can take about two minutes.",
         "sections": {
           "link": {
             "data": {
@@ -236,9 +236,9 @@
           "port": "Device"
         },
         "data_description": {
-          "port": "A device the search found, or the path of one typed in (`/dev/hidrawN`)."
+          "port": "A device found when the inverter is added, or the path of one typed in (`/dev/hidrawN`)."
         },
-        "description": "Choose the inverter's own USB port: a USB cable from the inverter's USB socket to this computer, not an RS232 adapter (that is the text cable entry). The list holds the devices of this kind found just now (USB ID 0665:5161); pick one, or type its path, such as {example_url}. In a container, pass the hidraw device through. The integration tries PI30 first, then PI18. This connection is beta: it has not met a real inverter in this project yet.",
+        "description": "Choose the inverter's own USB port: a USB cable from the inverter's USB socket to this computer, not an RS232 adapter (that is the text cable entry). When an inverter is added, the list holds the devices of this kind found just now (USB ID 0665:5161): pick one, or type its path, such as {example_url}. “Reconfigure” does not search: type the path there. In a container, pass the hidraw device through. The integration tries PI30 first, then PI18. This connection is beta: it has not met a real inverter in this project yet.",
         "title": "USB cable, text protocol"
       },
       "user": {
@@ -465,6 +465,7 @@
               "refused_live_stale": "Values out of date",
               "refused_locked": "Setting locked",
               "refused_mode_fault_mode": "The inverter is in fault mode: settings can be changed only after the fault has cleared.",
+              "refused_mode_single_unit": "This setting can be changed only while the inverter works alone: in a parallel or three-phase system its command would change the system's first unit, which may be another one.",
               "refused_mode_standby_only": "This setting can be changed only in standby, while the inverter output is off.",
               "refused_not_writable": "Setting cannot be changed",
               "refused_out_of_range": "Value out of range",
@@ -1835,6 +1836,9 @@
     },
     "refused_mode_fault_mode": {
       "message": "The inverter is in fault mode: settings can be changed only after the fault has cleared."
+    },
+    "refused_mode_single_unit": {
+      "message": "This setting can be changed only while the inverter works alone: in a parallel or three-phase system its command would change the system's first unit, which may be another one."
     },
     "refused_mode_standby_only": {
       "message": "This setting can be changed only in standby, while the inverter output is off."

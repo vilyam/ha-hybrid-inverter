@@ -20,8 +20,8 @@ from ...core.engine import Engine
 from ...core.transport import EntryError, Link, facts
 from ...core.types import LinkError, LinkTiming, is_int
 from ...shell.carrier import CodecPort
-from ...shell.connect import Connector, Host
-from ..common import RTU_UNIT, TCP_PORT
+from ...shell.connect import Host
+from ..common import RTU_UNIT, TCP_PORT, ByteConnector
 from .link import CONNECT_WAIT_S, SEARCH_S, CollectorCarrier, CollectorListener
 
 
@@ -50,7 +50,7 @@ class CollectorLink(Link):
         return f"collector://:{self.tcp_port}"       # one collector per listener port
 
 
-class Collector(Connector[CollectorLink]):
+class Collector(ByteConnector[CollectorLink]):
     """The inverter's own Wi-Fi collector, which dials Home Assistant."""
 
     link = CollectorLink
@@ -63,9 +63,6 @@ class Collector(Connector[CollectorLink]):
     opening_s = CONNECT_WAIT_S                       # a request waits for the collector to dial in and be told apart
     searches = True
     example = "192.168.1.50"
-
-    def carries(self, engine: Engine) -> bool:
-        return engine.frames is not None
 
     @asynccontextmanager
     async def open(self, link: CollectorLink, engine: Engine, host: Host, timing: LinkTiming) -> AsyncGenerator[Port]:

@@ -22,8 +22,10 @@ from custom_components.hybrid_inverter.core.catalogue import build_catalogue, pr
 from custom_components.hybrid_inverter.core.effects import PlannedRequest, Response
 from custom_components.hybrid_inverter.core.engine import Block, Location
 from custom_components.hybrid_inverter.core.extensions import Extensions
-from custom_components.hybrid_inverter.core.profile import Profile
-from custom_components.hybrid_inverter.core.types import Cadence
+from custom_components.hybrid_inverter.core.profile import Profile, Range
+from custom_components.hybrid_inverter.core.schedule import block_step
+from custom_components.hybrid_inverter.core.state import BlockEvent, BlockKind, BlockState
+from custom_components.hybrid_inverter.core.types import Cadence, LinkError
 from custom_components.hybrid_inverter.engines.modbus_blocks.registers import Reg
 from custom_components.hybrid_inverter.engines.voltronic import PI18, PI30
 from custom_components.hybrid_inverter.engines.voltronic.crc import checksum
@@ -32,6 +34,7 @@ from custom_components.hybrid_inverter.engines.voltronic.locations import (NAK, 
                                                                            Field, Flag, Flags, Num, Query, QueryBlock,
                                                                            Setter, Sized, Sum, Text)
 from custom_components.hybrid_inverter.transports.collector import Collector
+from tests.support.builders import START, make_ctx
 from tests.support.fixtures import shipped_catalogue
 from tests.support.mini_profile import MINI_DOCUMENTS, MINI_PROFILE, MINI_REGISTERS, MINI_SERIAL
 from tests.support.schedule_sim import image_device
@@ -55,13 +58,25 @@ def _at(engine: Voltronic, value: Any) -> Field:
 
 def test_a_query_block_reads_one_query_whose_reply_has_its_fields_at_least() -> None:
     block = QueryBlock("live", Cadence.LIVE, command="QPIGS", min_fields=3)
-    assert block.request() == Query("QPIGS") and block.absent == frozenset({NAK})
+    assert block.request() == Query("QPIGS") and block.absent == frozenset()
     assert block.fits(("1", "2", "3")) and block.fits(("1", "2", "3", "4"))
     assert not any(block.fits(reply) for reply in (("1", "2"), ["1", "2", "3"], ("1", 2, "3"), None, "123"))
     at = _at(PI30, {"num": ["QPIGS", 0]})
     assert block.holds(at) and not block.holds(_at(PI30, {"num": ["QPIRI", 0]}))
     assert block.raw(("230.0", "50.0", "1"), at, 0.1) == 2300
     assert QueryBlock("mode", Cadence.LIVE, command="QMOD").min_fields == 1
+
+
+@pytest.mark.parametrize("family_id", ["pi30_v1", "pi18_v1"])
+def test_a_nak_to_the_optional_flags_query_backs_off_and_retires_nothing(family_id: str) -> None:
+    """A NAK also answers a request the line garbled, so it never says that the unit lacks a block: the optional
+    flags block that draws one backs off and is read again, as after any other refusal."""
+    family = shipped_catalogue().families[family_id]
+    block = family.block("flags")
+    assert block is not None and block.optional
+    state, _ = block_step(BlockState(BlockKind.DUE), BlockEvent("read_failed", LinkError.REJECTED, NAK), START, block,
+                          make_ctx(family))
+    assert state.kind == BlockKind.BACKOFF
 
 
 @pytest.mark.parametrize("engine, value, text, width, shown", [
@@ -214,6 +229,111 @@ def test_a_real_unit_s_reply_decodes_and_each_mapped_location_reads_its_value(
     assert isinstance(found, tuple) and len(found) == count and block.fits(found)
     assert {key: block.raw(found, _at(engine, value), scale) for key, value, scale, _ in mapped} == {
         key: raw for key, _, _, raw in mapped}
+
+
+# ---------------------------------------------------------------- the shipped families against the protocol documents
+
+FAMILIES = {PI30: "pi30_v1", PI18: "pi18_v1"}
+# what each shipped family maps beyond the real replies above, where the documents put it: PI30's serial, mode letter
+# and warning string, PI18's flags (FLAG fields A-I are 0-8)
+OTHERS: dict[str, list[tuple[str, dict[str, Any], float]]] = {
+    "pi30_v1": [("serial", {"text": ["QID", 0]}, 1.0), ("mode", {"char": ["QMOD", 0]}, 1.0),
+                ("fault", {"bits": ["QPIWS", 0, [1, 2, 3, 4, 6, 7, 8, 18, 19, 20, 21, 22, 23, 24]]}, 1.0),
+                ("warning", {"bits": ["QPIWS", 0, [0, 5, 9, 10, 11, 12, 14, 16, 17, 25, 26, 27, 28, 29]]}, 1.0)],
+    "pi18_v1": [("lcd_auto_return", {"num": ["FLAG", 2]}, 1.0), ("overload_restart", {"num": ["FLAG", 3]}, 1.0),
+                ("over_temperature_restart", {"num": ["FLAG", 4]}, 1.0), ("lcd_backlight", {"num": ["FLAG", 5]}, 1.0)]}
+_BOOL = {0: "off", 1: "on"}
+_PARALLEL = {0: "single", 1: "parallel", 2: "three_phase_p1", 3: "three_phase_p2", 4: "three_phase_p3"}
+# each value with an enum, the documented raws: PI30's QMOD letters and QPIRI codes, PI18's MOD and PIRI codes
+ENUMS: dict[str, dict[str, dict[int, str]]] = {
+    "pi30_v1": {
+        "mode": {ord("P"): "power_on", ord("S"): "standby", ord("L"): "mains", ord("B"): "off_grid", ord("F"): "fault",
+                 ord("H"): "power_saving", ord("D"): "shutdown"},
+        "battery_type": {0: "agm", 1: "fld", 2: "user", 3: "pylontech", 4: "shinheung", 5: "weco", 6: "soltaro",
+                         7: "bak", 8: "lib_protocol", 9: "third_party_lithium"},
+        "ac_input_range": {0: "apl", 1: "ups"}, "output_source_priority": {0: "uti", 1: "sol", 2: "sbu"},
+        "charger_source_priority": {0: "uti", 1: "cso", 2: "snu", 3: "oso"}, "parallel_mode": _PARALLEL,
+        **{key: _BOOL for key in ("buzzer_mode", "lcd_auto_return", "lcd_backlight", "overload_restart",
+                                  "over_temperature_restart")}},
+    "pi18_v1": {
+        "mode": {0: "power_on", 1: "standby", 2: "bypass", 3: "off_grid", 4: "fault", 5: "mains"},
+        "battery_type": {0: "agm", 1: "fld", 2: "user"}, "ac_input_range": {0: "apl", 1: "ups"},
+        "output_source_priority": {0: "sub", 1: "sbu"}, "charger_source_priority": {0: "cso", 1: "snu", 2: "oso"},
+        "parallel_mode": _PARALLEL,
+        **{key: _BOOL for key in ("lcd_auto_return", "overload_restart", "over_temperature_restart",
+                                  "lcd_backlight")}}}
+# each status word's bits by the documents: a QPIWS character, a FWS fault code, a FWS warning field
+BITS: dict[str, dict[str, dict[int, str]]] = {
+    "pi30_v1": {
+        "fault": {1: "inverter_fault", 2: "bus_over_voltage", 3: "bus_under_voltage", 4: "bus_soft_start_failed",
+                  6: "output_short_circuit", 7: "inverter_under_voltage", 8: "inverter_over_voltage",
+                  18: "inverter_over_current", 19: "inverter_soft_start_failed", 20: "inverter_self_test_failed",
+                  21: "inverter_dc_offset", 22: "battery_open", 23: "current_sensor_failed",
+                  24: "battery_short_circuit"},
+        "warning": {0: "pv_loss", 5: "grid_absent", 9: "over_temperature", 10: "fan_blocked",
+                    11: "battery_over_voltage", 12: "battery_low_voltage", 14: "battery_under_shutdown", 16: "overload",
+                    17: "eeprom_fault", 25: "power_limit", 26: "pv_over_voltage", 27: "mppt_overload_fault",
+                    28: "mppt_overload", 29: "battery_too_low_to_charge"}},
+    "pi18_v1": {
+        "fault": {1: "fan_blocked", 2: "over_temperature", 3: "battery_over_voltage", 4: "battery_under_voltage",
+                  5: "output_short_circuit", 6: "inverter_over_voltage", 7: "overload_timeout", 8: "bus_over_voltage",
+                  9: "bus_soft_start_failed", 11: "main_relay_failed", 51: "inverter_over_current",
+                  53: "inverter_soft_start_failed", 54: "inverter_self_test_failed", 55: "inverter_dc_offset",
+                  56: "battery_open", 57: "current_sensor_failed", 58: "inverter_under_voltage",
+                  60: "negative_power"},
+        "warning": {1: "grid_absent", 2: "output_short_circuit", 3: "over_temperature", 4: "fan_blocked",
+                    5: "battery_over_voltage", 6: "battery_low_voltage", 7: "battery_under_shutdown", 8: "overload",
+                    9: "eeprom_fault", 10: "power_limit", 11: "pv_over_voltage", 12: "pv2_over_voltage",
+                    13: "mppt_overload", 14: "mppt2_overload", 15: "battery_too_low_to_charge",
+                    16: "battery_too_low_to_charge_2"}}}
+
+
+def _family(engine: Voltronic) -> Profile:
+    return shipped_catalogue().families[FAMILIES[engine]]
+
+
+def _shipped(family: Profile) -> dict[str, tuple[Location, float]]:
+    """Where the family reads each value it maps, its setter aside, and at which scale (1.0 for an identity field or a
+    status word)."""
+    found: dict[str, tuple[Location, float]] = {name: (item.at, 1.0) for name, item in family.identity.fields.items()}
+    found.update({word.key: (word.at, 1.0) for word in family.status})
+    found.update({key: (spec.at, spec.scale) for key, spec in (*family.channels.items(), *family.settings.items())})
+    return {key: (dataclasses.replace(cast(Field, at), setter=None), scale) for key, (at, scale) in found.items()}
+
+
+@pytest.mark.parametrize("engine", [PI30, PI18], ids=_ids)
+def test_each_shipped_family_reads_every_value_where_the_protocol_documents_put_it(engine: Voltronic) -> None:
+    """Every identity field, channel, setting and status word of the family sits at the location, and has the scale,
+    under which the real replies above read their documented values (or where the documents put the rest): a field
+    moved to its neighbour, another kind or another scale shows here."""
+    documented = {key: (_at(engine, value), scale) for unit, *_, mapped in REAL if unit is engine
+                  for key, value, scale, _ in mapped}
+    documented.update({key: (_at(engine, value), scale) for key, value, scale in OTHERS[FAMILIES[engine]]})
+    assert _shipped(_family(engine)) == documented
+
+
+@pytest.mark.parametrize("engine", [PI30, PI18], ids=_ids)
+def test_each_shipped_family_names_the_raws_and_bits_as_the_protocol_documents_do(engine: Voltronic) -> None:
+    """Each enum value's raws (PI30 «L» and PI18 «05» are mains, «B» and «03» off grid; PI18's output priority 0 is
+    sub), each status bit's meaning, and nothing beyond them."""
+    family = _family(engine)
+    named = {key: dict(family.enums[spec.enum].values)
+             for key, spec in (*family.channels.items(), *family.settings.items()) if spec.enum is not None}
+    assert named == ENUMS[FAMILIES[engine]]
+    assert {word.key: dict(word.bits) for word in family.status} == BITS[FAMILIES[engine]]
+
+
+@pytest.mark.parametrize("engine, command, frame, key, slug", [
+    (PI30, "QMOD", _frame(b"(L"), "mode", "mains"), (PI30, "QMOD", _frame(b"(B"), "mode", "off_grid"),
+    (PI18, "MOD", MOD, "mode", "mains"), (PI18, "MOD", _frame(b"^D00503"), "mode", "off_grid")], ids=_ids)
+def test_a_mode_reply_reads_as_its_documented_slug(engine: Voltronic, command: str, frame: bytes, key: str,
+                                                   slug: str) -> None:
+    """The whole path of a reply: QMOD «(L» and MOD «^D00505» are the line (mains), «(B» and «^D00503» the battery
+    (off grid, which the `on_battery` flag follows), through the shipped family."""
+    assert engine.frames is not None
+    family = _family(engine)
+    reply = engine.frames.decode(Query(command), 0, frame)
+    assert decode(family, {family.channels[key].block: reply}).values[key] == slug
 
 
 # ---------------------------------------------------------------- totality
@@ -473,7 +593,7 @@ def test_v4_a_status_word_lies_at_a_bits_code_or_flags_location(engine: Voltroni
 
 
 NO_TEXT = "the set gives no text for a value the write admits"
-WIDTH = "the set's format gives texts of different lengths at the ends of the range"
+WIDTH = "the set's format gives texts of different lengths over the range"
 UNSENDABLE = "a setter text is printable ASCII without (, ^, CR or LF"
 
 
@@ -490,8 +610,8 @@ UNSENDABLE = "a setter text is printable ASCII without (, ^, CR or LF"
         "a width the range changes", "(", "^", "CR", "no ASCII"])
 def test_v6_a_written_setting_s_setter_gives_a_sendable_text_for_every_value_it_admits(
         engine: Voltronic, key: str, setter: Any, what: str) -> None:
-    """The texts of the raws the write policy admits at its ends: output source priority writes 0 and 1, the grid
-    charge current 20-600."""
+    """The texts of every raw the write policy admits: output source priority writes 0 and 1, the grid charge current
+    20-600 on a step of 10."""
     model = _model(engine)
     profile = _located(model, "settings", key, dataclasses.replace(cast(Field, model.settings[key].at), setter=setter))
     assert list(engine.problems(profile, {})) == [("V6", f"settings.{key}.at", what)]
@@ -509,3 +629,45 @@ def test_v7_a_setter_that_starts_with_a_command_never_sent_and_unwritable_names_
     assert list(engine.problems(profile, {})) == [
         ("V7", "settings.output_source_priority", "its setter starts with a command that is never sent")]
     assert engine.unwritable(profile, {}) == frozenset({"output_source_priority"})
+
+
+def _ranged(model: Profile, setter: Any, span: Range) -> Profile:
+    """The model whose grid charge current writes `span` through `setter`."""
+    spec = model.settings["max_ac_charge_current"]
+    assert spec.write is not None
+    changed = dataclasses.replace(spec, at=dataclasses.replace(cast(Field, spec.at), setter=setter),
+                                  write=dataclasses.replace(spec.write, range=span))
+    return dataclasses.replace(model, settings=MappingProxyType({**model.settings, "max_ac_charge_current": changed}))
+
+
+@pytest.mark.parametrize("engine", [PI30, PI18], ids=_ids)
+@pytest.mark.parametrize("setter, span", [("P{:c}", Range(65, 90)), (("PDa", "PF", "PEa"), Range(0, 2))],
+                         ids=["a format", "a list"])
+def test_v7_judges_every_raw_a_range_admits_not_only_its_ends(engine: Voltronic, setter: Any, span: Range) -> None:
+    """«P{:c}» over 65-90 and a list over 0-2 send «PF», the factory reset, for 70 and for 1, though neither end does:
+    V7 and `unwritable` see every raw the write admits, so no setter hides a command between its ends."""
+    profile = _ranged(_model(engine), setter, span)
+    assert list(engine.problems(profile, {})) == [
+        ("V7", "settings.max_ac_charge_current", "its setter starts with a command that is never sent")]
+    assert engine.unwritable(profile, {}) == frozenset({"max_ac_charge_current"})
+
+
+@pytest.mark.parametrize("engine", [PI30, PI18], ids=_ids)
+@pytest.mark.parametrize("span", [Range(20, 600, 0), Range(600, 20, 10)], ids=["no step", "upside down"])
+def test_v6_a_written_range_runs_up_on_a_step_of_1_or_more(engine: Voltronic, span: Range) -> None:
+    profile = _ranged(_model(engine), "MUCHGC0{:03d}", span)
+    assert list(engine.problems(profile, {})) == [
+        ("V6", "settings.max_ac_charge_current.write.range", "needs min <= max and a step of 1 or more")]
+
+
+@pytest.mark.parametrize("engine", [PI30, PI18], ids=_ids)
+@pytest.mark.parametrize("scale", [0.0, -0.1], ids=["zero", "negative"])
+def test_v1_a_channel_or_a_setting_needs_a_scale_above_0(engine: Voltronic, scale: float) -> None:
+    """A PI30 decimal is divided by its scale, so reading stays total only above 0; no number has another scale."""
+    model = _model(engine)
+    channel = dataclasses.replace(model.channels["grid_voltage"], scale=scale)
+    setting = dataclasses.replace(model.settings["bulk_charge_voltage"], scale=scale)
+    profile = dataclasses.replace(model, channels=MappingProxyType({**model.channels, "grid_voltage": channel}),
+                                  settings=MappingProxyType({**model.settings, "bulk_charge_voltage": setting}))
+    assert list(engine.problems(profile, {})) == [("V1", "channels.grid_voltage", "needs a scale above 0"),
+                                                ("V1", "settings.bulk_charge_voltage", "needs a scale above 0")]

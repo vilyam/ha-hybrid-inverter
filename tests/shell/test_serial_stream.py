@@ -126,13 +126,25 @@ async def test_a_reply_its_far_end_cuts_off_is_a_connection_failure(serial: Seri
         assert (await _refused(port, "QMOD")).kind == LinkError.CONNECTION and serial.lines[0].closed
 
 
-async def test_a_line_its_far_end_closed_costs_one_connection_failure_without_a_spin(serial: Serialx) -> None:
-    """The far end closes the idle line (a converter that drops an idle client): the port shows down, the next
-    request fails at the discard without sending, and the one after opens a new line."""
+async def test_a_line_its_far_end_closed_is_opened_again_by_the_next_request(serial: Serialx) -> None:
+    """The far end closes the idle line (a converter that drops an idle client): the port shows down, and the next
+    request closes the dead line and goes out on a new one, without a failure and without sending on the old line."""
     async with _port() as port:
         await port.transact(Query("QPI"))
         serial.lines[0].hang_up()
         assert not port.connected
+        assert await asyncio.wait_for(port.transact(Query("QPI")), 1.0) == ("PI30",)
+        assert serial.lines[0].closed and len(serial.lines[0].sent) == 1
+        assert len(serial.lines) == 2 and port.connected
+
+
+async def test_a_line_its_far_end_closed_unnoticed_costs_one_connection_failure_without_a_spin(
+        serial: Serialx) -> None:
+    """A line whose end the port has not seen yet (its writer still open) fails the next request at the discard,
+    before anything goes out, and the one after opens a new line."""
+    async with _port() as port:
+        await port.transact(Query("QPI"))
+        serial.lines[0].reader.feed_eof()
         assert (await asyncio.wait_for(_refused(port, "QPI"), 1.0)).kind == LinkError.CONNECTION
         assert serial.lines[0].closed and len(serial.lines[0].sent) == 1
         assert await port.transact(Query("QPI")) == ("PI30",) and len(serial.lines) == 2
@@ -146,6 +158,10 @@ async def test_recycle_closes_the_port_and_the_next_request_opens_it_again(seria
         assert await port.transact(Query("QPI")) == ("PI30",) and len(serial.lines) == 2
 
 
+class ConfigEntryNotReady(Exception):
+    """What Home Assistant's stand-in handler of `esphome-hass://` raises until ESPHome has loaded."""
+
+
 @pytest.mark.parametrize("refusal, kind, key", [
     (OSError(errno.EBUSY, "locked"), LinkError.PORT_BUSY, "port_busy"),
     (OSError(errno.ENOENT, "gone"), LinkError.PORT_MISSING, "port_missing"),
@@ -154,9 +170,12 @@ async def test_recycle_closes_the_port_and_the_next_request_opens_it_again(seria
     (TimeoutError(), LinkError.CONNECTION, "cannot_connect_serial_stream"),
     (serialx.SerialException("no handler"), LinkError.CONNECTION, "cannot_connect_serial_stream"),
     (ValueError("no port in the URL"), LinkError.CONNECTION, "cannot_connect_serial_stream"),
-], ids=["busy", "missing", "access", "refused", "connect-timeout", "unknown-scheme", "bad-url"])
+    (ConfigEntryNotReady("ESPHome has not loaded yet"), LinkError.CONNECTION, "cannot_connect_serial_stream"),
+], ids=["busy", "missing", "access", "refused", "connect-timeout", "unknown-scheme", "bad-url", "proxy-not-ready"])
 async def test_a_port_that_cannot_be_opened_says_why_and_the_next_request_tries_again(
         serial: Serialx, refusal: BaseException, kind: LinkError, key: str) -> None:
+    """Any failure of the open is the port's: an errno says which, and anything else, Home Assistant's serial proxy
+    that is not ready yet among them, is a connection that could not be made."""
     serial.refusal = refusal
     async with _port() as port:
         assert (await _refused(port, "QPI")).kind == kind and not port.connected

@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from types import MappingProxyType
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 
 from ...core.effects import Request, Response
 from ...core.engine import Block, Location
@@ -307,11 +307,11 @@ class Flags(Field):
 @dataclass(frozen=True, slots=True)
 class QueryBlock(Block[Field]):
     """A block read by one query, `command`, whose reply has at least `min_fields` fields (more are kept: firmware
-    adds fields at the end)."""
+    adds fields at the end). No refusal says that the device lacks the block (`absent` stays empty): the NAK also
+    answers a request the line garbled, so an optional block that draws one backs off and is read again."""
 
     command: str = field(kw_only=True)
     min_fields: int = field(default=1, kw_only=True)
-    absent: ClassVar[frozenset[int]] = frozenset({NAK})        # a NAK to an optional query: no such block
 
     def request(self) -> Query:
         return Query(self.command)

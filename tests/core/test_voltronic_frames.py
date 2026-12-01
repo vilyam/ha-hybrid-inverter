@@ -12,8 +12,10 @@ from typing import Any
 
 import pytest
 
+from custom_components.hybrid_inverter.core.blocks import scaled
 from custom_components.hybrid_inverter.core.effects import Request
 from custom_components.hybrid_inverter.core.engine import Frames, Garbled, Refused
+from custom_components.hybrid_inverter.core.guard import encode
 from custom_components.hybrid_inverter.engines.voltronic import PI18, PI30
 from custom_components.hybrid_inverter.engines.voltronic.crc import checksum, valid
 from custom_components.hybrid_inverter.engines.voltronic.engine import Voltronic
@@ -99,6 +101,49 @@ def test_a_setting_s_location_writes_the_setter_its_dialect_frames(engine: Voltr
     for found in (location, model.settings[key].at):
         request = found.write(raw, 1.0, None)
         assert type(request) in engine.requests and _frames(engine).encode(request, 0) == sent
+
+
+# both ends of every write the shipped models offer, by the value the owner picks, and the setter the protocol
+# documents for it: POPnn, PGRnn, MCHGC<unit><nn> and the flag letters of QFLAG on PI30; POPn, PCP<unit>,<n>, PGRn,
+# MCHGC/MUCHGC<unit>,<nnn> and FLAG's letters C-F on PI18
+SETTERS: dict[str, dict[tuple[str, str | int], str]] = {
+    "pi30_generic": {
+        ("output_source_priority", "uti"): "POP00", ("output_source_priority", "sbu"): "POP02",
+        ("max_charge_current", 10): "MCHGC010", ("max_charge_current", 90): "MCHGC090",
+        ("ac_input_range", "apl"): "PGR00", ("ac_input_range", "ups"): "PGR01",
+        ("buzzer_mode", "off"): "PDa", ("buzzer_mode", "on"): "PEa",
+        ("lcd_auto_return", "off"): "PDk", ("lcd_auto_return", "on"): "PEk",
+        ("lcd_backlight", "off"): "PDx", ("lcd_backlight", "on"): "PEx",
+        ("overload_restart", "off"): "PDu", ("overload_restart", "on"): "PEu",
+        ("over_temperature_restart", "off"): "PDv", ("over_temperature_restart", "on"): "PEv"},
+    "pi18_generic": {
+        ("output_source_priority", "sub"): "POP0", ("output_source_priority", "sbu"): "POP1",
+        ("charger_source_priority", "cso"): "PCP0,0", ("charger_source_priority", "oso"): "PCP0,2",
+        ("max_charge_current", 10): "MCHGC0,010", ("max_charge_current", 120): "MCHGC0,120",
+        ("max_ac_charge_current", 10): "MUCHGC0,010", ("max_ac_charge_current", 120): "MUCHGC0,120",
+        ("ac_input_range", "apl"): "PGR0", ("ac_input_range", "ups"): "PGR1",
+        ("lcd_auto_return", "off"): "PDC", ("lcd_auto_return", "on"): "PEC",
+        ("overload_restart", "off"): "PDD", ("overload_restart", "on"): "PED",
+        ("over_temperature_restart", "off"): "PDE", ("over_temperature_restart", "on"): "PEE",
+        ("lcd_backlight", "off"): "PDF", ("lcd_backlight", "on"): "PEF"}}
+
+
+@pytest.mark.parametrize("model_id", sorted(SETTERS))
+def test_each_offered_write_sends_the_setter_the_protocol_documents_for_its_value(model_id: str) -> None:
+    """By the value the owner picks, not by the raw: «sbu» is POP02 on PI30 and POP1 on PI18, and each flag goes out
+    with its own letter. Every write the model offers is here, at both ends of its values or its range."""
+    model, sent = shipped_profile(model_id), {}
+    for key, spec in model.settings.items():
+        write = spec.write
+        if write is None:
+            continue
+        ends = (write.values[0], write.values[-1]) if write.values else (
+            scaled(write.range.min, spec.scale), scaled(write.range.max, spec.scale)) if write.range else ()
+        for value in ends:
+            request = spec.at.write(encode(spec, value, model.enums), spec.scale, None)
+            assert isinstance(request, Setter)
+            sent[(key, value)] = request.text
+    assert sent == SETTERS[model_id]
 
 
 @dataclass(frozen=True, slots=True)

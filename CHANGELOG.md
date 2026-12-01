@@ -24,18 +24,19 @@ the testers this release needs: see the README, section
   current (10–90 A), AC input range, buzzer, display auto return and backlight, restart after overload and after
   overheating. PI18: output and charger source priority, max charge and max grid charge current (10–120 A), AC input
   range, display auto return and backlight, and both restarts. A write is one setter command; a refusal locks
-  nothing.
+  nothing. The commands that address a parallel system's first unit (the charge currents, PI18's charger priority)
+  go out only while the inverter reports that it works alone.
 - **«Cable, PI30 or PI18 text protocol».** A new connection in the setup menu, after the Modbus cable: a serial port
   of the Home Assistant computer, an ESPHome serial proxy, or a network converter by URL (`socket://`, `rfc2217://`,
   `esphome://`), 2400 8N1 by default. The setup tries PI30, then PI18. The port opens when the first request goes
-  out, so an inverter that is off never fails the setup, and an entry and its Reconfigure share it; a Modbus entry
-  or another program on the same port makes it busy.
+  out, so an entry still loads while the inverter or its converter is off, and an entry and its Reconfigure share
+  it; a Modbus entry or another program on the same port makes it busy.
 - **«USB cable to the inverter's own USB port (HID)» (beta).** A new connection in the setup menu, after the text
   cable: a plain USB cable from a Voltronic inverter's own USB socket, a USB HID device (ID 0665:5161), to the Linux
   computer that runs Home Assistant, with no adapter and no link settings. The setup lists the devices of this kind
-  it finds and tries PI30, then PI18; a device number that a reboot changes is followed while only one such device
-  is attached. Untested on hardware; on Home Assistant OS a device plugged in after Home Assistant started may need a
-  restart, and no other program may use the device at the same time.
+  it finds and tries PI30, then PI18; the entry stores the device itself, and when a reboot changes its number,
+  «Reconfigure» takes the new one. Untested on hardware; on Home Assistant OS a device plugged in after Home Assistant
+  started may need a restart, and no other program may use the device at the same time.
 - **The vendor's Wi-Fi collector carries PI30 and PI18 (beta).** The tunnels other projects saw carrying the text
   protocols (device codes 258 and 2452) join the ones the integration tries, after the Modbus ones, and on an AT
   collector the first request drops what the line already holds. Untested: an AT collector («Wi-Fi Plug Pro») with
@@ -60,9 +61,9 @@ the testers this release needs: see the README, section
 - **README:** who it is for, the supported inverters and how they connect come first; a Voltronic part under
   Hardware; the comparison with other projects moved down as «Other ways into Home Assistant», with the Voltronic
   projects and without the claim that no integration existed.
-- **The private-string scan** (`tests/static/test_no_private_strings.py`, was `test_no_lab_strings.py`) uses the
-  environment variables `PRIVATE_STRINGS_FILE` and `PRIVATE_STRINGS_KEY` (were `LAB_STRINGS_*`), and a key check that
-  fails on a key that does not match its digests.
+- **The private-string scan** (`tests/static/test_no_private_strings.py`) uses the environment variables
+  `PRIVATE_STRINGS_FILE` and `PRIVATE_STRINGS_KEY`, and a key check that fails on a key that does not match its
+  digests.
 - **Community files:** `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), a pull request template, and issue forms
   that send questions to Discussions.
 - **Issue forms** list the text cable and the collector as connections, and «No answer at all».
@@ -72,9 +73,9 @@ the testers this release needs: see the README, section
 - **Not tested on hardware.** Every PI30 and PI18 field, value and setter comes from the vendor documents and other
   projects' captures. Diagnostics files and display checks from owners decide what the next release fixes and
   verifies.
-- **Never offered:** battery type; cut-off, bulk and float voltage; equalization; output voltage and frequency;
-  factory reset and the other commands the protocol documents rate dangerous. The integration never sends them,
-  whatever a profile says.
+- **Never offered:** battery type; cut-off, bulk and float voltage; the equalization voltage and starting an
+  equalization; output voltage and frequency; factory reset and the other commands the protocol documents rate
+  dangerous. The integration never sends them, whatever a profile says.
 - **Not offered in 0.7.0:** PI30 charger source priority (some firmware shifts its values, and nothing the inverter
   reports tells such a unit apart), the re-charge and re-discharge voltages (they depend on the battery class), PI30
   grid charge current (its digits differ by firmware) and a few more; their sensors still read.

@@ -107,10 +107,10 @@ CVTE 3KU and your inverter is another make, do not trust its values, and report 
   settings from an entry already on that port; different ones are refused, because one port has one set.
 - The Modbus cable's port is Home Assistant's shared Modbus connection, so this integration cannot share it with a
   `modbus:` hub in `configuration.yaml` or another program that opens the same device: the setup then says the port
-  is busy. The text cable opens its port itself when the first request goes out, so an inverter that is off never
-  fails the setup; an entry and its Reconfigure share the open port, and any other program on it makes it busy. The
-  inverter's own USB port opens the same way, but Linux refuses no other program that opens it: see
-  [Hardware](#hardware).
+  is busy. The text cable opens its port itself when the first request goes out, so an entry still loads while the
+  inverter or its converter is off; an entry and its Reconfigure share the open port, and any other program on it
+  makes it busy. The inverter's own USB port opens the same way, but Linux refuses no other program that opens it:
+  see [Hardware](#hardware).
 
 ## Safety notice
 
@@ -208,10 +208,11 @@ device itself drives the inverter's serial line.
   Home Assistant started. A device plugged in later may be refused («No access to the port») until Home Assistant
   restarts.
 - **In a container**, pass the device through under its own name (for example `--device /dev/hidraw0`).
-- **Renumbering.** The number can change at a reboot or a replug. While only one such device is attached, the
-  integration follows it. With several, it keeps the number: if two inverters swapped numbers, the repair says that
-  another inverter is on this connection, and if the number went to another device, that the port is gone; choose
-  «Reconfigure» and pick the device again.
+- **Renumbering.** The number can change at a reboot or a replug. The entry keeps its number and never opens another
+  device under it: if the number went to another device or is gone, the repair says that the port is gone, and if two
+  inverters swapped numbers, that another inverter is on this connection. Choose «Reconfigure» and type the device's
+  new path; while only one such device is attached, sending the form unchanged also finds it under its new number.
+  A device path the setup finds or is given is stored as the device itself (a udev name is resolved to it).
 - **No exclusive open.** Linux opens the device for every program that asks and gives each one every answer, so the
   integration cannot keep others out: run no other program on it (mpp-solar, a vendor tool), or its requests and ours
   mix up the replies.
@@ -460,9 +461,9 @@ level. The support matrix lists them all.
 **PI30 and PI18.** The expert level offers output source priority, max charge current (PI30 10–90 A, PI18
 10–120 A), the AC input range and the display, buzzer (PI30) and restart flags, and on PI18 also charger source
 priority and max grid charge current. Never offered, whatever a profile says: battery type, cut-off, bulk and float
-voltage, equalization, output voltage and frequency, factory reset and the other commands the protocol documents
-rate dangerous. PI30 charger source priority and the re-charge and re-discharge voltages stay read-only in this
-release ([Known limitations](#known-limitations)).
+voltage, the equalization voltage and starting an equalization, output voltage and frequency, factory reset and the
+other commands the protocol documents rate dangerous. PI30 charger source priority and the re-charge and re-discharge
+voltages stay read-only in this release ([Known limitations](#known-limitations)).
 
 **Who may write.** An administrator, from the device page or a dashboard (also a script an administrator starts).
 A non-administrator user is refused. Automations, and scripts they start, write only with «Allow automations» on,
@@ -503,7 +504,7 @@ add `confirmation: true` to its action, as the [example dashboard](#dashboard-ex
 | Event entity | Event types | Attributes | Enabled by default |
 |---|---|---|---|
 | Grid event | `lost`, `restored` | `lost_at`, `restored_at`, `duration_s`, `uncertain` | yes |
-| Fault event | `raised`, `cleared` | `code`, `bit` | no |
+| Fault event | `raised`, `cleared` | `code`, `bit` | yes |
 | Warning event | `raised`, `cleared` | `code`, `bit`, `muted` | no |
 | Setting change | `confirmed`, `skipped`, `refused`, `rejected`, `mismatch`, `unconfirmed`, `cancelled` | `setting`, `old`, `requested`, `final`, `reason`, `by` | exists while the control level gives control entities |
 
@@ -550,7 +551,7 @@ lacks.
 | The port could not be opened / could not connect to host:port | Check the adapter, or the converter's power, network address and port; a converter URL on the text cable must accept a connection (most serve one client at a time). |
 | The port opened, but the inverter stopped answering | Check the cable, the speed and, on Modbus, the address; for a converter, its transparent mode. |
 | The answer is garbled | Another speed, RS232 and RS485 mixed up, the wrong converter mode (Modbus TCP versus transparent), on the text cable a cable that sends back what it receives, or on the inverter's own USB port another program that uses the device. |
-| The device answered with Modbus error N | Codes 4–6: the inverter could not serve the request just then (a failure, a long operation or busy); try again in a minute. Another code: probably a model this version does not support, or the wrong address. |
+| The device refused the request with error code N | On a Modbus device, codes 4–6: the inverter could not serve the request just then (a failure, a long operation or busy); try again in a minute. Another code: probably a model this version does not support, or the wrong address. Code 1 on the text cable or the inverter's USB port: the inverter refused one of the identity queries; report it in a [new inverter issue](https://github.com/vilyam/ha-hybrid-inverter/issues/new?template=new_inverter.yml). |
 | The inverter answered, but not with an identity this version knows | Check the link first. If it is fine, the model is probably not supported yet ([send us the details](#is-your-inverter-not-supported-yet)), or the inverter has no serial number programmed. |
 | The address could not be read | Type a converter address as `socket://name:port`. |
 | Unknown error | Details are in the log (Settings → System → Logs). |
@@ -594,6 +595,10 @@ raw read shows the block that holds the serial number as `**REDACTED**`. Debug l
 - **PI30 and PI18 settings a unit lacks** (a charge current beyond its own list) are refused: rejected, nothing
   locked. PI30 max charge current stops at 90 A. One EASUN PI18 unit is reported to ignore the max grid charge
   current: a write there ends «mismatch» and locks the setting.
+- **Parallel and three-phase systems:** the charge currents, and PI18's charger source priority, are written only
+  while the inverter reports that it works alone. Their commands address the system's first unit, which may be
+  another one than the unit on this connection, so a unit of such a system refuses them («only while the inverter
+  works alone»); they still read.
 - **A firmware update that changes the number of fields** of a PI30 or PI18 rating reply reads as another inverter;
   choose «Reconfigure» to pin it again. A unit that refuses the serial-number query (QID) cannot be added; the setup
   then says the device refused the request.
@@ -603,9 +608,8 @@ raw read shows the block that holds the serial number as `**REDACTED**`. Debug l
   time out.
 - **The inverter's own USB port is a beta within the beta:** not yet verified on hardware; Linux only; on Home
   Assistant OS a device plugged in after Home Assistant started may need a restart; in a container the device must
-  be passed through; a renumbered device is followed only while one such device is attached; and Linux gives the
-  integration no hold of its own on the device, so another program on it mixes up the replies
-  ([Hardware](#hardware)).
+  be passed through; a device a reboot renumbered needs a «Reconfigure»; and Linux gives the integration no hold of
+  its own on the device, so another program on it mixes up the replies ([Hardware](#hardware)).
 - **UPS-window brownouts** read as «absent» ([Grid and outages](#grid-and-outages)).
 - **The vendor's Wi-Fi collector is beta:** the SmartESS app gets no data while Home Assistant holds the collector,
   and neither of its protocols is yet verified on hardware by this project.

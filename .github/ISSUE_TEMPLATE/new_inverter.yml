@@ -1,7 +1,7 @@
 name: New or unverified inverter
 description: >-
-  The setup showed your inverter as read-only, experimental or not supported yet, or as fully supported although
-  it is another model.
+  The setup showed your inverter as read-only, experimental or not supported yet, as a generic PI30 or PI18 model,
+  or as fully supported although it is another model.
 title: "Inverter: "
 labels: ["new inverter"]
 body:
@@ -20,6 +20,7 @@ body:
         - Not verified on hardware (EXPERIMENTAL)
         - Not supported yet (added for diagnostics)
         - No answer at all
+        - Full support (FULL), a generic PI30 or PI18 model («Voltronic Power PI30 · … W», «PI18 · … W»)
         - Full support (FULL), but the label names another model, or the values look wrong
     validations:
       required: true

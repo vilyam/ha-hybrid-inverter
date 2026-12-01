@@ -5,8 +5,9 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 The inverter profiles under custom_components/hybrid_inverter/profiles/ and the protocol engines beside them under
 engines/ state protocol facts (register addresses or the fields of a reply, data types, scales, frames, and the
-meanings of enumeration values and status bits) in this project's own words. No code or text of the following sources is included, and no data of them except the test
-responses named below; each profile names its sources in its `sources` field.
+meanings of enumeration values and status bits) in this project's own words. No code or text of the following
+sources is included, and no data of them except the test responses named below; each profile names its sources in
+its `sources` field.
 
 SMG-II classic register map (profiles/families/smg_classic_v1.json and its models)
   - esphome-smg-ii by syssi, https://github.com/syssi/esphome-smg-ii, licensed under the Apache License 2.0:

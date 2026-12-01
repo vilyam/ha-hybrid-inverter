@@ -2,10 +2,12 @@
 grammar, and the engines' own rules (DEVELOPING §4.5) on a built profile; pure.
 
 V1: every block sends a command of A-Z and 0-9 and needs at least one field, and a channel or a setting reads a
-number. V4: a status word lies at a bits, code or flags location. V6: a written setting has a setter, which gives a
-text for every raw its policy admits (a format's texts are of one length, so a range's two ends fix its width) in
-printable ASCII without "(", "^", CR or LF. V7: no such text starts with a command the dialect never sends; the
-engine's `unwritable` names the same settings, the second line of defence of DEVELOPING §8.2.
+number at a scale above 0. V4: a status word lies at a bits, code or flags location. V6: a written setting's range
+runs from its min up to its max on a step of 1 or more, and its setter gives a text for every raw its policy admits
+(a format's texts all of one length) in printable ASCII without "(", "^", CR or LF. V7: no such text starts with a
+command the dialect never sends; the engine's `unwritable` names the same settings, the second line of defence of
+DEVELOPING §8.2. Every admitted raw is judged, not only a range's ends, so a list or a format cannot hide a command
+between them.
 """
 from __future__ import annotations
 
@@ -27,12 +29,13 @@ def dialect_schema(kinds: Mapping[str, Kind]) -> Schema:
 
 
 def _admitted(spec: SettingSpec, enums: Mapping[str, EnumMap]) -> tuple[int, ...]:
-    """The raws a write policy admits at its ends: its range's two ends, or the raw of each of its values."""
+    """Every raw a write policy admits: each raw of its range on its step (none on a step below 1, which V6
+    reports), or the raw of each of its values."""
     w, table = spec.write, enums.get(spec.enum or "")
     if w is None:
         return ()
     if w.range is not None:
-        return w.range.min, w.range.max
+        return tuple(range(w.range.min, w.range.max + 1, w.range.step)) if w.range.step >= 1 else ()
     return tuple(raw for slug in w.values or () if table is not None and (raw := table.raw(slug)) is not None)
 
 
@@ -45,7 +48,7 @@ def _text(at: Field, raw: int) -> str | None:
 
 
 def _written(p: Profile) -> Iterator[tuple[str, Field, tuple[str | None, ...]]]:
-    """Each written setting, its location and the setter texts of the raws its policy admits at its ends."""
+    """Each written setting, its location and the setter texts of every raw its policy admits."""
     for key, spec in p.settings.items():
         if spec.write is not None:
             at = cast(Field, spec.at)
@@ -61,17 +64,24 @@ def _blocks(p: Profile) -> Iterator[Problem]:
 
 
 def _kinds(p: Profile) -> Iterator[Problem]:
-    """V1: a channel or a setting reads a number; V4: a status word lies at a bits, code or flags location."""
-    numbers = [*((f"channels.{key}", c.at) for key, c in p.channels.items()),
-               *((f"settings.{key}", s.at) for key, s in p.settings.items())]
-    yield from (("V1", path, "must be a kind that reads a number") for path, at in numbers if at.text)
+    """V1: a channel or a setting reads a number, at a scale above 0 (a PI30 decimal is divided by it); V4: a status
+    word lies at a bits, code or flags location."""
+    numbers = [*((f"channels.{key}", c.at, c.scale) for key, c in p.channels.items()),
+               *((f"settings.{key}", s.at, s.scale) for key, s in p.settings.items())]
+    yield from (("V1", path, "must be a kind that reads a number") for path, at, _ in numbers if at.text)
+    yield from (("V1", path, "needs a scale above 0") for path, _, scale in numbers if not scale > 0)
     yield from (("V4", f"status_words.{word.key}", "must be a bits, code or flags location") for word in p.status
                 if not isinstance(word.at, Bits | Code | Flags))
 
 
 def _setters(p: Profile) -> Iterator[Problem]:
-    """V6: a written setting's setter gives a text for every raw its policy admits, a format's texts of one length,
-    each printable ASCII without "(", "^", CR or LF."""
+    """V6: a written setting's range runs from its min up to its max on a step of 1 or more, and its setter gives a
+    text for every raw its policy admits, a format's texts of one length, each printable ASCII without "(", "^", CR or
+    LF."""
+    for key, spec in p.settings.items():
+        span = spec.write.range if spec.write is not None else None
+        if span is not None and not (span.min <= span.max and span.step >= 1):
+            yield "V6", f"settings.{key}.write.range", "needs min <= max and a step of 1 or more"
     for key, at, texts in _written(p):
         sent, path = [text for text in texts if text is not None], f"settings.{key}.at"
         if at.setter is None:
@@ -79,7 +89,7 @@ def _setters(p: Profile) -> Iterator[Problem]:
         elif len(sent) < len(texts):
             yield "V6", path, "the set gives no text for a value the write admits"
         elif isinstance(at.setter, str) and len({len(text) for text in sent}) > 1:
-            yield "V6", path, "the set's format gives texts of different lengths at the ends of the range"
+            yield "V6", path, "the set's format gives texts of different lengths over the range"
         elif not all(_SENT.fullmatch(text) for text in sent):
             yield "V6", path, "a setter text is printable ASCII without (, ^, CR or LF"
 

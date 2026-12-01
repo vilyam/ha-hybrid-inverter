@@ -93,6 +93,7 @@
                           {"key": "battery_charge_energy", "source": "battery_charge"},
                           {"key": "battery_discharge_energy", "source": "battery_discharge"}]},
   "exceptions": {"1": "value"},
-  "mode_rules": [{"id": "fault_mode", "settings": "*", "require": "mode != 'fault'"}],
+  "mode_rules": [{"id": "fault_mode", "settings": "*", "require": "mode != 'fault'"},
+                 {"id": "single_unit", "settings": ["max_charge_current"], "require": "parallel_mode == 'single'"}],
   "warnings_without_pv": ["pv_loss"]
 }
