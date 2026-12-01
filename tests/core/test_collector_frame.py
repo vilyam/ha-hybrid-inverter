@@ -1,5 +1,5 @@
-"""The wire of a collector link (transports/collector/frame.py, DEVELOPING §7.8): the callback command, the framed protocol's
-header, heartbeat and forward frames, and the tunnels tried for a unit."""
+"""The wire of a collector link (transports/collector/frame.py, DEVELOPING §7.8): the callback command, the framed
+protocol's header, heartbeat and forward frames, and the tunnels tried for a unit."""
 from __future__ import annotations
 
 import pytest
@@ -48,11 +48,14 @@ def test_the_product_number_is_printable_text_or_nothing(payload: bytes, number:
 
 
 @pytest.mark.parametrize("reported, unit, routes", [
-    (0, 1, ((1, 0xFF), (1, 1))),
-    (1, 1, ((1, 0xFF), (1, 1))),
-    (258, 1, ((1, 0xFF), (1, 1), (258, 0xFF), (258, 1))),
-    (2376, 3, ((2376, 0xFF), (2376, 3), (1, 0xFF), (1, 3))),
-    (1, 0xFF, ((1, 0xFF),)),
+    (0, 1, ((1, 0xFF), (1, 1), (258, 0xFF), (258, 1), (2452, 0xFF), (2452, 1))),
+    (1, 1, ((1, 0xFF), (1, 1), (258, 0xFF), (258, 1), (2452, 0xFF), (2452, 1))),
+    (258, 1, ((1, 0xFF), (1, 1), (258, 0xFF), (258, 1), (2452, 0xFF), (2452, 1))),
+    (2452, 1, ((2452, 0xFF), (2452, 1), (1, 0xFF), (1, 1), (258, 0xFF), (258, 1))),
+    (2376, 3, ((2376, 0xFF), (2376, 3), (1, 0xFF), (1, 3), (258, 0xFF), (258, 3), (2452, 0xFF), (2452, 3))),
+    (1, 0xFF, ((1, 0xFF), (258, 0xFF), (2452, 0xFF))),
 ])
 def test_the_tunnels_tried_for_a_unit(reported: int, unit: int, routes: tuple[wire.Route, ...]) -> None:
+    """The Modbus tunnel first for the codes seen with it, else after the reported code; the text tunnels (258,
+    2452) not tried yet after both; each code on the collector's serial port before the unit's own address."""
     assert wire.routes(reported, unit) == routes

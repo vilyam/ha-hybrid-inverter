@@ -1,11 +1,11 @@
-"""The wire of a vendor Wi-Fi collector (DEVELOPING §7.8), apart from the Modbus RTU frames of core.rtu.
+"""The wire of a vendor Wi-Fi collector (DEVELOPING §7.8), apart from the engine's frames it carries.
 
 Both protocols a collector may speak are re-pointed by one UDP command, `callback`. The framed one wraps every
 packet in an eight-byte big-endian header: transaction id u16, device code u16, wire length u16 (the total length
 minus 6), address u8, function u8. Function 1 is the heartbeat (we send the UTC time and our interval; the
 collector answers with its product number and a device code), 2 and 3 manage the collector, and 4 forwards a
-payload, here a Modbus RTU frame, through a tunnel named by (device code, address); its answer comes back under
-the same transaction id, so a late answer is told apart from the next one's.
+payload, an engine's frame (Modbus RTU, or a text protocol's), through a tunnel named by (device code, address);
+its answer comes back under the same transaction id, so a late answer is told apart from the next one's.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ type Route = tuple[int, int]                # (device code, address) of a forwar
 UART = 0xFF                                 # the address of the collector's own serial port
 _MODBUS_TUNNEL = 1                          # the device code of a Modbus tunnel to that port
 _TUNNEL_REPORTS = (1, 258)                  # heartbeat device codes of collectors seen tunnelling Modbus
+_TEXT_TUNNELS = (258, 2452)                 # device codes of tunnels seen carrying a text protocol (PI30, PI18)
 
 
 class FrameError(ValueError):
@@ -92,10 +93,11 @@ def product_number(payload: bytes) -> str:
 
 
 def routes(reported: int, unit: int) -> tuple[Route, ...]:
-    """The tunnels worth trying for Modbus unit `unit`, likeliest first. The device code a collector reports in its
-    heartbeat names its tunnel only sometimes: the Modbus tunnel goes first for the codes seen with it, last for any
-    other; each code is tried on the collector's serial port before the unit's own address."""
+    """The tunnels worth trying for unit `unit`, likeliest first. The device code a collector reports in its heartbeat
+    names its tunnel only sometimes: the Modbus tunnel goes first for the codes seen with it and after the reported
+    code for any other; the text tunnels not tried yet follow, so a Modbus unit reaches its tunnel as early as without
+    them. Each code is tried on the collector's serial port before the unit's own address."""
     codes = [_MODBUS_TUNNEL] if reported in _TUNNEL_REPORTS else []
     codes += [reported] if 0 < reported <= 0xFFFF else []
-    codes.append(_MODBUS_TUNNEL)
+    codes += [_MODBUS_TUNNEL, *_TEXT_TUNNELS]
     return tuple((code, address) for code in dict.fromkeys(codes) for address in dict.fromkeys((UART, unit)))

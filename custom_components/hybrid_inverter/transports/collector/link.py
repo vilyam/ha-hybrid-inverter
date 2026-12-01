@@ -6,7 +6,8 @@ within about a second. It speaks one of two protocols on that socket, told apart
 
 - AT text lines and the device's bare frames, with no transaction id: the reply to a request is the next frame, so a
   frame that does not answer the request, or a request that timed out, whose reply could still arrive, ends the
-  session. The collector's own AT lines are skipped.
+  session. The collector's own AT lines are skipped, and the first request drops what the line already holds: the
+  heartbeat that told the protocols apart went on to the inverter, and a text inverter may have answered it.
 - The framed protocol of `frame.py`: each request goes through a tunnel under a transaction id, so a late answer is
   told apart. The carrier tries the likely tunnels once and keeps the one that answers; heartbeats tell a silent
   inverter from a collector that is gone.
@@ -31,7 +32,7 @@ from ...core.effects import PortError, Response
 from ...core.types import LinkError, LinkTiming
 from ...shell.carrier import Carrier
 from ...shell.log import logged
-from ..common import port_error, read_frame
+from ..common import discard_input, port_error, read_frame
 from . import frame as wire
 
 ANNOUNCE_PORT = 58899                  # the collector's fixed command port
@@ -107,14 +108,24 @@ class _Session:
 class _Bare(_Session):
     """AT text lines and the device's bare frames: the reply to a request is the next frame."""
 
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        super().__init__(reader, writer)
+        self._fresh = True                             # no request went out yet: the line may hold stale input
+
     def __str__(self) -> str:
         return "AT lines and bare frames"
 
     async def exchange(self, payload: bytes, size: Callable[[bytes], int | None], timeout_s: float,
                        spacing_s: float) -> bytes:
-        """Send one request and return the next frame, whose end `size` finds; the caller holds `lock`."""
+        """Send one request and return the next frame, whose end `size` finds; the caller holds `lock`. The first
+        request drops what the line holds before it goes out, an answer to the identifying heartbeat that would pass
+        for its reply; a collector that closed its side meanwhile ends it there with ConnectionResetError, since the
+        socket still looks open."""
         await self._begin(spacing_s)
         try:
+            if self._fresh:
+                self._fresh = False
+                await discard_input(self._reader)
             self._writer.write(payload)
             async with asyncio.timeout(timeout_s):
                 await self._writer.drain()
@@ -235,7 +246,8 @@ class _Framed(_Session):
 async def _identify(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> _Bare | _Framed:
     """The protocol a new connection speaks. A heartbeat goes out first, as the framed protocol expects; a framed
     collector answers it or speaks first, AT lines possibly ahead of its first frame. Nothing framed within
-    IDENTIFY_S means AT lines and bare frames: the heartbeat went on to the inverter, which ignores it."""
+    IDENTIFY_S means AT lines and bare frames: the heartbeat went on to the inverter, which ignores it, or may refuse
+    it if it speaks a text protocol (`_Bare` drops that answer)."""
     writer.write(_heartbeat(_PROBE_TID))
     try:
         async with asyncio.timeout(IDENTIFY_S):
